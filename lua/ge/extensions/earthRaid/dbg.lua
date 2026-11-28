@@ -61,6 +61,30 @@ function M.run()
   return tostring(st.phase)
 end
 
+-- (28-nov) objetos del montaje que caen sobre el trazado entre dos puntos (pacas, barreras, cintas, vallas, bidones a
+-- menos de `r` m del eje, por defecto 2,2). El montaje se hace por delante del coche: para revisar un tramo entero,
+-- M.go() a cada trozo, esperar ~15 s y llamar aquí. Devuelve la lista.
+function M.blockers(lo, hi, r)
+  local st = stage().state()
+  if not (st and st.track) then return {} end
+  local geo, props, t = require('earthRaid/geo'), require('earthRaid/props'), st.track
+  lo, hi, r = lo or 0, hi or t.total, r or 2.2
+  local pts = {}
+  for d = math.max(0, lo - 150), math.min(t.total, hi + 150), 2 do local x, y = geo.at(t, d) pts[#pts + 1] = { x, y, d } end
+  local res = {}
+  for _, it in ipairs(props.all()) do
+    local k = tostring(it.kind)
+    if k:find('hay') or k:find('lasticBarrier') or k:find('^tape') or k:find('arrel') or k:find('fence') or k:find('meshBarricade') then
+      local x, y = geo.toLocal(t, it.lat, it.lon)
+      local bd, ba = 1e9, 0
+      for _, p in ipairs(pts) do local dd = (p[1] - x) ^ 2 + (p[2] - y) ^ 2 if dd < bd then bd, ba = dd, p[3] end end
+      bd = math.sqrt(bd)
+      if bd < r and ba >= lo and ba <= hi then res[#res + 1] = string.format('%s %.1fm@%.0f', k, bd, ba) end
+    end
+  end
+  return res
+end
+
 function M.status()
   local st = stage().state()
   if not st then return 'sin tramo' end

@@ -1665,6 +1665,22 @@ local function farNb(name)
   for g in pairs(group) do out[g] = nil end
   return out, canon
 end
+-- (28-nov, Umeå Sprint: pacas de una zona de escape en mitad del tramo, metro 1.698; el coche se quedó clavado) en un
+-- tramo que pasa dos veces por el mismo cruce (bucles, circuitos, superespeciales) la calle «que sigue recto» en una
+-- pasada es la del propio tramo en otra. Antes de cerrar una calle (zona de escape o cinta) se mira el trazado ENTERO:
+-- si pasa por ella, no se cierra. MARK:closure-on-track
+local function onTrackAny(t, x, y, r)
+  if not t._samp then
+    t._samp = {}
+    for d = 0, t.total, 3 do local sx, sy = geo.at(t, d) t._samp[#t._samp + 1] = { sx, sy } end
+  end
+  local r2 = r * r
+  for _, p in ipairs(t._samp) do
+    if (p[1] - x) ^ 2 + (p[2] - y) ^ 2 < r2 then return true end
+  end
+  return false
+end
+M.onTrackAny = onTrackAny
 function M.closures(t, from, to)
   local a = api()
   if not (a and map and map.getMap) then return 0 end
@@ -1748,6 +1764,11 @@ function M.closures(t, from, to)
                       local qx, qy = -uy, ux
                       local w = (on.radius or 3)
                       local d0 = (node.radius or 3) + 5
+                      -- el tramo pasa por esta calle en otra pasada: ni pacas ni barreras (la flecha sí)
+                      if onTrackAny(t, nx + ux * d0, ny + uy * d0, 4) or onTrackAny(t, nx + ux * (d0 + 8), ny + uy * (d0 + 8), 4) then
+                        M.skipped = (M.skipped or 0) + 1
+                        break
+                      end
                       -- pacas cuadradas (1,8 x 2,5 m) cruzadas: el lado largo a lo ancho de la calle (20-nov, el usuario:
                       -- estaban a lo largo, giradas 90°), y una segunda fila encima a tresbolillo. MARK:bales-across-v1
                       local kinds = {}
@@ -1801,6 +1822,17 @@ function M.closures(t, from, to)
               local bx, by = geo.toLocal(t.before, olat, olon)
               local _, dB = geo.project(t.before, bx, by, 1, 0, #t.before.pts)
               onApproach = dB < 10
+            end
+            -- el tramo pasa por esta calle en otra pasada (cruce por el que se pasa dos veces): sin cinta
+            if not onApproach then
+              local ex0, ey0 = ox - nx, oy - ny
+              local l0 = math.sqrt(ex0 * ex0 + ey0 * ey0)
+              if l0 > 0.5 then
+                local r0 = (node.radius or 3)
+                for _, dd in ipairs({ r0 + 5, r0 + 12 }) do
+                  if onTrackAny(t, nx + ex0 / l0 * dd, ny + ey0 / l0 * dd, 4) then onApproach = true break end
+                end
+              end
             end
             if oLat > 12 and not onApproach then
               -- la calle que sale: dirección (ex, ey) desde el cruce
