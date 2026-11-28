@@ -1689,7 +1689,15 @@ function M.update(dtSim, dtReal)
     -- distancia del morro a la línea; pasado de ella no vale (hay que dar marcha atrás), como en el juego
     S.overLine = nose < -M.STAGED_OVER_M
     S.distM = S.overLine and nose or math.max(0, nose)   -- pasado de la línea: negativo (BACK)
-    S.staged = not S.overLine and nose <= M.STAGED_MAX_M and lat0 < 6 and speed < M.STOP_MS
+    -- (28-nov, Andersvattnet: el coche en el centro de la calzada, «STAGED 0.75 m», y la salida se aplazaba sin fin) el
+    -- primer punto del trazado puede caer a varios metros del eje de la carretera; la línea montada (S.line) sí está en
+    -- la calzada: vale estar centrado respecto a cualquiera de las dos
+    local latL = lat0
+    if S.line then
+      local okL, lx, ly = pcall(geo.toLocal, t, S.line.lat, S.line.lon)
+      if okL and lx then latL = math.min(lat0, math.abs((x - lx) * dy - (y - ly) * dx)) end
+    end
+    S.staged = not S.overLine and nose <= M.STAGED_MAX_M and latL < 6 and speed < M.STOP_MS
     S.stagingLeft = S.startAt and (((S.startAt - (S.wall or 0) + 43200) % 86400) - 43200) or (S.stagingLeft - dtSim)
     if S.staged and S.opt.voice then
       if not S.saidWarn[30] and S.stagingLeft <= 30 then S.saidWarn[30] = true audio.say({ 'system_warningSeconds30' }) end
