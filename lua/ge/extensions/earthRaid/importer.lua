@@ -514,7 +514,9 @@ function M.build(sources, id, meta)
     st.path = thin(path)
     st.rawPoints = #path
     st.start, st.finish = st.path[1], st.path[#st.path]
-    if dist(st.start, st.finish) < M.CIRCUIT_M and st.lengthM > 4 * M.CIRCUIT_M then st.circuit = true end
+    -- (28-nov) solo si no es un tramo numerado de un rally (Umeå Sprint acaba junto a la salida y no es circuito)
+    if dist(st.start, st.finish) < M.CIRCUIT_M and st.lengthM > 4 * M.CIRCUIT_M
+      and not (st.kind == 'ss' and type(st.runs) == 'table' and #st.runs > 0) then st.circuit = true end
     for k = 2, #path do
       if dist(path[k - 1], path[k]) > M.JUMP_WARN_M then
         report.warnings[#report.warnings + 1] = (st.road or st.name or '?') .. ': salto de más de 5 km entre dos puntos (¿trazado roto?)'

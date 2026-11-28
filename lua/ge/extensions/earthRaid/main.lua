@@ -2071,4 +2071,29 @@ function M.onVehicleResetted(vid)
   end
 end
 
+-- (28-nov, Suecia «Umeå Sprint» montado como tramo: los semáforos de tráfico de BeamNG.Earth que se quedan sin carretera
+-- («Map node could not be set for signal instance») hacen fallar core_trafficSignals en CADA fotograma, y ese fallo corta
+-- el onUpdate de todas las extensiones que van detrás (el mod y el MCP: el juego parecía colgado). Se vigila desde otro
+-- gancho (onPreRender, que sigue vivo) y, si hay alguno inválido, se apagan los semáforos de tráfico. MARK:signals-guard
+local sigT, sigOff = 0, false
+function M.onPreRender(dtReal)
+  sigT = sigT + (dtReal or 0)
+  if sigT < 1 then return end
+  sigT = 0
+  pcall(function()
+    local ts = rawget(_G, 'core_trafficSignals')
+    if not (ts and ts.getInstances) then return end
+    local bad = false
+    for _, inst in pairs(ts.getInstances() or {}) do
+      if type(inst) == 'table' and inst.road == nil then bad = true break end
+    end
+    if not bad then return end
+    if ts.setActive then ts.setActive(false) end
+    if not sigOff then
+      sigOff = true
+      log('W', 'earthRaid', 'traffic signals without a road found (BeamNG.Earth): traffic lights switched off to keep the game running')
+    end
+  end)
+end
+
 return M

@@ -603,6 +603,10 @@ end
 -- ¿circuito cerrado? Lo dice el paquete o se ve en el trazado: la meta junto a la salida y el tramo mucho más largo
 function M.isCircuit(st)
   if type(st) ~= 'table' then return false end
+  -- (28-nov, el usuario, Suecia SS8/15 «Umeå Sprint»: "termina donde empieza, pero no es circular") un tramo cronometrado
+  -- de un rally (con su número de pasada) nunca es circuito, aunque la meta quede junto a la salida o un paquete antiguo
+  -- lo marque: va con TC, copiloto, meta y STOP como los demás. MARK:rally-stage-not-circuit
+  if st.kind == 'ss' and type(st.runs) == 'table' and #st.runs > 0 then return false end
   if st.circuit ~= nil then return st.circuit == true end
   local p = st.path
   if not (p and #p >= 4) then return false end
