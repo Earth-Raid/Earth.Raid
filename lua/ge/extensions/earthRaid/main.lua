@@ -1940,6 +1940,13 @@ function M.onUpdate(dtReal, dtSim)
   if S.earthLevel == nil then S.earthLevel = M.isEarthLevel() end
   if servicepark.tick then pcall(servicepark.tick, dtReal) end
   pcall(function() require('earthRaid/phys').parkTick(dtReal) end)
+  -- (28-nov) repetición del juego en marcha (core_replay): el coche lo mueve la repetición. El tramo seguía cronometrando
+  -- y el guardián sumaba sanciones (+160 s en 40 s de repetición): tramo, rally y guardián se congelan mientras dura.
+  do
+    local okR, rs = pcall(function() return core_replay and core_replay.getState() end)
+    S.replay = okR and rs == 'playback' or nil
+    if S.replay then return end
+  end
   loadPriority(loader.active())
   loadMute(loader.active())
   -- (27-nov, el usuario: «se ha quedado colgado cargando») el cargador no avanza con el juego en pausa (BeamNG.Earth pausa
