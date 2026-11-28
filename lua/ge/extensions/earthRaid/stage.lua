@@ -531,8 +531,21 @@ local function validateStart(t, hasBefore, graphReady)
     log('W', TAG, ('start: the first %.0f m are not on a road (%.0f%%): start moved forward'):format(cut, fr * 100))
   end
   if not hasBefore and cut < dressing.TC_BEFORE_M + 60 then
-    cut = dressing.TC_BEFORE_M + 60
-    log('W', TAG, 'start: no road before the start for the time control: start moved ' .. cut .. ' m forward')
+    -- (28-nov, Suecia SS1 «Umeå»: la salida estaba en la carretera pero el trazado se aparta de ella a los 80 m y sigue a
+    -- 19 m en paralelo, por un camino que el juego no tiene. Al no encontrar carretera para el TC, la salida se
+    -- adelantaba 210 m POR EL TRAZADO: salida, TC y caseta en mitad del pinar) solo se adelanta si el trazado va de
+    -- verdad por carretera en el trozo que se quita y en la salida nueva; si no, la salida se queda donde está (en su
+    -- carretera) y el TC se busca por la carretera del juego al acercarse (startLater). MARK:start-cut-on-road
+    local c2 = dressing.TC_BEFORE_M + 60
+    local fRem, fNew = onRoadFrac(t, cut, c2), onRoadFrac(t, c2, c2 + M.START_CHECK_M)
+    if fRem and fRem >= 0.8 and fNew and fNew >= 0.8 then
+      cut = c2
+      log('W', TAG, 'start: no road before the start for the time control: start moved ' .. cut .. ' m forward')
+    else
+      log('W', TAG, ('start: no road before the start, but the stage leaves the road ahead (%.0f%% / %.0f%%): start kept on its road')
+        :format((fRem or 0) * 100, (fNew or 0) * 100))
+      t.startInfo.keptOnRoad = true
+    end
   end
   if cut <= 0 or cut >= t.total - 500 then return 0, nil end
   local removed = geo.cutStart(t, cut)
