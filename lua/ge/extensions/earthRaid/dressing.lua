@@ -173,7 +173,7 @@ end
 
 -- El eje de la carretera del juego junto a (lat, lon), con la dirección (dx, dy) del tramo: lat, lon del eje y su
 -- dirección (este, norte) en el sentido del tramo; nil si no hay carretera cargada cerca o la cruza
-function M.snap(lat, lon, dx, dy)
+local function snapMin(lat, lon, dx, dy, minDot, farM)
   if M.dry then return nil end
   local a = api()
   local ok, cl, co, rx, ry = pcall(function()
@@ -190,7 +190,7 @@ function M.snap(lat, lon, dx, dy)
     local L = math.sqrt(L2)
     local ux, uy = sx / L, sy / L
     local dot = ux * dx + uy * dy
-    if math.abs(dot) < 0.5 then return nil end
+    if math.abs(dot) < minDot then return nil end
     if dot < 0 then ux, uy = -ux, -uy end
     local la, lo = a.toGeo(cx, cy, cz)
     return la, lo, ux, uy
@@ -205,10 +205,10 @@ function M.snap(lat, lon, dx, dy)
     local ix = props.roadIndex()
     if not ix then return nil end
     local C = props.CELL_M
-    local best, bd = nil, M.SNAP_FAR_M ^ 2
+    local best, bd = nil, farM ^ 2
     local seen = {}
-    for gx = math.floor((x - M.SNAP_FAR_M) / C), math.floor((x + M.SNAP_FAR_M) / C) do
-      for gy = math.floor((y - M.SNAP_FAR_M) / C), math.floor((y + M.SNAP_FAR_M) / C) do
+    for gx = math.floor((x - farM) / C), math.floor((x + farM) / C) do
+      for gy = math.floor((y - farM) / C), math.floor((y + farM) / C) do
         for _, sg in ipairs(ix.cells[gx .. ':' .. gy] or {}) do
           if not sg.virtual and not seen[sg] then
             seen[sg] = true
@@ -217,7 +217,7 @@ function M.snap(lat, lon, dx, dy)
             if L2 > 0.01 then
               local L = math.sqrt(L2)
               local dot = (sx * dx + sy * dy) / L
-              if math.abs(dot) >= 0.5 then
+              if math.abs(dot) >= minDot then
                 local u = math.max(0, math.min(1, ((x - sg.ax) * sx + (y - sg.ay) * sy) / L2))
                 local cx, cy = sg.ax + sx * u, sg.ay + sy * u
                 local dd = (x - cx) ^ 2 + (y - cy) ^ 2
@@ -238,6 +238,16 @@ function M.snap(lat, lon, dx, dy)
   end)
   if ok2 and l2 then return l2, o2, ux2, uy2 end
   return nil
+end
+-- (28-nov, Umeå Sprint: la salida está en un cruce y el semáforo, 6 m pasada la línea, cogía la dirección de la calle
+-- que cruza (55° de giro): quedaba de lado y la cámara de la cuenta atrás le veía la espalda) primero la carretera
+-- que va de verdad en el sentido del tramo (menos de ~35°) y cerca; solo si no hay, la más cercana aunque cruce hasta 60°.
+-- MARK:snap-aligned-first
+M.SNAP_ALIGN_DOT = 0.82
+function M.snap(lat, lon, dx, dy)
+  local cl, co, rx, ry = snapMin(lat, lon, dx, dy, M.SNAP_ALIGN_DOT, M.SNAP_M)
+  if cl then return cl, co, rx, ry end
+  return snapMin(lat, lon, dx, dy, 0.5, M.SNAP_FAR_M)
 end
 M.SNAP_FAR_M = 22
 

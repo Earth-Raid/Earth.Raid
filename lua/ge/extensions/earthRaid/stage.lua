@@ -1631,7 +1631,9 @@ function M.update(dtSim, dtReal)
   elseif S.phase == 'running' or S.phase == 'toStop' then left = 0 end
   startclock.feed(S.phase == 'countdown' and 'countdown' or ((S.phase == 'running' or S.phase == 'toStop') and 'stageActive' or 'vehicleProximity'),
     S.wall, left)
-  startclock.update(dtReal or dtSim, S.phase == 'countdown' and not S.circuitMode, code)
+  -- (28-nov, el usuario al rodar en «Umeå Sprint»: "he visto el otro semáforo digital y no el de la cámara") también en
+  -- circuito: la ventana de cámara del reloj de salida, igual que en los tramos. MARK:clock-view-circuit
+  startclock.update(dtReal or dtSim, S.phase == 'countdown', code)
 
   local a = api()
   if not (a and a.ready and a.ready()) then return end
@@ -1742,7 +1744,9 @@ function M.update(dtSim, dtReal)
     S.noseAtArm = S.noseAtArm or nose
     S.countdown = S.countdown - dtSim
     local c = math.ceil(S.countdown)
-    if S.circuitMode then
+    -- (28-nov, el usuario: "hace el sonido del otro semáforo digital, yo quiero que cuente con mi copiloto") también en
+    -- circuito cuenta el copiloto; los pitidos solo si su voz está apagada. MARK:circuit-countdown-voice
+    if S.circuitMode and not S.opt.voice then
       if c >= 1 and c <= 3 and not S.saidCount[c] then S.saidCount[c] = true beep(false) end
     elseif S.opt.voice and c >= 1 and c <= 5 and not S.saidCount[c] then S.saidCount[c] = true audio.say({ 'system_countdown' .. c }, true) end
     local function go(falseStart)
@@ -1750,9 +1754,9 @@ function M.update(dtSim, dtReal)
       pcall(props.releasePark)   -- el tramo empieza: el parque de asistencia fuera (memoria)
       if falseStart and S.opt.falseStart then
         penalise('falseStart', M.FALSE_START_S)
-        if S.circuitMode then flash(spanishUI() and 'Salida en falso' or 'False start', 3, false)
-        elseif S.opt.voice then audio.say({ 'system_falseStart' }, true) end
-      elseif S.circuitMode then
+        if S.circuitMode then flash(spanishUI() and 'Salida en falso' or 'False start', 3, false) end
+        if S.opt.voice then audio.say({ 'system_falseStart' }, true) end
+      elseif S.circuitMode and not S.opt.voice then
         beep(true)
       elseif S.opt.voice then
         audio.say({ 'system_countdowngo' }, true)
