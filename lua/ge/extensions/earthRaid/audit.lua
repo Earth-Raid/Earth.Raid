@@ -538,7 +538,10 @@ function M.update(dt)
         if not dE then add(A.res, 'no finish warning board')
         elseif dE < M.FINISH_ENTRY_M[1] or dE > M.FINISH_ENTRY_M[2] then add(A.res, ('finish warning board at %.0f m (norm 100)'):format(dE)) end
         local _, dS = near(pos, 'stop', gx, gy, 400)
-        if dS and (dS < M.STOP_M[1] or dS > M.STOP_M[2]) then add(A.res, ('STOP at %.0f m from the finish (norm 150-300)'):format(dS)) end
+        -- (29-nov) la norma (150-300 m) es por la carretera: en línea recta, con curvas tras la meta, salía 80-118 m con el
+        -- STOP a 150 m de camino (Sierra Morena SS9/SS10). Se mide por el camino de después de la meta si lo hay. MARK:audit-stop-path
+        local pS = dS and t and t.after and dressing.stopAt(t) or dS
+        if pS and (pS < M.STOP_M[1] or pS > M.STOP_M[2]) then add(A.res, ('STOP at %.0f m from the finish (norm 150-300)'):format(pS)) end
       end
     end
     if solid > 0 then add(A.res, ('%d red/white barriers with forced collision near the finish'):format(solid)) end
