@@ -319,13 +319,15 @@ end
 -- La carretera tras la meta (para el STOP y su zona de control): el enlace del organizador que sale de la meta
 -- ("Flying Finish -> Stop Control"), o la red de carreteras del juego si está cargada allí, o nada (en recta)
 M.AFTER_M = 260
+M.AFTER_TURNS = 2       -- (29-nov) giros que puede tomar el camino de después de la meta en cruces (para el STOP)
 local function distLL(a, b)
   local k = math.cos(math.rad(a[1]))
   return math.sqrt(((b[2] - a[2]) * 111195 * k) ^ 2 + ((b[1] - a[1]) * 111195) ^ 2)
 end
 -- Por el grafo de carreteras del juego desde el punto f, en el sentido de f0 -> f: de nodo en nodo, el enlace que
 -- menos gira, M.AFTER_M metros
-local function walkRoads(f, f0)
+local function walkRoads(f, f0, turns)
+  turns = turns or 0
   local a = api()
   local ok, out = pcall(function()
     local m = map.getMap()
@@ -409,6 +411,24 @@ local function walkRoads(f, f0)
             end
           end
         end
+        -- (29-nov, el usuario: «alarga los STOP un poco donde se pueda») tras la meta, en una T o un cruce donde la calle no
+        -- sigue recta, se toma la que menos gira de las que no son sin salida (como mucho `turns` veces): el STOP se quedaba
+        -- a 30-139 m (norma 150-300). MARK:stop-after-turn
+        if not best and L >= 30 and turns > 0 then
+          local b3, d3 = nil, -0.5
+          for nb in pairs(props.neighbors(cur)) do
+            if not seen[nb] and m.nodes[nb] then
+              local q = m.nodes[nb].pos
+              local vx, vy = q.x - node.pos.x, q.y - node.pos.y
+              local vl = math.sqrt(vx * vx + vy * vy)
+              if vl > 0.1 then
+                local dot = (vx * hx + vy * hy) / vl
+                if dot > d3 and reach(cur, nb, 100) >= 100 then b3, d3 = nb, dot end
+              end
+            end
+          end
+          if b3 then best, bd, turns = b3, 1, turns - 1 end
+        end
         if not best then break end
       end
       local q = m.nodes[best].pos
@@ -467,7 +487,7 @@ local function endRoad(ev, path, atEnd)
     end
   end
   if best then return trimFrom(f, best), 'liaison' end
-  local out = walkRoads(f, f0)
+  local out = walkRoads(f, f0, atEnd and M.AFTER_TURNS or 0)
   if out then return out, 'roads' end
   return nil
 end

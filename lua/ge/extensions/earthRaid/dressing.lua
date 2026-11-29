@@ -41,6 +41,8 @@ M.SIGN_YAW = 0             -- todos los carteles de rally del juego: la cara est
                            -- veían por detrás desde el coche)
 M.TREE_FWD_M = 6.3         -- semáforo: por delante de la línea...
 M.TREE_SIDE_M = 0.4        -- ... fuera del borde derecho...
+M.TREE_FWD_TRY = { 6.3, 5.8, 6.8, 7.4 }       -- (29-nov) sitios de Utah que se prueban si el de siempre cae en una calzada
+M.TREE_SIDE_TRY = { 0.4, 1.2, 2.0, 2.8, 3.6 }
 M.TREE_YAW = 15            -- ... con el reloj hacia el coche, un poco abierto hacia la carretera
 M.RADIO_EVERY_M = 5000
 M.SPECTATOR_MAX = 6
@@ -305,7 +307,8 @@ end
 
 -- Norma (16-nov): en la calzada solo conos en el eje. Distancia mínima del centro de cada objeto a la línea de borde
 -- (el radio de la carretera más cercana del juego, sea la del tramo o una que cruce); nil: puede ir en la calzada
-M.CLEAR_M = { hayBale = 1.4, hayBale2 = 1.4, meshBarricade = 0.5, plasticBarrier = 0.8, plasticBarrierW = 0.8, barrel = 0.6, cone = false, coneS = false, coneY = false, tapeY = false, markY = false, lamp = 2.0, sndCrowd = false, sndCheer = false, sndGenerator = false, gazebo3x3 = 2.0, gazebo3x6 = 2.0, gazebo3x6b = 2.0, table = 0.9, chair = 0.9, tree = 0.8,
+-- (29-nov, auditoría: conos amarillos de peligro en la calzada de Sierra Morena SS1) coneY va en la cuneta: 0,5 m
+M.CLEAR_M = { hayBale = 1.4, hayBale2 = 1.4, meshBarricade = 0.5, plasticBarrier = 0.8, plasticBarrierW = 0.8, barrel = 0.6, cone = false, coneS = false, coneY = 0.5, tapeY = false, markY = false, lamp = 2.0, sndCrowd = false, sndCheer = false, sndGenerator = false, gazebo3x3 = 2.0, gazebo3x6 = 2.0, gazebo3x6b = 2.0, table = 0.9, chair = 0.9, tree = 0.8,
   cushion = 0.8, ambulance = 1.6, extinguisher = 0.3, laptop = false, specTape = 1.5, specGrid = 1.5, specGridA = 1.5, specGridB = 1.5, specTapeBigA = 1.5, specTapeBigB = 1.5, specTapeBigCenter = 1.5, specTarpAngle = 1.5, meshBarricade = 1.5, specTarp = 2.0, specTarp2 = 2.0, specTarp3 = 2.0 }
 local function clearOf(kind)
   local c = M.CLEAR_M[kind]
@@ -477,6 +480,7 @@ function M.edgeGuard(plat, plon)
               if la then
                 local la0, lo0 = a.toGeo(q.x, q.y, q.z)
                 props.move(it, it.lat + (la - la0), it.lon + (lo - lo0))
+                it.roadOk, it.checks = nil, nil   -- (29-nov) MARK:edge-guard-recheck: que offRoad mire el sitio nuevo (cruces)
                 moved = moved + 1
               end
             elseif d < r + margin then
@@ -491,6 +495,7 @@ function M.edgeGuard(plat, plon)
                 if la then
                   local la0, lo0 = a.toGeo(q.x, q.y, q.z)
                   props.move(it, it.lat + (la - la0), it.lon + (lo - lo0))
+                  it.roadOk, it.checks = nil, nil   -- (29-nov) MARK:edge-guard-recheck: que offRoad mire el sitio nuevo (cruces)
                   moved = moved + 1
                 end
               end
@@ -1218,8 +1223,29 @@ function M.endKit(t, endAlong, out, hw, D, role)
   if role == 'start' then
     -- (28-nov) como en Utah: el reloj mira al coche parado en la línea (sus 4 salidas: 6,3 m delante, en la fila de los
     -- carteles, girado hacia el coche)
-    local aim = math.deg(math.atan((hw + M.TREE_SIDE_M) / M.TREE_FWD_M))
-    clock = place('tree', t, endAlong, out * -(hw + M.TREE_SIDE_M), aim + ((out > 0) and 180 or 0), -out * M.TREE_FWD_M)
+    -- (29-nov, el usuario: «apaña los semáforos y estandariza esto») si el sitio de Utah cae en una calle que cruza
+    -- delante de la salida, offRoad lo empujaba varios metros (Suecia SS8 y Canarias SS10: 9,5-10 m por delante). Se
+    -- prueban antes los sitios que da Utah en sus 4 salidas (avance 5,8-7,4 m; lateral hasta 3,2 m por fuera del borde)
+    -- y se usa el primero libre de toda calzada; si no hay ninguno, el de siempre. MARK:tree-utah-spot
+    local side, fwdT = M.TREE_SIDE_M, M.TREE_FWD_M
+    if not M.dry then
+      local found = false
+      for _, ex in ipairs(M.TREE_SIDE_TRY) do
+        for _, f in ipairs(M.TREE_FWD_TRY) do
+          local la, lo = at(t, endAlong, out * -(hw + ex), -out * f)
+          if la then
+            local la2, lo2 = offRoad('tree', la, lo)
+            if la2 and math.abs(la2 - la) * 111195 + math.abs(lo2 - lo) * 111195 * math.cos(math.rad(la)) < 0.3 then
+              side, fwdT, found = ex, f, true
+              break
+            end
+          end
+        end
+        if found then break end
+      end
+    end
+    local aim = math.deg(math.atan((hw + side) / fwdT))
+    clock = place('tree', t, endAlong, out * -(hw + side), aim + ((out > 0) and 180 or 0), -out * fwdT)
   else
     -- (sin reloj en la meta ni en los controles: como NGRC Rally Utah, solo las salidas llevan el reloj LED)
     M.crowdZones[#M.crowdZones + 1] = { at = endAlong - 40, mid = endAlong - 6 }
