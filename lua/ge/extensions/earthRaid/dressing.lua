@@ -426,10 +426,10 @@ M.EDGE_MARGIN_M = 0.45
 -- (22-nov, el usuario: «las señales de salida están pegadas a las vallas, deberían estar al borde de la calzada»: el guardián
 -- las empujaba de r+0,4 a r+1,05 m.) Los carteles de línea (salida, meta, fin de zona, aviso de meta) se colocan a r+0,4 y
 -- ahí se quedan: solo se mueven si de verdad pisan la calzada (r+0,25).
-M.EDGE_SIGN = { start = true, finish = true, endArea = true, finishEntry = true }
+M.EDGE_SIGN = { start = true, finish = true, endArea = true, finishEntry = true, stop = true }   -- (28-nov) STOP también, estándar del usuario. MARK:sign-edge-std
 M.EDGE_SIGN_MARGIN_M, M.EDGE_SIGN_TARGET_M = 0.25, 0.4
 M.BOARD_PULL = { start = true, finish = true, stop = true, tc = true, endArea = true, finishEntry = true }
-M.BOARD_PULL_MIN_M, M.BOARD_PULL_MAX_M = 2.0, 8.0
+M.BOARD_PULL_MIN_M, M.BOARD_PULL_MAX_M = 1.0, 8.0   -- (28-nov) a más de 1 m del borde se acercan (antes 2)
 -- el puesto de un control o de un médico se coloca con su propia lógica (carpa libre, calle cortada): no se toca
 M.POST_KINDS = { gazebo3x3 = true, gazebo3x6 = true, gazebo3x6b = true, table = true, chair = true,
   laptop = true, extinguisher = true, ambulance = true, rallyCar = true, tcEntry = true, tc = true }
@@ -887,6 +887,61 @@ local function tentSeen(t, along, side, f, approachF)
   return not (ok and h and h < d - 1.3)
 end
 
+M.TC0_CONE_STEP_M, M.TC0_CONES, M.TC0_CONES_MIN = 4.6, 6, 4
+
+-- ¿(x, y) cae dentro de una carretera de verdad (grafo, transitabilidad > 0,5: no las calles de un aparcamiento) que cruce
+-- la dirección (dx, dy)? Las que van a lo largo de esa dirección no cuentan. MARK:tc0-cones-road
+function M.crossRoadAt(x, y, dx, dy)
+  local okR, hit = pcall(function()
+    local m = map.getMap()
+    for _, nd in pairs(m.nodes) do
+      local A = nd.pos
+      if (A.x - x) ^ 2 + (A.y - y) ^ 2 < 50 ^ 2 then
+        for nb, ed in pairs(nd.links or {}) do
+          local B = m.nodes[nb] and m.nodes[nb].pos
+          local dr = type(ed) == 'table' and tonumber(ed.drivability) or 1
+          if B and dr > 0.5 then
+            local vx, vy = B.x - A.x, B.y - A.y
+            local L2 = vx * vx + vy * vy
+            if L2 > 0.25 and math.abs((vx * dx + vy * dy) / math.sqrt(L2)) < 0.7 then
+              local u = math.max(0, math.min(1, ((x - A.x) * vx + (y - A.y) * vy) / L2))
+              local r = ((nd.radius or 3) + (m.nodes[nb].radius or 3)) / 2
+              if (A.x + vx * u - x) ^ 2 + (A.y + vy * u - y) ^ 2 < r ^ 2 then return true end   -- en el bordillo sí vale
+            end
+          end
+        end
+      end
+    end
+    return false
+  end)
+  return okR and hit == true
+end
+-- repaso de los conos del TC0 con el grafo ya cargado: el primero que cae en una carretera que cruza la salida y todos los
+-- que le siguen se quitan
+function M.recheckTc0Cones()
+  local c = M.tc0Cones
+  if not (c and c.dirx and #c > 0) then return 0 end
+  -- solo hacia la salida (tc0F > 0): desde el primero que cae en la carretera, ese y los que van más allá
+  local cutF
+  for _, it in ipairs(c) do
+    if not it.hidden and not it.dead and it.obj and (it.tc0F or 0) > 0 then
+      local p = it.obj:getPosition()
+      if M.crossRoadAt(p.x, p.y, c.dirx, c.diry) and (not cutF or it.tc0F < cutF) then cutF = it.tc0F end
+    end
+  end
+  local n = 0
+  if cutF then
+    for _, it in ipairs(c) do
+      if not it.dead and (it.tc0F or 0) >= cutF then
+        it.dead = true
+        pcall(props.hide, it)
+        n = n + 1
+      end
+    end
+    if c.fill then pcall(c.fill) end
+  end
+  return n
+end
 function M.tcPost(t, endAlong, out, hw, D, clockLado, full, forceBooth, twin)
   local put = endPlacer(t, endAlong, out)
   local S, P = hw + M.SIGN_SIDE_M, hw + M.SIDE_PAD_M
@@ -1004,9 +1059,79 @@ function M.tcPost(t, endAlong, out, hw, D, clockLado, full, forceBooth, twin)
   end
   if not M._boothTc then put('tc', -S, D + M.PAIR_FWD_M, 'in') end   -- sin carpa, el cartel suelto de antes
   put('sndGenerator', hw + g + 2.5, D + 1, nil, 0)
-  -- (22-nov, el usuario colocó los conos del TC0 con F11) el TC0 lleva 3, juntos, para dejar la salida libre y que ninguno
-  -- caiga fuera de la calzada; los demás controles, como antes
-  if twin then centreCones(t, endAlong, out * D, -3.5, 3.5, 3.5) else centreCones(t, endAlong, out * D, -10, 10, 5) end
+  -- (28-nov, decisión del usuario: «los mismos que Utah») el TC0 de Utah lleva 6 conos en fila cada 4,6 m sobre la carretera
+  -- de salida (mainPrefab, TC0 en -588,299). Aquí: el mismo paso, como mucho uno por el lado del parque (a medio paso de la
+  -- línea: el pasillo de los boxes queda libre para maniobrar, norma del 20-nov) y el resto hacia la salida, sin pasar del
+  -- camino del TC0 (no se meten en la carretera a la que se sale). Hasta 6. MARK:tc0-cones-utah
+  if twin then
+    local s1 = (type(twin) == 'table' and twin.s1) or 0
+    local s2 = (type(twin) == 'table' and twin.s2) or 0
+    local base, st = out * D + (s1 + s2) / 2, M.TC0_CONE_STEP_M
+    local la0, lo0 = at(t, endAlong, 0, base)
+    if twoWay(la0, lo0) then
+      -- la fila acaba donde acaba el camino del TC0: un cono que no cabe (noPush) o que cae a menos de 1,5 m del anterior
+      -- (el camino se termina y la posición se queda fija en su extremo) se quita y no se ponen más
+      -- (28-nov, TSN: la fila cruzaba la carretera de destino) se para en el primer cono que caería dentro de una carretera
+      -- de verdad que CRUCE el camino del TC0 (M.crossRoadAt). El grafo de BeamNG.Earth puede llegar tarde: los conos se
+      -- vuelven a repasar cada 4 s mientras exista el parque (M.recheckTc0Cones, desde main.lua)
+      local a = api()
+      local function gxy(f)
+        local la, lo = at(t, endAlong, 0, f)
+        if not (a and la) then return nil end
+        local x, y = a.toGame(la, lo, 0)
+        return x, y
+      end
+      local okD, dirx, diry = pcall(function()
+        local x0, y0 = gxy(base) local x1, y1 = gxy(base + 2)
+        local L = math.sqrt((x1 - x0) ^ 2 + (y1 - y0) ^ 2)
+        return (x1 - x0) / L, (y1 - y0) / L
+      end)
+      M.tc0Cones = { dirx = okD and dirx or nil, diry = okD and diry or nil }
+      local function crossRoad(f)
+        if not M.tc0Cones.dirx then return false end
+        local x, y = gxy(f)
+        return x and M.crossRoadAt(x, y, M.tc0Cones.dirx, M.tc0Cones.diry) or false
+      end
+      -- un cono en f (metros desde la línea, positivo hacia la salida); nil si no cabe o se amontona con otro
+      local function cone(f)
+        if crossRoad(f) then return nil end
+        local it = place('coneS', t, endAlong, 0, 0, f, { noPush = true })
+        if type(it) ~= 'table' then return nil end
+        for _, o in ipairs(M.tc0Cones) do
+          if not o.dead and o.lat and it.lat then
+            local k = math.cos(math.rad(it.lat)) * 111195
+            if ((it.lon - o.lon) * k) ^ 2 + ((it.lat - o.lat) * 111195) ^ 2 < 1.5 ^ 2 then
+              it.dead = true
+              pcall(props.hide, it)
+              return nil
+            end
+          end
+        end
+        it.tc0F = f
+        M.tc0Cones[#M.tc0Cones + 1] = it
+        return it
+      end
+      for i = 0, M.TC0_CONES - 1 do
+        if not cone(base - st / 2 + i * st) then break end
+      end
+      -- (29-nov, el usuario: «lo intentamos dejar como el juego») si la salida es corta y caben menos de TC0_CONES_MIN
+      -- hacia fuera, la fila sigue hacia el parque, con el mismo paso, hasta llegar a ese mínimo
+      function M.tc0Cones.fill()
+        local live, minF = 0, math.huge
+        for _, o in ipairs(M.tc0Cones) do
+          if not o.dead and not o.hidden then live = live + 1 minF = math.min(minF, o.tc0F or 0) end
+        end
+        local tries = 0
+        while live < M.TC0_CONES_MIN and tries < M.TC0_CONES do
+          tries = tries + 1
+          minF = (minF == math.huge and base + st / 2 or minF) - st
+          -- seguida y sin huecos: si un cono no cabe (una carpa, el pasillo de los boxes), la fila acaba ahí
+          if cone(minF) then live = live + 1 else break end
+        end
+      end
+      M.tc0Cones.fill()
+    end
+  else centreCones(t, endAlong, out * D, -10, 10, 5) end
 end
 
 M.END_FENCE_IN_M, M.END_FENCE_OUT_M, M.END_FENCE_SIDE_M = 30, 25, 2.2   -- (22-nov) 2,2: los carteles de la línea ya no se meten en las vallas

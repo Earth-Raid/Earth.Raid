@@ -27,7 +27,7 @@ M.BUILDINGS_WAIT_S = 5
 M.PAIR_M = 9.7       -- (28-nov) entre boxes, como NGRC Rally Utah: cada box son dos carpas 3x6 (6x6) y 3,7 m de hueco
 M.MAX_BOXES = 4      -- (a futuro: según los jugadores inscritos en el evento)
 M.BOX_LEVELS = { 1, 2, 4, 8 }   -- boxes según el sitio (22-nov): 1 mínimo obligatorio, 2 recomendable, 4 de norma, 8 máximo
-M.ROW_GAP_M = 18     -- entre dos filas de boxes: 6 m de fondo de carpa + pasillo de maniobra
+M.ROW_GAP_M = 21.4   -- (28-nov, auditoría) entre filas enfrentadas, de centro a centro, medido en NGRC Rally Utah (antes 18). MARK:rowgap-utah
 M.BIG_EXTRA = 4      -- en un aparcamiento grande (caben todos), estos boxes más, para llenar (19-nov)
 M.NO_PARK_M = 45     -- sin coches de tráfico aparcados a menos de esto de un box (19-nov: solo los de rally)
 -- El box, como en los rallies del juego (19-nov, colocado a mano por el usuario con el editor): el coche entra de
@@ -36,14 +36,23 @@ M.EXT_BACK_M = 2.0
 -- (28-nov, el usuario: «replica los objetos del box igual que el juego») el box de NGRC Rally Utah (mainPrefab): dos
 -- carpas 3x6 de la misma marca, una detrás de otra a 3,1 m (un box de 6x6 con el coche dentro) y dos extintores juntos
 -- en una esquina trasera. put(kind, haciaElPasillo, aLoLargoDeLaFila, giro) en el marco del box. MARK:box-utah
-function M.utahBox(put, kind)
-  -- (28-nov, el usuario: «el coche cruza uno de los palos; cuadra la caseta al coche») las dos carpas 3x6 con el lado
-  -- largo a lo largo del coche: una centrada en el coche y la otra pegada a su lado (zona de trabajo). Así ningún
-  -- poste cae en el sitio del coche (el par de Utah tiene un poste en el centro del box).
-  put(kind, 0, 0, 90)
-  put(kind, 0, 3.1, 90)
-  put('extinguisher', -2.7, 1.45, -14)
-  put('extinguisher', -2.7, 1.7, 160)
+-- (28-nov, auditoría; decisión del usuario: «como en Utah, y el coche bien posicionado, que no se cruce con las patas»)
+-- Calcado del mainPrefab de Utah: las dos carpas 3x6 con el lado largo a lo largo de la fila, una detrás de otra a 3,1 m
+-- (box de 6x6). El par tiene postes en la línea central del box, así que el coche no va en el centro: va en una mitad,
+-- a BOX_HALF_M del centro, con 0,55 m libres a cada poste (coche de 1,9 m). El origen del marco es el sitio del coche.
+-- Extintores juntos en la esquina trasera de la otra mitad. Conos: Utah pone 3 en un solo box de los 13 (cones = true).
+M.BOX_HALF_M = 1.5
+function M.utahBox(put, kind, cones)
+  local c = -M.BOX_HALF_M            -- centro del box, a lo largo de la fila, respecto al coche
+  put(kind, 1.55, c, 0)              -- carpa del lado del pasillo
+  put(kind, -1.55, c, 0)             -- carpa del fondo
+  put('extinguisher', -2.6, c - 2.6, -14)
+  put('extinguisher', -2.6, c - 2.85, 160)
+  if cones then                      -- medidos en el box rotopad de Utah (-517,303)
+    put('coneS', 3.2, c - 3.1, 0)
+    put('coneS', -3.4, c - 1.3, 0)
+    put('coneS', 3.2, c + 0.1, 0)
+  end
 end
 M.BUDGET_MS = 6
 
@@ -1961,9 +1970,8 @@ local function buildOnStalls(site)
       local la, lo = a.toGeo(p[1] + fx * fwd + sx * side, p[2] + fy * fwd + sy * side, p[3])
       return props.add(kind, la, lo, fx, fy, yaw or 0, opts)
     end
-    -- una sola carpa 3x6 por coche, girada 90° (su lado largo, el del coche) y con los objetos del box de NGRC Rally Utah:
-    -- dos extintores delante y un cono pequeño a rayas
-    M.utahBox(put, k)
+    -- el box de NGRC Rally Utah (utahBox); los 3 conos de Utah en un solo box, el más lejano al tuyo
+    M.utahBox(put, k, i == ((mine == #picks) and 1 or #picks))
     -- en los boxes de al lado del tuyo, un coche de rally aparcado (ambiente)
     if cars[i] then put('rallyCar', 0, 0, 180, { vehicle = cars[i] }) end
     -- (20-nov, norma del usuario: sin conos en los boxes; cada cono cerca del coche es un objeto con física)
@@ -2006,6 +2014,11 @@ function M.tick(dt)
   clearT = clearT - (dt or 0)
   if clearT > 0 then return end
   clearT = 2
+  -- (28-nov, auditoría) solo mientras el parque exista: al abandonar el rally o liberar el parque (empieza el tramo) se
+  -- seguía despejando árboles en el mundo mientras el jugador conducía libre. MARK:park-clear-stop
+  local alive = false
+  for _, it in ipairs(props.all()) do if it.park and not it.dead then alive = true break end end
+  if not alive then clearZones = nil return end
   local n = 0
   for _, zn in ipairs(clearZones) do n = n + M.clearTreesAt(zn[1], zn[2], zn[3]) end
   if n > 0 then
@@ -2039,7 +2052,8 @@ local function buildManual(site)
       zone(x - my * 1.55, y + mx * 1.55, 8)
       zone(x + mx * 7, y + my * 7, 6)
     end
-    M.utahBox(function(kind, fwd, side, yaw) return put(kind, b[1], b[2], -fwd, side, yaw) end, kinds[(i - 1) % #kinds + 1])
+    M.utahBox(function(kind, fwd, side, yaw) return put(kind, b[1], b[2], -fwd, side, yaw) end, kinds[(i - 1) % #kinds + 1],
+      i == ((mine == #man.boxes) and 1 or #man.boxes))
     if cars[i] then put('rallyCar', b[1], b[2], 0, 0, 180, { vehicle = cars[i] }) end
     if i == mine then
       local x, y = a.toGame(b[1], b[2], 0)
@@ -2119,13 +2133,27 @@ function M.build(site)
     local al = sg * ((n - 1) * M.PAIR_M / 2 + M.TC0_BEYOND_M)
     local sd = rowSide - sideSign * M.TC0_AISLE_M
     M.tcSpot = { x = site.x + hx * al + rx * sd, y = site.y + hy * al + ry * sd, z = z, ux = hx * sg, uy = hy * sg, fx = -sideSign * rx, fy = -sideSign * ry }
-    local okG, gate = pcall(exitGate, site.x + rx * rowSide, site.y + ry * rowSide, z)
-    if okG and gate then M.tcSpot = gate end
+    -- (28-nov, auditoría, Canarias) sin las plazas de BeamNG.Earth a tiempo, el sitio sale de la búsqueda genérica y el TC0
+    -- iba a la carretera más cercana en línea recta (sobre tierra). Primero la salida asfaltada del recinto (exitMouth: la
+    -- ruta por el grafo o el pasillo asfaltado, como en los aparcamientos con plazas), con el rectángulo del sitio como
+    -- recinto; si no hay, la boca por el grafo de antes. MARK:site-paved-exit
+    local L2, W2 = site.len / 2, site.wid / 2
+    local hull = {
+      { site.x - hx * L2 - rx * W2, site.y - hy * L2 - ry * W2 }, { site.x + hx * L2 - rx * W2, site.y + hy * L2 - ry * W2 },
+      { site.x + hx * L2 + rx * W2, site.y + hy * L2 + ry * W2 }, { site.x - hx * L2 + rx * W2, site.y - hy * L2 + ry * W2 } }
+    local okM, mouth = pcall(exitMouth, hull, site.x + rx * rowSide, site.y + ry * rowSide, z)
+    if okM and mouth and mouth.x and mouth.mouth and M.isPaved(mouth.x, mouth.y) then
+      M.tcSpot = mouth
+    else
+      local okG, gate = pcall(exitGate, site.x + rx * rowSide, site.y + ry * rowSide, z)
+      if okG and gate then M.tcSpot = gate end
+    end
   end
   for i = 1, n do
     local along = along0 + (i - 1) * M.PAIR_M
     local k = kinds[(i - 1) % #kinds + 1]
-    M.utahBox(function(kind, fwd, side, yaw) return put(kind, along + side, rowSide - sideSign * fwd, yaw) end, k)
+    M.utahBox(function(kind, fwd, side, yaw) return put(kind, along + side, rowSide - sideSign * fwd, yaw) end, k,
+      i == ((mine == n) and 1 or n))
     if cars[i] then put('rallyCar', along, rowSide, 180, { vehicle = cars[i] }) end
     if i == mine then
       local la, lo = a.toGeo(site.x + hx * along + rx * rowSide, site.y + hy * along + ry * rowSide, z)

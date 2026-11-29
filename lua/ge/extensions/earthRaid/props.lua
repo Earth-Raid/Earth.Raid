@@ -531,6 +531,23 @@ function M.count() return #items end
 function M.find(kind) for _, it in ipairs(items) do if it.kind == kind then return it.obj end end end
 function M.all() return items end
 
+-- (28-nov, auditoría: el coche del box quedaba a 0,1-0,2 m del poste central de la carpa) el punto de referencia de muchos
+-- coches no está en el centro de la carrocería: en sunburst2 y etki va ~0,34 m hacia un lado. Esto devuelve cuánto se
+-- desvía la carrocería hacia la derecha del coche respecto a su punto de referencia (m); al colocar un coche se resta para
+-- que quede centrado de verdad. Si la caja no es fiable (más de 0,8 m), 0. MARK:body-center
+function M.bodyLateral(v)
+  local ok, L = pcall(function()
+    local wb, p, f = v:getWorldBox(), v:getPosition(), v:getDirectionVector()
+    local cx, cy = (wb.minExtents.x + wb.maxExtents.x) / 2, (wb.minExtents.y + wb.maxExtents.y) / 2
+    local n = math.sqrt(f.x * f.x + f.y * f.y)
+    if n < 0.1 then return 0 end
+    local rx, ry = f.y / n, -f.x / n
+    return (cx - p.x) * rx + (cy - p.y) * ry
+  end)
+  if not ok or type(L) ~= 'number' or math.abs(L) > 0.8 then return 0 end
+  return L
+end
+
 
 -- La carretera más cercana a (x, y) en planta: n1, n2, distancia, punto más cercano (cx, cy). map.findClosestRoad solo
 -- mira unos 100 m (más allá devuelve 128): si no hay nada ahí, se recorre el grafo entero (son pocos cientos de nodos)

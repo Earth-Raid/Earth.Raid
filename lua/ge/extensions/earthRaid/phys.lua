@@ -181,12 +181,26 @@ local function parkLater(vid)
   parkOff(vid)
   -- (durante la pantalla de carga el vehículo tarda en estar listo: se insiste un minuto)
   for _, t in ipairs({ 1.5, 4, 8, 15, 25, 40, 60 }) do parkQueue[#parkQueue + 1] = { vid = vid, t = t } end
+  parkQueue[#parkQueue + 1] = { vid = vid, t = 2.0, center = true }   -- MARK:body-center
+end
+-- (28-nov) el coche aparcado, centrado por su carrocería en el box (props.bodyLateral), una sola vez y ya quieto
+local function centerBody(vid)
+  local v = be:getObjectByID(vid)
+  if not v then return end
+  local L = require('earthRaid/props').bodyLateral(v)
+  if math.abs(L) < 0.05 then return end
+  pcall(function()
+    local p, f, q = v:getPosition(), v:getDirectionVector(), quat(v:getRotation())
+    local n = math.sqrt(f.x * f.x + f.y * f.y)
+    local rx, ry = f.y / n, -f.x / n
+    v:setPositionRotation(p.x - rx * L, p.y - ry * L, p.z, q.x, q.y, q.z, q.w)
+  end)
 end
 local function parkTick(dt)
   for i = #parkQueue, 1, -1 do
     local q = parkQueue[i]
     q.t = q.t - dt
-    if q.t <= 0 then parkOff(q.vid) table.remove(parkQueue, i) end
+    if q.t <= 0 then if q.center then centerBody(q.vid) else parkOff(q.vid) end table.remove(parkQueue, i) end
   end
 end
 

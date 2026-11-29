@@ -1607,6 +1607,14 @@ function M.placeAt(lat, lon, faceLat, faceLon)
   end
   local dir = vec3((fx or x + 1) - x, (fy or y) - y, 0)
   if dir:length() < 0.1 then dir = vec3(1, 0, 0) end
+  -- (28-nov) centrado por la carrocería, no por el punto de referencia del coche (props.bodyLateral). MARK:body-center
+  do
+    local L = props.bodyLateral(v)
+    if math.abs(L) >= 0.05 then
+      local dn = dir:normalized()
+      x, y = x - dn.y * L, y + dn.x * L
+    end
+  end
   spawn.safeTeleport(v, vec3(x, y, z + 0.3), quatFromDir(dir:normalized(), vec3(0, 0, 1)), nil, nil, false, nil, true)
   return true
 end
@@ -1616,23 +1624,89 @@ end
 -- con la penalización de recuperar el coche).
 M.FALL_VZ, M.FALL_S, M.VOID_Z = -38, 1.0, -400
 local fall = { t = 0, ok = nil, bad = 0 }
+-- (28-nov, el usuario: «estoy volando y no funciona el protector de caídas; evita que pueda pasar») MARK:fall-guard-v2
+-- Antes solo vigilaba durante un tramo o un rally: fuera de ellos (o con el coche soltado donde BeamNG.Earth aún no había
+-- cargado el suelo) caía sin fin. Ahora vigila siempre en un mapa de BeamNG.Earth, y solo suelta el coche donde el suelo
+-- está cargado de verdad: el último sitio firme o, si no lo hay, el nodo de carretera más cercano. Si el suelo de ese sitio
+-- aún no ha llegado, para la física (el coche queda quieto en el aire) hasta que llegue, y entonces lo suelta encima.
+local function earthLevel()
+  local ok, f = pcall(getMissionFilename)
+  return ok and type(f) == 'string' and f:find('beamng_earth', 1, true) ~= nil
+end
+-- suelo cargado en (x, y) cerca de la altura esperada zRef (un rayo desde arriba; sin cargar, los rayos dan con el plano
+-- vacío de z = 0 o con nada)
+local function firmGround(x, y, zRef)
+  local top = (zRef or 0) + 60
+  local ok, d = pcall(castRayStatic, vec3(x, y, top), vec3(0, 0, -1), 160)
+  if not (ok and type(d) == 'number' and d < 160) then return nil end
+  local z = top - d
+  if zRef and math.abs(z - zRef) > 3 then return nil end
+  return z
+end
+local function nearestNode(p)
+  local ok, m = pcall(map.getMap)
+  if not (ok and m and m.nodes) then return nil end
+  local best, bd = nil, math.huge
+  for _, n in pairs(m.nodes) do
+    local q = n.pos
+    if q then
+      local d = (q.x - p.x) ^ 2 + (q.y - p.y) ^ 2
+      if d < bd then best, bd = q, d end
+    end
+  end
+  return best and { x = best.x, y = best.y, z = best.z, q = quat(0, 0, 0, 1) } or nil
+end
+local function dropAt(v, t, z)
+  pcall(function() spawn.safeTeleport(v, vec3(t.x, t.y, z + 0.4), t.q or quat(0, 0, 0, 1), nil, nil, false, nil, true) end)
+  pcall(function() v:queueLuaCommand('obj:setVelocity(0,0,0)') end)
+end
 function M.fallGuard(dt)
   local v = be:getPlayerVehicle(0)
   if not v then return end
-  if not (stage.active() or rally.active() or loader.active() or S.pre) then fall.ok = nil fall.bad = 0 return end
+  local inEvent = stage.active() or rally.active() or loader.active() or S.pre
+  if not inEvent and not earthLevel() then fall.ok = nil fall.bad = 0 fall.wait = nil return end
+  local es = spanish()
+  -- esperando a que cargue el suelo del sitio de rescate, con la física parada
+  if fall.wait then
+    fall.waitT = (fall.waitT or 0) + (dt or 0)
+    if fall.waitT >= 0.5 then
+      fall.waitT = 0
+      local w = fall.wait
+      local z = firmGround(w.x, w.y, w.z)
+      if z then
+        dropAt(v, w, z)
+        pcall(function() be:setSimulationTimeScale(fall.scale or 1) end)
+        fall.wait, fall.bad, fall.ok = nil, 0, { x = w.x, y = w.y, z = z, q = w.q }
+        M.toast(es and 'Suelo cargado: coche recuperado.' or 'Ground loaded: car recovered.', 4)
+        if stage.active() then pcall(stage.onReset) end
+      end
+    end
+    return
+  end
   local p, vel = v:getPosition(), v:getVelocity()
   local falling = p.z < M.VOID_Z or vel.z < M.FALL_VZ
   if falling then
     fall.bad = fall.bad + (dt or 0)
-    if fall.bad >= M.FALL_S and fall.ok and not loader.active() then
+    if fall.bad >= M.FALL_S and not loader.active() then
       fall.bad = 0
-      local es = spanish()
-      local q = fall.ok.q
-      pcall(function() spawn.safeTeleport(v, vec3(fall.ok.x, fall.ok.y, fall.ok.z + 0.4), q, nil, nil, false, nil, true) end)
-      pcall(function() v:queueLuaCommand('obj:setVelocity(0,0,0)') end)
-      M.toast(es and 'Caída al vacío: coche recuperado en el último sitio firme.' or 'Fell into the void: car recovered at the last solid spot.', 6)
-      log('W', TAG, ('fall guard: recovered from z=%.0f'):format(p.z))
-      if stage.active() then pcall(stage.onReset) end
+      local t = fall.ok or nearestNode(p)
+      local z = t and firmGround(t.x, t.y, t.z)
+      if z then
+        dropAt(v, t, z)
+        M.toast(es and 'Caída al vacío: coche recuperado en el último sitio firme.' or 'Fell into the void: car recovered at the last solid spot.', 6)
+        log('W', TAG, ('fall guard: recovered from z=%.0f'):format(p.z))
+        if stage.active() then pcall(stage.onReset) end
+      else
+        -- el suelo de ahí aún no ha cargado: física parada y el coche sobre el sitio hasta que llegue
+        t = t or { x = p.x, y = p.y, z = nil, q = quat(0, 0, 0, 1) }
+        fall.wait, fall.waitT = t, 0
+        local okS, sc = pcall(function() return be:getSimulationTimeScale() end)
+        fall.scale = (okS and sc and sc > 0) and sc or 1
+        dropAt(v, t, (t.z or 0) + 3)
+        pcall(function() be:setSimulationTimeScale(0) end)
+        M.toast(es and 'Caída al vacío: esperando a que cargue el suelo…' or 'Fell into the void: waiting for the ground to load…', 6)
+        log('W', TAG, ('fall guard: waiting for ground at %.0f, %.0f'):format(t.x, t.y))
+      end
     end
     return
   end
@@ -1989,7 +2063,7 @@ function M.onUpdate(dtReal, dtSim)
   -- salida de boxes podía no estar aún cuando se vallaba y quedaba una valla en medio
   pcall(preloadPump, dtReal)
   S.pfT = (S.pfT or 0) + (dtReal or 0)
-  if S.pfT > 4 and S.box then S.pfT = 0 pcall(servicepark.recheckFences) end
+  if S.pfT > 4 and S.box then S.pfT = 0 pcall(servicepark.recheckFences) pcall(dressing.recheckTc0Cones) end   -- MARK:tc0-cones-road
   -- (el módulo de tráfico del juego se carga cuando hace falta: se mira de vez en cuando)
   S.rtT = (S.rtT or 0) + (dtReal or 0)
   if S.rtT > 3 then S.rtT = 0 pcall(regiontraffic.install, regionTrafficOn) end
