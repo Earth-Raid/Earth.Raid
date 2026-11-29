@@ -25,8 +25,10 @@ M.SENSOR_NEAR_M = 8          -- a esta distancia del centro de la línea
 M.TC_ENTRY_MIN_M = 20        -- el aviso amarillo, al menos esto antes del cartel del TC (norma: 25)
 M.FINISH_ENTRY_M = { 60, 140 }   -- el aviso de meta, a esta distancia de la meta (norma: 100)
 M.STOP_M = { 140, 320 }      -- el STOP, a esta distancia de la meta (norma: 150-300)
-M.TC_KIT = { table = 1, laptop = 1, extinguisher = 1, chair = 1 }
-M.TREE_M = { 5.8, 7.4 }     -- (Utah, mainPrefab) el semáforo, a esta distancia del centro de la línea de salida   -- el puesto del TC (como Utah), a menos de 15 m
+M.TC_KIT = { table = 1, laptop = 1, extinguisher = 1, chair = 1 }   -- el puesto del TC (como Utah), a menos de 15 m
+-- (Utah, mainPrefab) el semáforo, a esta distancia EN LÍNEA RECTA del centro de la línea de salida: 6,3-9,4 m en sus 4
+-- salidas (5,8-7,4 m es solo el avance; antes se comparaba la recta con el avance y salían falsos fallos)
+M.TREE_M = { 5.7, 9.9 }
 M.ROAD_OK = { cone = true, coneS = true, line = true, laptop = true, sensor = true, tc = true, start = true, finish = true, stop = true,
   finishEntry = true, tcEntry = true, sndCrowd = true, sndCheer = true, sndGenerator = true, lamp = true }
 
@@ -405,7 +407,7 @@ function M.update(dt)
       if not A.circuit then
         local _, dT = near(pos, 'tree', sx, sy, 20)
         if not dT then add(A.res, 'no start clock')
-        elseif dT < M.TREE_M[1] or dT > M.TREE_M[2] then add(A.res, ('start clock at %.1f m (Utah 6.3)'):format(dT)) end
+        elseif dT < M.TREE_M[1] or dT > M.TREE_M[2] then add(A.res, ('start clock at %.1f m (Utah 6.3-9.4)'):format(dT)) end
         local _, dB = near(pos, 'board1', sx, sy, 10)
         if not dB or dB > 5 then add(A.res, 'no start board next to the line') end
         local _, dA = near(pos, 'endArea', sx, sy, 60)

@@ -428,11 +428,14 @@ M.EDGE_MARGIN_M = 0.45
 -- ahí se quedan: solo se mueven si de verdad pisan la calzada (r+0,25).
 M.EDGE_SIGN = { start = true, finish = true, endArea = true, finishEntry = true, stop = true }   -- (28-nov) STOP también, estándar del usuario. MARK:sign-edge-std
 M.EDGE_SIGN_MARGIN_M, M.EDGE_SIGN_TARGET_M = 0.25, 0.4
-M.BOARD_PULL = { start = true, finish = true, stop = true, tc = true, endArea = true, finishEntry = true }
-M.BOARD_PULL_MIN_M, M.BOARD_PULL_MAX_M = 1.0, 8.0   -- (28-nov) a más de 1 m del borde se acercan (antes 2)
+-- (29-nov, auditoría) también el aviso amarillo del TC (norma del 28-nov: todos los carteles de línea); y desde 0,7 m, para
+-- que ninguno quede a más de 1 m midiendo el borde con otro tramo del grafo. MARK:sign-edge-std
+M.BOARD_PULL = { start = true, finish = true, stop = true, tc = true, endArea = true, finishEntry = true, tcEntry = true }
+M.BOARD_PULL_MIN_M, M.BOARD_PULL_MAX_M = 0.7, 8.0   -- (28-nov) a más de 1 m del borde se acercan (antes 2); 29-nov: 0,7
 -- el puesto de un control o de un médico se coloca con su propia lógica (carpa libre, calle cortada): no se toca
 M.POST_KINDS = { gazebo3x3 = true, gazebo3x6 = true, gazebo3x6b = true, table = true, chair = true,
-  laptop = true, extinguisher = true, ambulance = true, rallyCar = true, tcEntry = true, tc = true }
+  laptop = true, extinguisher = true, ambulance = true, rallyCar = true, tc = true }
+-- (29-nov, auditoría) el aviso amarillo del TC (tcEntry) ya no: va suelto 25 m antes y es un cartel de línea (norma 28-nov)
 M.ROW_KINDS = { plasticBarrier = true, plasticBarrierW = true, hayBale = true, hayBale2 = true,
   fenceNgrc = true, fenceBlastr = true, fenceRotopad = true, fenceApm = true, fenceApmSpecial = true }
 function M.edgeGuard(plat, plon)
@@ -1173,6 +1176,11 @@ function M.endKit(t, endAlong, out, hw, D, role)
     -- fin de zona (beige) 25 m dentro para quien sale; aviso amarillo de meta lanzada 100 m antes para quien llega
     put('endArea', sg * P, -M.END_ZONE_M, 'in')
     put('finishEntry', sg * P, -M.FINISH_WARN_M, 'out')
+  end
+  -- (29-nov, auditoría: «como el juego») la pizarra de Utah (s_cooldown_board_01) en cada salida: 1-1,7 m pasada la línea,
+  -- 0,45 m por fuera de los carteles START y girada al revés que ellos (mainPrefab de Utah). MARK:start-board-utah
+  if role == 'start' then
+    for _, sg in ipairs({ 1, -1 }) do put('board1', sg * (S + 0.45), -(sg > 0 and 1.0 or 1.4), 'out') end
   end
   -- la línea llega hasta el final del asfalto (radio + 0,4 m): ahí, al final de la línea, van los carteles
   paintLine(t, endAlong, hw + 0.6, 0, role == 'start' and 'start' or 'finish')
