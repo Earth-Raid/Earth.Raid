@@ -25,7 +25,8 @@ M.SENSOR_NEAR_M = 8          -- a esta distancia del centro de la línea
 M.TC_ENTRY_MIN_M = 20        -- el aviso amarillo, al menos esto antes del cartel del TC (norma: 25)
 M.FINISH_ENTRY_M = { 60, 140 }   -- el aviso de meta, a esta distancia de la meta (norma: 100)
 M.STOP_M = { 140, 320 }      -- el STOP, a esta distancia de la meta (norma: 150-300)
-M.TC_KIT = { table = 1, laptop = 1, extinguisher = 1, chair = 1 }   -- el puesto del TC (como Utah), a menos de 15 m
+M.TC_KIT = { table = 1, laptop = 1, extinguisher = 1, chair = 1 }
+M.TREE_M = { 5.8, 7.4 }     -- (Utah, mainPrefab) el semáforo, a esta distancia del centro de la línea de salida   -- el puesto del TC (como Utah), a menos de 15 m
 M.ROAD_OK = { cone = true, coneS = true, line = true, laptop = true, sensor = true, tc = true, start = true, finish = true, stop = true,
   finishEntry = true, tcEntry = true, sndCrowd = true, sndCheer = true, sndGenerator = true, lamp = true }
 
@@ -253,6 +254,64 @@ function M.detail(stageId, file)
   end
   return 'not found'
 end
+-- (29-nov) el parque de asistencia en una línea: boxes, coche contra los postes de las carpas (caja orientada; cada 3x6 son
+-- dos armazones 3x3: postes en x = -3, 0, 3 e y = ±1,5), casetas del TC0 frente a la salida, conos del TC0, asfalto.
+-- Para la auditoría sin mandar código al juego: audit.park(). MARK:audit-park
+function M.park()
+  local sp = require('earthRaid/servicepark')
+  local d = require('earthRaid/dressing')
+  local t = sp.tcSpot
+  local poles, n, c = {}, 0, {}
+  for _, o in pairs(props.all()) do
+    if o.obj and not o.hidden then n = n + 1 c[o.kind] = (c[o.kind] or 0) + 1 end
+    if o.kind and o.kind:match('^gazebo3x6') and o.obj then
+      local tr = o.obj:getTransform()
+      local P, X, Y = tr:getColumn(3), tr:getColumn(0), tr:getColumn(1)
+      for _, lx in ipairs({ -3, 0, 3 }) do for _, ly in ipairs({ -1.5, 1.5 }) do
+        poles[#poles + 1] = { P.x + X.x * lx + Y.x * ly, P.y + X.y * lx + Y.y * ly }
+      end end
+    end
+  end
+  local m = {}
+  for _, v in ipairs(getAllVehicles()) do
+    local wb = v:getWorldBox()
+    local cx, cy = (wb.minExtents.x + wb.maxExtents.x) / 2, (wb.minExtents.y + wb.maxExtents.y) / 2
+    local h = v:getSpawnWorldOOBB():getHalfExtents()
+    local f = v:getDirectionVector()
+    local nn = math.sqrt(f.x ^ 2 + f.y ^ 2)
+    local fx, fy = f.x / nn, f.y / nn
+    local hw, hl = math.min(h.x, h.y), math.max(h.x, h.y)
+    local best = math.huge
+    for _, q in ipairs(poles) do
+      local dx, dy = q[1] - cx, q[2] - cy
+      local a1, b1 = math.abs(dx * fx + dy * fy) - hl, math.abs(-dx * fy + dy * fx) - hw
+      local dd = (a1 < 0 and b1 < 0) and -math.min(-a1, -b1) or math.sqrt(math.max(a1, 0) ^ 2 + math.max(b1, 0) ^ 2)
+      best = math.min(best, dd)
+    end
+    if best < 20 then m[#m + 1] = ('%.2f'):format(best) end
+  end
+  local ang = {}
+  if t then
+    for _, o in pairs(props.all()) do
+      if o.obj and not o.hidden and o.kind == 'gazebo3x3' then
+        local X = o.obj:getTransform():getColumn(0)
+        ang[#ang + 1] = ('%.0f'):format(math.deg(math.acos(math.min(1, math.abs(X.x * t.ux + X.y * t.uy)))))
+      end
+    end
+  end
+  local cones = 0
+  for _, o in ipairs(d.tc0Cones or {}) do if not o.dead and not o.hidden then cones = cones + 1 end end
+  local boxes = ((c.gazebo3x6 or 0) + (c.gazebo3x6b or 0) + (c.gazebo3x6r or 0)) / 2
+  local minPole = math.huge
+  for _, x in ipairs(m) do minPole = math.min(minPole, tonumber(x)) end
+  local bad = {}
+  if boxes < 1 then bad[#bad + 1] = 'no boxes' end
+  if minPole < 0.3 then bad[#bad + 1] = 'car vs pole ' .. ('%.2f'):format(minPole) end
+  if not t then bad[#bad + 1] = 'no TC0' end   -- (el asfalto se informa: los parques manuales pueden salir por tierra)
+  return ('%s | boxes %d | coche-postes %s | casetas %s deg | conos TC0 %d | TC0 asfalto %s | objetos %d'):format(
+    #bad == 0 and 'OK' or ('FALLO: ' .. table.concat(bad, ', ')), boxes, table.concat(m, ' '), table.concat(ang, ' '), cones,
+    tostring(t and sp.isPaved(t.x, t.y)), n)
+end
 function M.onTeleported() if A then A.teleported = true end end
 function M.active() return A ~= nil end
 function M.state() return A and { i = A.i, n = #A.list, step = A.step, results = #A.results, pausedS = A.pausedS } or nil end
@@ -342,6 +401,16 @@ function M.update(dt)
     if sx then
       local ns = near(pos, 'sensor', sx, sy, M.SENSOR_NEAR_M)
       if ns < M.SENSORS_MIN then add(A.res, ('start sensors: %d (min %d)'):format(ns, M.SENSORS_MIN)) end
+      -- (29-nov) como Utah: semáforo a 5,8-7,4 m de la línea, pizarra junto a la línea, END OF AREA cerca. MARK:audit-start-utah
+      if not A.circuit then
+        local _, dT = near(pos, 'tree', sx, sy, 20)
+        if not dT then add(A.res, 'no start clock')
+        elseif dT < M.TREE_M[1] or dT > M.TREE_M[2] then add(A.res, ('start clock at %.1f m (Utah 6.3)'):format(dT)) end
+        local _, dB = near(pos, 'board1', sx, sy, 10)
+        if not dB or dB > 5 then add(A.res, 'no start board next to the line') end
+        local _, dA = near(pos, 'endArea', sx, sy, 60)
+        if not dA or dA > 30 then add(A.res, 'no END OF AREA board after the start') end
+      end
     end
     if not A.circuit then
       local _, dTc = near(pos, 'tc', tx, ty, 30)
