@@ -17,8 +17,15 @@ M.SETTLE_S = 30              -- espera tras un viaje para que carguen carreteras
 M.JOBS_S = 130               -- espera máxima a que se monte la zona (tras soltar los trabajos retenidos)
 M.BUILD_S = 12               -- y un momento más para que se creen los objetos
 M.LINE_KINDS = { line = true }
-M.BOARD_KINDS = { tc = true, start = true, finish = true, stop = true }   -- carteles: junto a la calzada
-M.BOARD_OK_M = 3.0           -- un cartel, a menos de esto del borde de la calzada
+M.BOARD_KINDS = { tc = true, start = true, finish = true, stop = true, tcEntry = true, finishEntry = true }   -- carteles
+M.BOARD_OK_M = 1.0           -- (28-nov, norma del usuario) un cartel, a menos de 1 m del borde de la calzada (antes 3)
+-- (29-nov, auditoría) normas nuevas que se miden también
+M.SENSORS_MIN = 2            -- sensores obligatorios en la línea de salida y en la de meta (uno a cada lado)
+M.SENSOR_NEAR_M = 8          -- a esta distancia del centro de la línea
+M.TC_ENTRY_MIN_M = 20        -- el aviso amarillo, al menos esto antes del cartel del TC (norma: 25)
+M.FINISH_ENTRY_M = { 60, 140 }   -- el aviso de meta, a esta distancia de la meta (norma: 100)
+M.STOP_M = { 140, 320 }      -- el STOP, a esta distancia de la meta (norma: 150-300)
+M.TC_KIT = { table = 1, laptop = 1, extinguisher = 1, chair = 1 }   -- el puesto del TC (como Utah), a menos de 15 m
 M.ROAD_OK = { cone = true, coneS = true, line = true, laptop = true, sensor = true, tc = true, start = true, finish = true, stop = true,
   finishEntry = true, tcEntry = true, sndCrowd = true, sndCheer = true, sndGenerator = true, lamp = true }
 
@@ -94,11 +101,21 @@ end
 
 local function measure(cx, cy, radius)
   local lines, onRoad, hidden = {}, {}, 0
+  local pos, solid = {}, 0
   local a = api()
   for _, it in ipairs(props.all()) do
     if it.obj and it.kind then
       local q = it.obj:getPosition()
       if (q.x - cx) ^ 2 + (q.y - cy) ^ 2 < radius * radius then
+        if not it.hidden or phys.isLive(it) then
+          pos[it.kind] = pos[it.kind] or {}
+          table.insert(pos[it.kind], { q.x, q.y })
+        end
+        -- (28-nov, decisión del usuario) vallas rojas y blancas sin colisión forzada, como Utah
+        if (it.kind == 'plasticBarrier' or it.kind == 'plasticBarrierW') and not it.closure then
+          local okC, ct = pcall(function() return it.obj:getField('collisionType', 0) end)
+          if okC and ct == 'Visible Mesh' then solid = solid + 1 end
+        end
         -- (un cartel con física cerca del coche tiene el estático oculto: sigue contando, con su posición)
         if it.hidden and not phys.isLive(it) then hidden = hidden + 1
         elseif it.line and it.lat2 then
@@ -128,9 +145,20 @@ local function measure(cx, cy, radius)
       end
     end
   end
-  return lines, onRoad, hidden
+  return lines, onRoad, hidden, pos, solid
 end
 
+-- cuántos objetos de un tipo hay a menos de r m de (x, y), y la distancia al más cercano
+local function near(pos, kind, x, y, r)
+  local n, best = 0, nil
+  for _, q in ipairs(pos[kind] or {}) do
+    local d = math.sqrt((q[1] - x) ^ 2 + (q[2] - y) ^ 2)
+    if d < r then n = n + 1 end
+    if not best or d < best then best = d end
+  end
+  return n, best
+end
+local function add(res, msg) res.problems[#res.problems + 1] = msg end
 local function lineOk(l)
   if not l.d then return false, 'no road' end
   if l.board then
@@ -199,6 +227,32 @@ function M.run(list)
   return true
 end
 function M.stop() if A then A.done = true save() end A = nil end
+-- (29-nov) resumen corto para leer el resultado sin el JSON entero: cuántos OK, y los fallos agrupados por tipo
+-- (el texto del fallo sin números), con los tramos en que salen. MARK:audit-summary
+function M.summary(file)
+  local d = jsonReadFile(file or M.FILE)
+  if not d or not d.results then return 'no results' end
+  local ok, groups, order = 0, {}, {}
+  for _, r in ipairs(d.results) do
+    if r.ok then ok = ok + 1 end
+    for _, pr in ipairs(r.problems or {}) do
+      local key = pr:gsub('%-?%d+[%.,]?%d*', '#'):gsub('@#,#', ''):gsub(' at #,#', '')
+      if not groups[key] then groups[key] = {} order[#order + 1] = key end
+      table.insert(groups[key], (r.event or '?'):gsub('^imp%-', ''):sub(1, 14) .. '/' .. tostring(r.stage))
+    end
+  end
+  local out = { ('%d/%d OK%s'):format(ok, #d.results, d.done and '' or ' (running)') }
+  for _, k in ipairs(order) do out[#out + 1] = ('%s x%d: %s'):format(k, #groups[k], table.concat(groups[k], ' ')) end
+  return table.concat(out, '\n')
+end
+-- el detalle de un tramo
+function M.detail(stageId, file)
+  local d = jsonReadFile(file or M.FILE)
+  for _, r in ipairs(d and d.results or {}) do
+    if tostring(r.stage) == tostring(stageId) then return table.concat(r.problems or {}, '; ') end
+  end
+  return 'not found'
+end
 function M.onTeleported() if A then A.teleported = true end end
 function M.active() return A ~= nil end
 function M.state() return A and { i = A.i, n = #A.list, step = A.step, results = #A.results, pausedS = A.pausedS } or nil end
@@ -265,14 +319,14 @@ function M.update(dt)
     local a = api()
     local tx, ty = a.toGame(S.tcLat, S.tcLon, 0)
     guardNow()
-    local lines, onRoad = measure(tx, ty, 300)
+    local lines, onRoad, _, pos, solid = measure(tx, ty, 300)
     A.res.cut = (t.cutStart or 0)
     A.res.startInfo = t.startInfo
     local seen = {}
     local sx, sy = a.toGame(S.line.lat, S.line.lon, 0)
     for _, l in ipairs(lines) do
       local nearStart = sx and (l.x - sx) ^ 2 + (l.y - sy) ^ 2 < 30 * 30
-      if l.kind == 'tc' or l.kind == 'start' or (l.kind == 'line' and nearStart) then
+      if l.kind == 'tc' or l.kind == 'tcEntry' or l.kind == 'start' or (l.kind == 'line' and nearStart) then
         local name = l.kind == 'line' and 'start' or l.kind
         seen[name] = true
         local ok, why = lineOk(l)
@@ -284,6 +338,21 @@ function M.update(dt)
     A.circuit = S.circuit == true
     for _, k in ipairs({ 'tc', 'start' }) do if not seen[k] and not (A.circuit and k == 'tc') then A.res.problems[#A.res.problems + 1] = 'no ' .. k end end
     if not A.circuit and not gazeboNear(tx, ty) then A.res.problems[#A.res.problems + 1] = 'no gazebo at the time control' end
+    -- (29-nov) normas nuevas: sensores de la salida, aviso del TC, puesto completo, vallas sin colisión forzada
+    if sx then
+      local ns = near(pos, 'sensor', sx, sy, M.SENSOR_NEAR_M)
+      if ns < M.SENSORS_MIN then add(A.res, ('start sensors: %d (min %d)'):format(ns, M.SENSORS_MIN)) end
+    end
+    if not A.circuit then
+      local _, dTc = near(pos, 'tc', tx, ty, 30)
+      local _, dEntry = near(pos, 'tcEntry', tx, ty, 200)
+      if not dEntry then add(A.res, 'no TC warning board')
+      elseif dTc and dEntry < M.TC_ENTRY_MIN_M then add(A.res, ('TC warning board only %.0f m before the TC'):format(dEntry)) end
+      for kind, mn in pairs(M.TC_KIT) do
+        if near(pos, kind, tx, ty, 15) < mn then add(A.res, 'TC post without ' .. kind) end
+      end
+    end
+    if solid > 0 then add(A.res, ('%d red/white barriers with forced collision near the start'):format(solid)) end
     if #onRoad > 0 then
       local k = {}
       for i = 1, math.min(6, #onRoad) do k[#k + 1] = ('%s@%d,%d'):format(onRoad[i].kind, onRoad[i].x, onRoad[i].y) end
@@ -361,11 +430,11 @@ function M.update(dt)
     local fla, flo = geo.toGeo(t, fx, fy)
     local gx, gy = a.toGame(fla, flo, 0)
     guardNow()
-    local lines, onRoad = measure(gx, gy, 300)
+    local lines, onRoad, _, pos, solid = measure(gx, gy, 350)
     local seen = {}
     for _, l in ipairs(lines) do
       local nearFinish = gx and (l.x - gx) ^ 2 + (l.y - gy) ^ 2 < 30 * 30
-      if l.kind == 'finish' or l.kind == 'stop' or (l.kind == 'line' and nearFinish) then
+      if l.kind == 'finish' or l.kind == 'finishEntry' or l.kind == 'stop' or (l.kind == 'line' and nearFinish) then
         local name = l.kind == 'line' and 'finish' or l.kind
         seen[name] = true
         local ok, why = lineOk(l)
@@ -374,6 +443,19 @@ function M.update(dt)
       end
     end
     for _, k in ipairs({ 'finish', 'stop' }) do if not seen[k] and not (A.circuit and k == 'stop') then A.res.problems[#A.res.problems + 1] = 'no ' .. k end end
+    -- (29-nov) sensores de la meta, aviso de meta y STOP a su distancia, vallas sin colisión forzada
+    if gx then
+      local ns = near(pos, 'sensor', gx, gy, M.SENSOR_NEAR_M)
+      if ns < M.SENSORS_MIN then add(A.res, ('finish sensors: %d (min %d)'):format(ns, M.SENSORS_MIN)) end
+      if not A.circuit then
+        local _, dE = near(pos, 'finishEntry', gx, gy, 400)
+        if not dE then add(A.res, 'no finish warning board')
+        elseif dE < M.FINISH_ENTRY_M[1] or dE > M.FINISH_ENTRY_M[2] then add(A.res, ('finish warning board at %.0f m (norm 100)'):format(dE)) end
+        local _, dS = near(pos, 'stop', gx, gy, 400)
+        if dS and (dS < M.STOP_M[1] or dS > M.STOP_M[2]) then add(A.res, ('STOP at %.0f m from the finish (norm 150-300)'):format(dS)) end
+      end
+    end
+    if solid > 0 then add(A.res, ('%d red/white barriers with forced collision near the finish'):format(solid)) end
     if #onRoad > 0 then
       local k = {}
       for i = 1, math.min(6, #onRoad) do k[#k + 1] = ('%s@%d,%d'):format(onRoad[i].kind, onRoad[i].x, onRoad[i].y) end
