@@ -108,6 +108,15 @@ M.MANUAL = {
     boxes = { { 63.8725880, 20.3039712, 180 }, { 63.8723996, 20.3040342, 0 }, { 63.8723996, 20.3038369, 0 },
       { 63.8725880, 20.3037738, 180 } },
     tc0 = { lat = 63.8724938, lon = 20.3035500, out = 270, face = 90, hw = 4.5, facing = true } },
+  -- 17º Rally de Asturias Histórico (29-nov, el usuario, sobre una captura cenital del parking de San Esteban): dos filas de
+  -- cuatro boxes enfrentadas en la zona abierta del parking (los coches salen marcha atrás hacia el pasillo central) y el
+  -- TC0 en la boca norte, cuadrado con la salida, con las casetas enfrentadas en los extremos de la línea.
+  { name = 'asturias-san-esteban', lat = 43.5639209, lon = -6.0790522, radius = 1500, aisle = 80,
+    -- (el coche del jugador va en el último: el más cercano al TC0; todos alineados con el eje del parking, 350°)
+    boxes = { { 43.5635208, -6.0787745, 80 }, { 43.5642359, -6.0789556, 80 }, { 43.5645973, -6.0790541, 80 },
+      { 43.5635660, -6.0785731, 260 }, { 43.5638350, -6.0786305, 260 }, { 43.5643069, -6.0787276, 260 },
+      { 43.5646772, -6.0788037, 260 }, { 43.5637829, -6.0788434, 80 } },
+    tc0 = { lat = 43.5639209, lon = -6.0790522, out = 229, face = 49, hw = 3.6, facing = true } },
 }
 local function manualFor(lat, lon)
   for _, m in ipairs(M.MANUAL) do
