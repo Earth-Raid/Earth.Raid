@@ -1616,7 +1616,28 @@ function M.placeAt(lat, lon, faceLat, faceLon)
     end
   end
   spawn.safeTeleport(v, vec3(x, y, z + 0.3), quatFromDir(dir:normalized(), vec3(0, 0, 1)), nil, nil, false, nil, true)
+  -- (29-nov, auditoría, Sierra Morena) safeTeleport da por ocupado el hueco del box (la caja del toldo de la carpa lo
+  -- cubre entero) y aparta el coche 2-3 m, justo contra un poste. Si lo ha movido, se devuelve a su sitio exacto con la
+  -- orientación que ya tiene (setPositionRotation con quatFromDir lo giraría al revés). MARK:place-exact
+  M._placeFix = { vid = v:getID(), x = x, y = y, z = z, t = 0.6 }
   return true
+end
+function M.placeFixTick(dt)
+  local f = M._placeFix
+  if not f then return end
+  f.t = f.t - (dt or 0)
+  if f.t > 0 then return end
+  M._placeFix = nil
+  local v = be:getObjectByID(f.vid)
+  if not v then return end
+  local p = v:getPosition()
+  local d = math.sqrt((p.x - f.x) ^ 2 + (p.y - f.y) ^ 2)
+  if d > 0.6 and d < 6 then
+    local q = quat(v:getRotation())
+    v:setPositionRotation(f.x, f.y, f.z + 0.3, q.x, q.y, q.z, q.w)
+    pcall(function() v:queueLuaCommand('obj:setVelocity(0,0,0)') end)
+    log('I', TAG, ('placeAt: safeTeleport moved the car %.1f m, put back on its spot'):format(d))
+  end
 end
 
 -- Red de seguridad (20-nov): el coche nunca cae al vacío. Cada segundo, si está sobre suelo firme se anota el sitio; si
@@ -2042,6 +2063,7 @@ function M.onUpdate(dtReal, dtSim)
   else S.loadPausedT = 0 end
   if not S.earthLevel and not (loader.active() or stage.active() or rally.active()) then return end
   pcall(afterTeleport, dtReal)
+  pcall(M.placeFixTick, dtReal)
   pcall(M.fallGuard, dtReal)
   if audit.active() then pcall(audit.update, dtReal) end
   if not loader.active() and not audit.active() then

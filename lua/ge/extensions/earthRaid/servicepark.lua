@@ -340,7 +340,8 @@ M.LOT_MIN = 16         -- plazas mínimas para que sirva
 M.LOT_PAD = 3          -- margen alrededor de las plazas
 M.LOT_R = 600          -- el aparcamiento más cercano, hasta a esta distancia del punto del organizador (20-nov)
 M.LOTS_WAIT_S = 3      -- las plazas llegan de BeamNG.Earth poco a poco: espera a que dejen de aumentar...
-M.LOTS_WAIT_MAX_S = 10 -- ...como mucho esto
+M.LOTS_WAIT_MAX_S = 12 -- ...como mucho esto (29-nov: 10 -> 12)
+M.LOTS_EMPTY_S = 12    -- sin ninguna plaza todavía: lo que se espera antes de buscar un descampado (antes 5)
 M.PREF_WAIT_S = 30     -- el aparcamiento elegido por el usuario sin salida todavía: se reintenta hasta esto
 
 -- Los aparcamientos cerca del punto (racimos de plazas), del mejor al peor: { cx, cy, z, ux, uy, len, wid, n, far }
@@ -465,6 +466,24 @@ M.PREFER = {
   -- 5 km del primer tramo. reach: hasta dónde se aplica desde el punto del organizador (por defecto 3 km)
   { name = 'sweden-tc1-ersboda', lat = 63.869498, lon = 20.302698, r = 60, reach = 6000 },
 }
+-- ¿hay un aparcamiento elegido por el usuario al alcance de este parque cuyas plazas aún no han llegado?
+function M.prefPending(h)
+  local a = api()
+  if not (a and a.toGame and h and h.x0) then return false end
+  local rows = lotRows()
+  for _, pf in ipairs(M.PREFER) do
+    local px, py = a.toGame(pf.lat, pf.lon, 0)
+    local reach = pf.reach or 3000
+    if px and (px - h.x0) ^ 2 + (py - h.y0) ^ 2 <= reach * reach then
+      local n = 0
+      for _, r in ipairs(rows) do
+        if (r[1] - px) ^ 2 + (r[2] - py) ^ 2 <= pf.r * pf.r then n = n + 1 if n >= M.LOT_MIN then return false end end
+      end
+      return true
+    end
+  end
+  return false
+end
 local function preferredFirst(list)
   local a = api()
   if not (a and a.toGame) then return list end
@@ -700,7 +719,11 @@ function M.step(h, ms)
       if n ~= h.lotN then h.lotN, h.lotChange = n, now end
       local waited = now - h.t0
       local stable = h.lotN and h.lotN >= M.LOT_MIN and now - (h.lotChange or now) >= 1.5 and waited >= M.LOTS_WAIT_S
-      local empty = (h.lotN or 0) < M.LOT_MIN and now - (h.lotChange or now) >= 3.5 and waited >= 5   -- sin plazas en la zona
+      -- (29-nov, auditoría: Canarias, Asturias y Sierra Morena caían al descampado porque las plazas de BeamNG.Earth
+      -- llegaban pasados los 5 s) sin plazas en la zona se espera hasta LOTS_EMPTY_S; y si el usuario eligió un
+      -- aparcamiento a su alcance (M.PREFER) y aún no han llegado sus plazas, hasta PREF_WAIT_S. MARK:lots-wait-v2
+      local empty = (h.lotN or 0) < M.LOT_MIN and now - (h.lotChange or now) >= 3.5 and waited >= M.LOTS_EMPTY_S
+      if waited < M.PREF_WAIT_S and M.prefPending(h) then return false end
       if (stable or empty or waited >= M.LOTS_WAIT_MAX_S) and now >= (h.retryAt or 0) then
         h.lotsTried = true
         h.prefNoExit = nil
@@ -2142,7 +2165,28 @@ function M.build(site)
       { site.x - hx * L2 - rx * W2, site.y - hy * L2 - ry * W2 }, { site.x + hx * L2 - rx * W2, site.y + hy * L2 - ry * W2 },
       { site.x + hx * L2 + rx * W2, site.y + hy * L2 + ry * W2 }, { site.x - hx * L2 + rx * W2, site.y - hy * L2 + ry * W2 } }
     local okM, mouth = pcall(exitMouth, hull, site.x + rx * rowSide, site.y + ry * rowSide, z)
-    if okM and mouth and mouth.x and mouth.mouth and M.isPaved(mouth.x, mouth.y) then
+    -- (29-nov, Asturias) la boca por el grafo puede ser de tierra aunque haya otra salida asfaltada: entonces el TC0 va en esa
+    local paved
+    if not (okM and mouth and mouth.x and M.isPaved(mouth.x, mouth.y)) then
+      local okG, m = pcall(map.getMap)
+      local okP, rt = false, nil
+      if okG and m and m.nodes then okP, rt = pcall(M.pavedMouthRoute, m, hull, site.x + rx * rowSide, site.y + ry * rowSide) end
+      if okP and rt and rt[3] then
+        local ix, iy, qx, qy = rt[2][1], rt[2][2], rt[3][1], rt[3][2]
+        local ex, ey = (ix + 0.2 * qx) / 1.2, (iy + 0.2 * qy) / 1.2   -- el borde del recinto (pavedMouthRoute da un paso dentro)
+        local L = math.sqrt((qx - ex) ^ 2 + (qy - ey) ^ 2)
+        if L > 0.5 then
+          local ux, uy = (qx - ex) / L, (qy - ey) / L
+          paved = { x = ex, y = ey, z = terrainZ(ex, ey) or z, ux = ux, uy = uy, bx = -ux, by = -uy, hw = 3,
+            gate = true, mouth = true }
+          M.dbg = { hull = hull, cx = site.x, cy = site.y, route = rt }
+          log('I', TAG, ('TC0 at the paved exit (%.1f, %.1f) instead of the unpaved mouth'):format(ex, ey))
+        end
+      end
+    end
+    if paved then
+      M.tcSpot = paved
+    elseif okM and mouth and mouth.x and mouth.mouth and M.isPaved(mouth.x, mouth.y) then
       M.tcSpot = mouth
     else
       local okG, gate = pcall(exitGate, site.x + rx * rowSide, site.y + ry * rowSide, z)
