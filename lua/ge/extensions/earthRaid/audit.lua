@@ -162,6 +162,19 @@ local function near(pos, kind, x, y, r)
   return n, best
 end
 local function add(res, msg) res.problems[#res.problems + 1] = msg end
+-- (29-nov) el centro de una línea, el de la línea pintada más cercana (a menos de 30 m) al punto del tramo: el punto del
+-- tramo (S.line, el final del trazado) puede quedar a varios metros de la línea montada, que se ajusta a la carretera, y
+-- se medían sensores y semáforo desde ahí (Suecia SS2: a 7,6 m, «1 sensor» con los dos puestos). MARK:audit-line-centre
+local function lineCentre(lines, x, y)
+  local bx, by, bd = x, y, 30 * 30
+  for _, l in ipairs(lines) do
+    if l.kind == 'line' and l.x then
+      local d = (l.x + 0.5 - x) ^ 2 + (l.y + 0.5 - y) ^ 2
+      if d < bd then bx, by, bd = l.x + 0.5, l.y + 0.5, d end
+    end
+  end
+  return bx, by
+end
 local function lineOk(l)
   if not l.d then return false, 'no road' end
   if l.board then
@@ -401,6 +414,7 @@ function M.update(dt)
     if not A.circuit and not gazeboNear(tx, ty) then A.res.problems[#A.res.problems + 1] = 'no gazebo at the time control' end
     -- (29-nov) normas nuevas: sensores de la salida, aviso del TC, puesto completo, vallas sin colisión forzada
     if sx then
+      sx, sy = lineCentre(lines, sx, sy)
       local ns = near(pos, 'sensor', sx, sy, M.SENSOR_NEAR_M)
       if ns < M.SENSORS_MIN then add(A.res, ('start sensors: %d (min %d)'):format(ns, M.SENSORS_MIN)) end
       -- (29-nov) como Utah: semáforo a 5,8-7,4 m de la línea, pizarra junto a la línea, END OF AREA cerca. MARK:audit-start-utah
@@ -516,6 +530,7 @@ function M.update(dt)
     for _, k in ipairs({ 'finish', 'stop' }) do if not seen[k] and not (A.circuit and k == 'stop') then A.res.problems[#A.res.problems + 1] = 'no ' .. k end end
     -- (29-nov) sensores de la meta, aviso de meta y STOP a su distancia, vallas sin colisión forzada
     if gx then
+      gx, gy = lineCentre(lines, gx, gy)
       local ns = near(pos, 'sensor', gx, gy, M.SENSOR_NEAR_M)
       if ns < M.SENSORS_MIN then add(A.res, ('finish sensors: %d (min %d)'):format(ns, M.SENSORS_MIN)) end
       if not A.circuit then
