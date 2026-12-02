@@ -785,9 +785,32 @@ function M.start(ev, st, info)
   end
   if not t.afterFixed then findAfter() end
   local bp, bhow = beforePath(ev, cpath)
+  -- (2-dic, el usuario en TSN ruta-E) lo que marcó en el paquete: el semáforo (clockPoint) y las casetas del TC (tcBooths)
+  t.clockPoint = st.reverse and st.clockPointR or st.clockPoint
+  t.userBooths = st.reverse and st.tcBoothsR or st.tcBooths
+  -- la salida donde la marcó el usuario (startPoint, {lat,lon}, más adelante por el propio tramo): el trozo que se quita
+  -- pasa a ser el acceso, seguido del de antes (así el TC puede quedar antes de la salida vieja). MARK:user-start
+  local userCut = nil
+  pcall(function()
+    local up = st.reverse and st.startPointR or st.startPoint
+    if type(up) ~= 'table' or not up[1] then return end
+    local px, py = geo.toLocal(t, up[1], up[2])
+    local al, d = geo.project(t, px, py, 1, 0, #t.pts)
+    if al and d and d < 20 and al > 1 and al < t.total - 500 then userCut = al
+    else log('W', TAG, 'start point set by the user is not on the stage (' .. tostring(d) .. ' m)') end
+  end)
+  if userCut then
+    local rem = geo.cutStart(t, userCut)
+    t.cutStart = userCut
+    local np = {}
+    for i = #(rem or {}), 1, -1 do np[#np + 1] = rem[i] end
+    if bp then for i = 2, #bp do np[#np + 1] = bp[i] end end
+    if #np >= 2 then bp, bhow = np, 'user start' end
+    log('I', TAG, ('start at the point set by the user: %.0f m forward'):format(userCut))
+  end
   -- norma de oro: salida y control horario en carretera (con el grafo cargado; si no, se repite en startLater)
   local cutM, removed = 0, nil
-  do
+  if not userCut then
     local okV, c, r = pcall(validateStart, t, bp ~= nil and onRoadFrac(geo.track(bp), 0, dressing.TC_BEFORE_M) ~= nil
       and (onRoadFrac(geo.track(bp), 0, dressing.TC_BEFORE_M) or 0) >= 0.8, info and info.graphReady)
     if okV then cutM, removed = c or 0, r else log('W', TAG, 'validateStart: ' .. tostring(c)) end

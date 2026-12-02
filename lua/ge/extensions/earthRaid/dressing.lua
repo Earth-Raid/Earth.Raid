@@ -1062,12 +1062,39 @@ function M.tcPost(t, endAlong, out, hw, D, clockLado, full, forceBooth, twin)
     local fo = { row = true, noPush = true }
     vb('fencePlain', -2.15, 0.10, 3, fo)
     vb('fencePlain', 2.30, 0.10, -6, fo)
-    if not (type(twin) == 'table' and twin.noOpposite) then
+    if not (type(twin) == 'table' and twin.noOpposite) and not (out < 0 and type(t.userBooths) == 'table' and t.userBooths[1]) then
       place('fencePlain', t, endAlong, -sgn * (hw + 1.0), -sgn * 90 + 104, f - sgn * 1.9, fo)
     end
     return true
   end
   local done, chosen = false, nil
+  -- (2-dic, el usuario en TSN ruta-E: «aprovechando esa anchura para colocar las casetas») las casetas donde las marcó el
+  -- usuario en el paquete (t.userBooths = { {lat,lon}, ... }): se busca a qué altura de la carretera y a qué distancia
+  -- del eje cae cada punto y se pone ahí la carpa con su material, sin comprobaciones (lo eligió él). Solo en el TC.
+  -- MARK:user-booths
+  local userB = out < 0 and type(t.userBooths) == 'table' and t.userBooths[1] and t.userBooths or nil
+  if userB then
+    local g0 = g
+    for _, ub in ipairs(userB) do
+      local best, bf, br = math.huge, nil, nil
+      local k = math.cos(math.rad(ub[1]))
+      local function dm(la, lo) return math.sqrt(((la - ub[1]) * 111195) ^ 2 + ((lo - ub[2]) * 111195 * k) ^ 2) end
+      for f = out * D - 40, out * D + 40, 0.5 do
+        local la, lo = at(t, endAlong, 0, f)
+        if la then local d = dm(la, lo) if d < best then best, bf = d, f end end
+      end
+      if bf then
+        local lR, oR = at(t, endAlong, 1, bf)
+        br = (lR and dm(lR, oR) < best) and best or -best          -- signo: a la derecha de la marcha, positivo
+        local lado = (br > 0 and 1 or -1) * out
+        g = math.max(1.0, math.abs(br) - hw)
+        userB.noOpposite = true
+        if booth(lado, bf - out * D, true) then done, chosen = true, chosen or lado end
+      end
+    end
+    g = g0
+    if done then log('I', TAG, ('control post: %d tents where the user marked them'):format(#userB)) end
+  end
   -- Los sitios posibles, del más cercano al punto al más lejano (su lado, el otro lado; hasta 23 m a cada lado)
   local cands = {}
   for _, sh in ipairs({ 0, -4, 4, -8, 8, -12, 12, -17, 17, -23, 23 }) do
@@ -1291,7 +1318,23 @@ function M.endKit(t, endAlong, out, hw, D, role)
     -- prueban antes los sitios que da Utah en sus 4 salidas (avance 5,8-7,4 m; lateral hasta 3,2 m por fuera del borde)
     -- y se usa el primero libre de toda calzada; si no hay ninguno, el de siempre. MARK:tree-utah-spot
     local side, fwdT = M.TREE_SIDE_M, M.TREE_FWD_M
-    if not M.dry then
+    -- (2-dic, el usuario en TSN ruta-E: «aprovechando el hueco para colocar el semáforo») el semáforo donde lo marcó el
+    -- usuario en el paquete (t.clockPoint = {lat,lon}): a la derecha de la salida, en ese hueco. MARK:user-clock
+    local userClock = nil
+    if not M.dry and type(t.clockPoint) == 'table' and t.clockPoint[1] then
+      pcall(function()
+        local cp = t.clockPoint
+        local k = math.cos(math.rad(cp[1]))
+        local function dm(la, lo) return math.sqrt(((la - cp[1]) * 111195) ^ 2 + ((lo - cp[2]) * 111195 * k) ^ 2) end
+        local best, bf = math.huge, nil
+        for f = 0, 20, 0.25 do
+          local la, lo = at(t, endAlong, 0, -out * f)
+          if la then local d = dm(la, lo) if d < best then best, bf = d, f end end
+        end
+        if bf and best > hw then side, fwdT, userClock = best - hw, math.max(1, bf), true end
+      end)
+    end
+    if not M.dry and not userClock then
       local found = false
       for _, ex in ipairs(M.TREE_SIDE_TRY) do
         for _, f in ipairs(M.TREE_FWD_TRY) do
@@ -1308,7 +1351,7 @@ function M.endKit(t, endAlong, out, hw, D, role)
       end
     end
     local aim = math.deg(math.atan((hw + side) / fwdT))
-    clock = place('tree', t, endAlong, out * -(hw + side), aim + ((out > 0) and 180 or 0), -out * fwdT)
+    clock = place('tree', t, endAlong, out * -(hw + side), aim + ((out > 0) and 180 or 0), -out * fwdT, userClock and { force = true } or nil)
   else
     -- (sin reloj en la meta ni en los controles: como NGRC Rally Utah, solo las salidas llevan el reloj LED)
     M.crowdZones[#M.crowdZones + 1] = { at = endAlong - 40, mid = endAlong - 6 }
