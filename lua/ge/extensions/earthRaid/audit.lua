@@ -413,17 +413,28 @@ function M.update(dt)
     for _, k in ipairs({ 'tc', 'start' }) do if not seen[k] and not (A.circuit and k == 'tc') then A.res.problems[#A.res.problems + 1] = 'no ' .. k end end
     if not A.circuit and not gazeboNear(tx, ty) then A.res.problems[#A.res.problems + 1] = 'no gazebo at the time control' end
     -- (29-nov) normas nuevas: sensores de la salida, aviso del TC, puesto completo, vallas sin colisión forzada
+    -- (2-dic, norma del usuario) salida y meta en el mismo sitio (< 20 m) o circuito: la línea lleva los dos juegos;
+    -- si no, una salida solo los de salida y una meta solo los de meta. MARK:audit-signs-by-role
+    A.both = A.circuit
+    pcall(function()
+      local ex, ey = geo.at(t, t.total)
+      local ela, elo = geo.toGeo(t, ex, ey)
+      local gx0, gy0 = a.toGame(ela, elo, 0)
+      if sx and gx0 and (gx0 - sx) ^ 2 + (gy0 - sy) ^ 2 < 400 then A.both = true end
+    end)
     if sx then
       sx, sy = lineCentre(lines, sx, sy)
       local ns = near(pos, 'sensor', sx, sy, M.SENSOR_NEAR_M)
       if ns < M.SENSORS_MIN then add(A.res, ('start sensors: %d (min %d)'):format(ns, M.SENSORS_MIN)) end
+      if not A.both and near(pos, 'finish', sx, sy, 4) > 0 then add(A.res, 'finish signs at a start-only line') end
       -- (29-nov) como Utah: semáforo a 5,8-7,4 m de la línea, pizarra junto a la línea, END OF AREA cerca. MARK:audit-start-utah
       if not A.circuit then
         local _, dT = near(pos, 'tree', sx, sy, 20)
         if not dT then add(A.res, 'no start clock')
         elseif dT < M.TREE_M[1] or dT > M.TREE_M[2] then add(A.res, ('start clock at %.1f m (Utah 6.3-9.4)'):format(dT)) end
         local _, dB = near(pos, 'board1', sx, sy, 10)
-        if not dB or dB > 5 then add(A.res, 'no start board next to the line') end
+        -- (2-dic) con la línea marcada por el usuario, más ancha que la calzada, la pizarra va en su extremo
+        if not dB or dB > 5 + math.max(0, (t.startHalfW or 0) - 2) then add(A.res, 'no start board next to the line') end
         local _, dA = near(pos, 'endArea', sx, sy, 60)
         if not dA or dA > 30 then add(A.res, 'no END OF AREA board after the start') end
       end
@@ -431,6 +442,25 @@ function M.update(dt)
     if not A.circuit then
       local _, dTc = near(pos, 'tc', tx, ty, 30)
       local _, dEntry = near(pos, 'tcEntry', tx, ty, 200)
+      -- (2-dic) por el camino que llega al TC, como el STOP: en línea recta, con una curva entre medias, salía a 14-18 m
+      -- (Suecia shakedown y SS8). MARK:audit-tcentry-path
+      if dEntry and t.before then
+        pcall(function()
+          local bt = t.before
+          local function alongOf(x, y)
+            local la, lo = a.toGeo(x, y, 0)
+            local lx, ly = geo.toLocal(bt, la, lo)
+            local al, d = geo.project(bt, lx, ly, 1, 0, #bt.pts)
+            if d and d < 15 then return al end
+          end
+          local bx, by
+          for _, q in ipairs(pos.tcEntry or {}) do
+            if math.sqrt((q[1] - tx) ^ 2 + (q[2] - ty) ^ 2) <= dEntry + 0.01 then bx, by = q[1], q[2] break end
+          end
+          local a1, a2 = alongOf(tx, ty), bx and alongOf(bx, by)
+          if a1 and a2 and a2 > a1 then dEntry = a2 - a1 end
+        end)
+      end
       if not dEntry then add(A.res, 'no TC warning board')
       elseif dTc and dEntry < M.TC_ENTRY_MIN_M then add(A.res, ('TC warning board only %.0f m before the TC'):format(dEntry)) end
       -- (2-dic) alrededor de la carpa del control (la más cercana a menos de 30 m), que puede estar apartada de su sitio
@@ -539,8 +569,23 @@ function M.update(dt)
       gx, gy = lineCentre(lines, gx, gy)
       local ns = near(pos, 'sensor', gx, gy, M.SENSOR_NEAR_M)
       if ns < M.SENSORS_MIN then add(A.res, ('finish sensors: %d (min %d)'):format(ns, M.SENSORS_MIN)) end
+      if not A.both and near(pos, 'start', gx, gy, 4) > 0 then add(A.res, 'start signs at a finish-only line') end
       if not A.circuit then
         local _, dE = near(pos, 'finishEntry', gx, gy, 400)
+        -- (2-dic) por el tramo, como el aviso del TC (MARK:audit-tcentry-path)
+        if dE then
+          pcall(function()
+            local ex, ey
+            for _, q in ipairs(pos.finishEntry or {}) do
+              if math.sqrt((q[1] - gx) ^ 2 + (q[2] - gy) ^ 2) <= dE + 0.01 then ex, ey = q[1], q[2] break end
+            end
+            local la, lo = a.toGeo(ex, ey, 0)
+            local lx, ly = geo.toLocal(t, la, lo)
+            local n = #t.pts
+            local al, d = geo.project(t, lx, ly, math.max(1, n - 60), 0, 60)
+            if al and d and d < 25 then A.res.finishEntryPath = t.total - al dE = t.total - al end
+          end)
+        end
         if not dE then add(A.res, 'no finish warning board')
         elseif dE < M.FINISH_ENTRY_M[1] or dE > M.FINISH_ENTRY_M[2] then add(A.res, ('finish warning board at %.0f m (norm 100)'):format(dE)) end
         local _, dS = near(pos, 'stop', gx, gy, 400)

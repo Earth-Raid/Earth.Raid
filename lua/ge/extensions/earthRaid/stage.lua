@@ -769,7 +769,8 @@ function M.start(ev, st, info)
     end
     -- (2-dic, TSN ruta-I: tramo en lazo, la salida y la meta vieja en el mismo puente) con afterPts el camino sigue desde
     -- la meta vieja por la calle del usuario y el STOP va al final de ella. MARK:finish-back-after
-    local userAfter = type(st.afterPts) == 'table' and #st.afterPts >= 2
+    -- (solo si el paquete lo pide con afterKeep: el shakedown de Suecia trae un afterPts viejo y el STOP se iba a 552 m)
+    local userAfter = st.afterKeep == true and type(st.afterPts) == 'table' and #st.afterPts >= 2
     if userAfter then for _, q in ipairs(st.afterPts) do pts[#pts + 1] = { q[1], q[2] } end end
     if #pts >= 2 then
       geo.truncate(t, newTotal)

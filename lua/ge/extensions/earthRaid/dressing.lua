@@ -270,7 +270,9 @@ function M.stopAt(t) return t.stopAt or M.STOP_AFTER_M end
 -- sentido y el STOP del otro caen en el mismo sitio)
 function M.tcAt(t)
   if t.tcAlong then return t.tcAlong end
-  if t.before and t.before.total > 1 then return math.max(60, math.min(M.TC_BEFORE_M, t.before.total)) end
+  -- (2-dic, auditoría: Suecia shakedown y SS8, aviso del TC a 13-19 m) el aviso amarillo, 25 m antes del TC, también tiene
+  -- que caber en la carretera de antes: si es corta, el TC se acerca a la salida. MARK:tc-entry-fits
+  if t.before and t.before.total > 1 then return math.max(60, math.min(M.TC_BEFORE_M, t.before.total - M.TC_ENTRY_M)) end
   return M.TC_BEFORE_M
 end
 
