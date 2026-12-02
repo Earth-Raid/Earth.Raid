@@ -607,6 +607,7 @@ function M.userTc(t, st)
     end
   end
   t.tcAlong = nil
+  t.spawnPoint = st.reverse and st.spawnPointR or st.spawnPoint   -- (2-dic) dónde aparece el coche (main.spawnBackFromTc)
   t.medicPoint = st.reverse and st.medicPointR or st.medicPoint
   t.woodBridges = st.woodBridges   -- puentes de madera sobre cruces sin tablero (bridges.lua)
   local tp = st.reverse and st.tcPointR or st.tcPoint

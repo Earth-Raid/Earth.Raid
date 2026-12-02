@@ -1277,13 +1277,27 @@ function M.endKit(t, endAlong, out, hw, D, role)
   -- (2-dic) con la línea marcada por el usuario (t.startHalfW) los carteles y sensores de la salida van fijos, sin que
   -- ninguna comprobación los quite (en TSN ruta-F faltaban un cartel y un sensor). MARK:user-start-line
   local lk = (role == 'start' and t.startHalfW) and { force = true, userFixed = true } or nil
+  -- (2-dic, el usuario: «si es una salida, los carteles de salida; si es solo meta, solo los de meta; si es salida/meta,
+  -- ambos, cada uno mirando a quien le toca y tapando el sensor») la línea lleva los dos juegos solo si la salida y la meta
+  -- coinciden (< 20 m) o es un circuito. Cada cartel va antes de su línea mirando a quien llega: el sensor queda detrás.
+  -- MARK:line-signs-by-role
+  local both = M.circuit and true or false
+  if not both then
+    pcall(function()
+      local la1, lo1 = at(t, 0, 0, 0)
+      local la2, lo2 = at(t, t.total, 0, 0)
+      local k = math.cos(math.rad(la1))
+      both = math.sqrt(((la1 - la2) * 111195) ^ 2 + ((lo1 - lo2) * 111195 * k) ^ 2) < 20
+    end)
+  end
+  local isStart, isFinish = both or role == 'start', both or role == 'finish'
   for _, sg in ipairs({ 1, -1 }) do
-    put('finish', sg * (S + M.PAIR_OUT_M), -M.PAIR_FWD_M, 'out', nil, lk)
-    put('start', sg * S, M.PAIR_FWD_M, 'in', nil, lk)
+    if isFinish then put('finish', sg * (S + M.PAIR_OUT_M), -M.PAIR_FWD_M, 'out', nil, lk) end
+    if isStart then put('start', sg * S, M.PAIR_FWD_M, 'in', nil, lk) end
     put('sensor', sg * (hw + M.SENSOR_SIDE_M), 0, nil, (out * sg) > 0 and 90 or -90, lk)
     -- fin de zona (beige) 25 m dentro para quien sale; aviso amarillo de meta lanzada 100 m antes para quien llega
-    put('endArea', sg * P, -M.END_ZONE_M, 'in')
-    put('finishEntry', sg * P, -M.FINISH_WARN_M, 'out')
+    if isStart then put('endArea', sg * P, -M.END_ZONE_M, 'in') end
+    if isFinish then put('finishEntry', sg * P, -M.FINISH_WARN_M, 'out') end
   end
   -- (29-nov, auditoría: «como el juego») la pizarra de Utah (s_cooldown_board_01) en cada salida: 1-1,7 m pasada la línea,
   -- 0,45 m por fuera de los carteles START y girada al revés que ellos (mainPrefab de Utah). MARK:start-board-utah

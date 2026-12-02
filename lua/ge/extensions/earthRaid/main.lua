@@ -1190,14 +1190,25 @@ function M.uiPlay(eventId, stageId, reverse, force)
   -- lejos: primero el viaje y las carreteras de la zona; el tramo se monta cuando el grafo está cargado allí (18-nov:
   -- así la salida y el control horario se validan contra carreteras de verdad antes de montarse)
   local t = geo.track(clean.stage(s))
+  -- (2-dic, TSN ruta-I) la salida marcada por el usuario (startPoint): el viaje va a ella, no a la salida del KMZ (el
+  -- coche llegaba a la plaza, sin suelo cargado donde colocarlo, y acababa encima del TC). MARK:user-start-tp
+  local userStart = false
+  pcall(function()
+    local up = reverse and s.startPointR or s.startPoint
+    if type(up) ~= 'table' or not up[1] then return end
+    local x, y = geo.toLocal(t, up[1], up[2])
+    local al, d = geo.project(t, x, y, 1, 0, #t.pts)
+    if al and d and d < 25 and al > 1 and al < t.total - 100 then geo.cutStart(t, al) userStart = true end
+  end)
   local dx, dy = geo.dirAt(t, 0)
   local back = dressing.TC_BEFORE_M + M.TP_BEFORE_TC_M
   -- circuito cerrado: directo a la parrilla, en la pole, justo antes de la línea
   local circ = stage.isCircuit(s)
   if circ then back = M.GRID_BACK_M end
   local tlat, tlon = geo.toGeo(t, t.pts[1][1] - dx * back, t.pts[1][2] - dy * back)
-  local road = not circ and M.roadFromStart(full, s) or nil
+  local road = not circ and not userStart and M.roadFromStart(full, s) or nil
   if road then tlat, tlon = geo.toGeo(road, geo.at(road, math.min(back, road.total))) end
+  do local sp = reverse and s.spawnPointR or s.spawnPoint if type(sp) == 'table' and sp[1] then tlat, tlon = sp[1], sp[2] end end
   local es = spanish()
   local noPre = S.noPre == true      -- reinicio: sin la pantalla de inicio (se mira ahora: done llega mucho después)
   stage.holdJobs(true)
@@ -1245,7 +1256,7 @@ function M.uiPlay(eventId, stageId, reverse, force)
       -- calle abierta que llegue al TC, no por una cortada ni 100 m en línea recta
       local ol, oo = M.spawnBackFromTc(cur)
       if ol then atLat, atLon = ol, oo end
-      if not M.placeOnRoad(cur.tcLat, cur.tcLon, atLat, atLon) then
+      if not M.placeOnRoad(cur.tcLat, cur.tcLon, atLat, atLon, tt.spawnPoint ~= nil) then
         -- sin carretera del juego por ahí: en la calzada del control (que siempre está en carretera), unos metros
         -- antes, mirando al control
         local bl, bo = dressing.lineAt(tt, 0, -(dressing.tcAt(tt) + 12))
@@ -1749,6 +1760,9 @@ end
 -- pone el coche mirando al TC. Devuelve lat, lon, o nil (se usa el punto de siempre). MARK:spawn-open-v1
 M.SPAWN_BACK_M = 90
 function M.spawnBackFromTc(st)
+  -- (2-dic, el usuario en TSN ruta-I) el sitio que marcó en el paquete (spawnPoint), en el centro de la calzada mirando al TC
+  local sp = st and st.track and st.track.spawnPoint
+  if type(sp) == 'table' and sp[1] then return sp[1], sp[2] end
   local ok, la, lo = pcall(function()
     local a = api()
     local m = map.getMap()
@@ -1832,7 +1846,7 @@ function M.spawnBackFromTc(st)
   return nil
 end
 
-function M.placeOnRoad(lat, lon, atLat, atLon)
+function M.placeOnRoad(lat, lon, atLat, atLon, centre)
   local a, v = api(), be:getPlayerVehicle(0)
   if not (a and v) then return false end
   local p = v:getPosition()
@@ -1880,7 +1894,7 @@ function M.placeOnRoad(lat, lon, atLat, atLon)
   if tx and ((tx - cx) * hx + (ty - cy) * hy) < 0 then hx, hy = -hx, -hy end
   local link = m.nodes[n1].links and m.nodes[n1].links[n2] or (m.nodes[n2].links and m.nodes[n2].links[n1])
   local r = m.nodes[n1].radius or 3
-  local off = (link and link.oneWay) and 0 or r * 0.5
+  local off = ((link and link.oneWay) or centre) and 0 or r * 0.5
   local px, py = cx + hy * off, cy - hx * off
   local cp = v:getPosition()
   local z = M.groundZ(px, py, cp.z, M.GROUND_TOL_M + 0.35 * math.sqrt((px - cp.x) ^ 2 + (py - cp.y) ^ 2))
@@ -1922,7 +1936,7 @@ local function afterTeleport(dt)
       end
       if atLat and not tp.atDone then
         tp.atDone = true
-        local okS, err = pcall(M.placeOnRoad, tp.lat, tp.lon, atLat, atLon)
+        local okS, err = pcall(M.placeOnRoad, tp.lat, tp.lon, atLat, atLon, st.track.spawnPoint ~= nil)
         if not okS then log('W', TAG, 'place on road: ' .. tostring(err)) end
       elseif not d or d > 2.5 then
         local okS, err = pcall(M.placeOnRoad, tp.lat, tp.lon)
