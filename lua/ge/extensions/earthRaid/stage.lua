@@ -766,11 +766,15 @@ function M.start(ev, st, info)
     for i = 1, #t.pts do
       if t.cum[i] > newTotal + 0.5 then pts[#pts + 1] = { geo.toGeo(t, t.pts[i][1], t.pts[i][2]) } end
     end
+    -- (2-dic, TSN ruta-I: tramo en lazo, la salida y la meta vieja en el mismo puente) con afterPts el camino sigue desde
+    -- la meta vieja por la calle del usuario y el STOP va al final de ella. MARK:finish-back-after
+    local userAfter = type(st.afterPts) == 'table' and #st.afterPts >= 2
+    if userAfter then for _, q in ipairs(st.afterPts) do pts[#pts + 1] = { q[1], q[2] } end end
     if #pts >= 2 then
       geo.truncate(t, newTotal)
       local nt = geo.track(pts)
       t.after, t._snapT, t.afterOff = nt, nil, nil
-      t.stopAt = math.max(60, math.min(dressing.STOP_AFTER_M, nt.total - 5))
+      t.stopAt = userAfter and math.max(30, nt.total - 3) or math.max(60, math.min(dressing.STOP_AFTER_M, nt.total - 5))
       t.afterFixed, t.finishCut, t.finishMoved, t.trimmed = true, true, back, true
       log('I', TAG, ('finish moved %.0f m back (pack/user): stage %.0f m, STOP at %.0f m'):format(back, t.total, t.stopAt))
     end

@@ -1315,7 +1315,20 @@ function M.endKit(t, endAlong, out, hw, D, role)
   end
 
   -- el puesto de control a D m por fuera: TC de quien sale, STOP de quien llega
-  if not M.circuit then M.tcPost(t, endAlong, out, hw, D, role == 'start' and -1 or 1, true) end
+  -- (2-dic, TSN ruta-I en lazo) el STOP que cae en el mismo sitio que el TC de la salida (< 20 m) no lleva puesto propio:
+  -- el del TC ya tiene su STOP. MARK:stop-on-tc
+  local samePost = false
+  if role == 'finish' then
+    pcall(function()
+      local la1, lo1 = at(t, endAlong, 0, out * D)
+      local la2, lo2 = at(t, 0, 0, -M.tcAt(t))
+      if la1 and la2 then
+        local k = math.cos(math.rad(la1))
+        samePost = math.sqrt(((la1 - la2) * 111195) ^ 2 + ((lo1 - lo2) * 111195 * k) ^ 2) < 20
+      end
+    end)
+  end
+  if not M.circuit and not samePost then M.tcPost(t, endAlong, out, hw, D, role == 'start' and -1 or 1, true) end
   -- el médico, con su ambulancia
   -- (2-dic, el usuario movió con F11 el cartel de médico de TSN ruta-E junto a su ambulancia) el cartel va con la
   -- ambulancia, unos 3 m más allá de ella en la marcha y en el borde de su lado; sin ambulancia, como antes. MARK:medic-sign
