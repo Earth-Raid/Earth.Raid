@@ -1109,18 +1109,25 @@ function M.start(ev, st, info)
       if not (t.afterFixed and t.after and t.stopAt) then return end
       local a = api()
       local function free(d)
-        local x, y = geo.at(t.after, d)
-        local la, lo = geo.toGeo(t.after, x, y)
+        -- en el eje de la carretera del juego, donde va el STOP (el trazado puede ir desplazado y meterse en las casas)
+        local la, lo = dressing.lineAt(t, t.total, d)
+        if not la then local x, y = geo.at(t.after, d) la, lo = geo.toGeo(t.after, x, y) end
         local gx, gy = a.toGame(la, lo, 0)
         if not gx then return nil end
         local z = core_terrain.getTerrainHeight(vec3(gx, gy, 0))
         if type(z) ~= 'number' or z < -10 then return nil end          -- terreno sin cargar: no se sabe
-        local dn = castRayStatic(vec3(gx, gy, z + 40), vec3(0, 0, -1), 80)
-        if type(dn) == 'number' and 40 - dn > z + 1.5 then return false end   -- techo o algo alto encima
+        -- (2-dic) desde el suelo de verdad (hielo del río, parches de BeamNG.Earth) hacia arriba: con el rayo desde 40 m el
+        -- hielo del shakedown de Suecia (3 m sobre el terreno) contaba como techo y el STOP iba a 30 m. MARK:stop-free-city
+        local _, _, gz = props.ground(la, lo)
+        if type(gz) == 'number' and gz > z then z = gz end
+        local up = castRayStatic(vec3(gx, gy, z + 0.5), vec3(0, 0, 1), 6)
+        if type(up) == 'number' and up < 5.5 then return false end   -- techo o algo encima
         for k = 0, 7 do
           local an = k * math.pi / 4
-          local h = castRayStatic(vec3(gx, gy, z + 1.2), vec3(math.cos(an), math.sin(an), 0), 3.5)
-          if type(h) == 'number' and h < 3.4 then return false end
+          -- (2-dic, auditoría: shakedown de Suecia, el STOP retrocedía a 30 m) en una calle de ciudad hay fachadas a
+          -- 3-4 m del eje: solo cuenta una pared pegada (dentro de una casa ya lo dice el techo). MARK:stop-free-city
+          local h = castRayStatic(vec3(gx, gy, z + 1.2), vec3(math.cos(an), math.sin(an), 0), 1.5)
+          if type(h) == 'number' and h < 1.4 then return false end
         end
         return true
       end
