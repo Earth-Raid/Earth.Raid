@@ -126,6 +126,10 @@ local function at(t, along, right, fwd)
     dx, dy = geo.dirAt(tr, e)
     local over = (d - t.total + t.afterOff) - e
     x, y = x + dx * over, y + dy * over
+  elseif t.startDir and along == 0 and d > -20 and d < 8 then
+    -- salida con línea marcada por el usuario: marco recto en su dirección (MARK:user-start-line)
+    x, y = t.pts[1][1] + t.startDir[1] * d, t.pts[1][2] + t.startDir[2] * d
+    dx, dy = t.startDir[1], t.startDir[2]
   elseif d >= 0 and d <= t.total then
     x, y = geo.at(t, d)
     dx, dy = geo.dirAt(t, d)
@@ -1269,10 +1273,13 @@ function M.endKit(t, endAlong, out, hw, D, role)
   local S, P = hw + M.SIGN_SIDE_M, hw + M.SIDE_PAD_M
   -- la línea: a cada lado, el cartel de quien llega (meta) por dentro y el de quien sale (salida) por fuera, a los
   -- dos lados de los sensores; el de dentro un poco más afuera, para que desde los dos sentidos se vean los dos
+  -- (2-dic) con la línea marcada por el usuario (t.startHalfW) los carteles y sensores de la salida van fijos, sin que
+  -- ninguna comprobación los quite (en TSN ruta-F faltaban un cartel y un sensor). MARK:user-start-line
+  local lk = (role == 'start' and t.startHalfW) and { force = true, userFixed = true } or nil
   for _, sg in ipairs({ 1, -1 }) do
-    put('finish', sg * (S + M.PAIR_OUT_M), -M.PAIR_FWD_M, 'out')
-    put('start', sg * S, M.PAIR_FWD_M, 'in')
-    put('sensor', sg * (hw + M.SENSOR_SIDE_M), 0, nil, (out * sg) > 0 and 90 or -90)
+    put('finish', sg * (S + M.PAIR_OUT_M), -M.PAIR_FWD_M, 'out', nil, lk)
+    put('start', sg * S, M.PAIR_FWD_M, 'in', nil, lk)
+    put('sensor', sg * (hw + M.SENSOR_SIDE_M), 0, nil, (out * sg) > 0 and 90 or -90, lk)
     -- fin de zona (beige) 25 m dentro para quien sale; aviso amarillo de meta lanzada 100 m antes para quien llega
     put('endArea', sg * P, -M.END_ZONE_M, 'in')
     put('finishEntry', sg * P, -M.FINISH_WARN_M, 'out')
@@ -1362,7 +1369,8 @@ function M.endKit(t, endAlong, out, hw, D, role)
           local la, lo = at(t, endAlong, 0, -out * f)
           if la then local d = dm(la, lo) if d < best then best, bf = d, f end end
         end
-        if bf and best > hw then side, fwdT, userClock = best - hw, math.max(1, bf), true end
+        -- (2-dic, ruta-F) con la línea del usuario más ancha que la calzada el hueco puede quedar dentro de hw
+        if bf and best > 1 then side, fwdT, userClock = best - hw, math.max(1, bf), true end
       end)
     end
     if not M.dry and not userClock then
@@ -1392,6 +1400,8 @@ function M.endKit(t, endAlong, out, hw, D, role)
 end
 
 function M.startLine(t, hw)
+  -- la línea marcada por el usuario: mide lo mismo (paintLine pinta hw + 0,6 a cada lado) (MARK:user-start-line)
+  if t.startHalfW then hw = math.max(1.5, t.startHalfW - 0.6) end
   return M.endKit(t, 0, -1, hw, M.tcAt(t), 'start')
 end
 

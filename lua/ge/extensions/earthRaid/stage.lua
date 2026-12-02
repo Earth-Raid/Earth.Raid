@@ -35,6 +35,7 @@ end
 local TAG = 'earthRaid'
 
 M.STAGING_S = 60
+M.START_STRAIGHT_M = 3    -- (2-dic) metros rectos tras una línea de salida marcada por el usuario
 M.RESCHEDULE_S = 60       -- el juego (slotSizeMinutes = 1): no colocado a -10 s, la salida pasa a +60 s sobre la hora prevista
 M.COUNTDOWN_S = 10
 M.PRECOUNT_MAX_S = 1.5    -- el aviso de antes de la cuenta atrás, como mucho esto de largo
@@ -808,6 +809,36 @@ function M.start(ev, st, info)
     if #np >= 2 then bp, bhow = np, 'user start' end
     log('I', TAG, ('start at the point set by the user: %.0f m forward'):format(userCut))
   end
+  -- (2-dic, el usuario en TSN ruta-F: «la línea de salida perpendicular a la carretera principal, los carteles con el
+  -- sensor a los lados de la línea») startLine = { {lat,lon}, {lat,lon} }: los dos extremos de la línea. El tramo empieza
+  -- en su centro y sus primeros 12 m van rectos y perpendiculares a ella; la línea mide lo que la marcada. MARK:user-start-line
+  pcall(function()
+    local sl = st.reverse and st.startLineR or st.startLine
+    if type(sl) ~= 'table' or type(sl[1]) ~= 'table' or type(sl[2]) ~= 'table' then return end
+    local ax, ay = geo.toLocal(t, sl[1][1], sl[1][2])
+    local bx, by = geo.toLocal(t, sl[2][1], sl[2][2])
+    local cx, cy = (ax + bx) / 2, (ay + by) / 2
+    local lx, ly = bx - ax, by - ay
+    local len = math.sqrt(lx * lx + ly * ly)
+    if len < 3 or len > 30 then return end
+    local hx, hy = -ly / len, lx / len
+    local dx, dy = geo.dirAt(t, math.min(15, t.total))
+    if hx * dx + hy * dy < 0 then hx, hy = -hx, -hy end
+    -- 3 m rectos y vuelve al trazado (en ruta-F la pista sale a 2 m de la línea: con 12 m rectos la línea de guía y los
+    -- parciales cruzaban el monte); la dirección de la salida queda fija en t.startDir (geo.dirAt y dressing.at)
+    local pts = { { cx, cy }, { cx + hx * M.START_STRAIGHT_M, cy + hy * M.START_STRAIGHT_M } }
+    local j = 1
+    while t.cum[j] and t.cum[j] < M.START_STRAIGHT_M + 5 do j = j + 1 end
+    for k = j, #t.pts do pts[#pts + 1] = t.pts[k] end
+    local cum = { 0 }
+    for k = 2, #pts do
+      cum[k] = cum[k - 1] + math.sqrt((pts[k][1] - pts[k - 1][1]) ^ 2 + (pts[k][2] - pts[k - 1][2]) ^ 2)
+    end
+    t.pts, t.cum, t.total = pts, cum, cum[#cum]
+    t.startHalfW = len / 2
+    t.startDir = { hx, hy }
+    log('I', TAG, ('start line set by the user: %.1f m wide, square to the road'):format(len))
+  end)
   -- norma de oro: salida y control horario en carretera (con el grafo cargado; si no, se repite en startLater)
   local cutM, removed = 0, nil
   if not userCut then

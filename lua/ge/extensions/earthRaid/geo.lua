@@ -71,6 +71,8 @@ end
 
 -- La dirección de marcha suavizada en `along` (entre along-back y along+fwd)
 function M.dirAt(t, along, span)
+  -- salida con línea marcada por el usuario (stage.lua, MARK:user-start-line): su dirección fija
+  if t.startDir and along <= 0.5 then return t.startDir[1], t.startDir[2] end
   span = span or 12
   local x1, y1 = M.at(t, max(0, along - span))
   local x2, y2 = M.at(t, min(t.total, along + span))
