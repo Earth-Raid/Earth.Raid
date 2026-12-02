@@ -419,7 +419,7 @@ function M.recheck(plat, plon)
   for _, it in ipairs(props.all()) do
     -- (20-nov: lo de un corte —pacas, barreras— va en la calzada a propósito; al cambiar el grafo se borraba su roadOk y
     -- acababan apartadas a los lados, dejando el paso abierto)
-    if not it.roadOk and not it.closure and not it.parent and not M.SKIP_RECHECK[it.kind] and it.lat and not it.hidden then
+    if not it.roadOk and not it.closure and not it.parent and not it.userFixed and not M.SKIP_RECHECK[it.kind] and it.lat and not it.hidden then
       local ex, ny = (it.lon - plon) * 111195 * k, (it.lat - plat) * 111195
       -- NORMA (22-nov, el usuario: "hay objetos que se mueven mientras me acerco"): nada se recoloca a la vista; lo que
       -- está a menos de NEAR_FREEZE_M del jugador se queda como está
@@ -470,7 +470,7 @@ function M.edgeGuard(plat, plon)
   local k = math.cos(math.rad(plat))
   local moved, hidden = 0, 0
   for _, it in ipairs(props.all()) do
-    if it.obj and it.lat and not it.edgeOk and not it.hidden and not it.closure and not it.line and not it.park and not it.parent
+    if it.obj and it.lat and not it.edgeOk and not it.hidden and not it.closure and not it.line and not it.park and not it.parent and not it.userFixed
       and not (it.opts and it.opts.force) and not M.POST_KINDS[it.kind]
       and not M.SKIP_RECHECK[it.kind] and not M.SOUND_KINDS[it.kind] then
       local ex, ny = (it.lon - plon) * 111195 * k, (it.lat - plat) * 111195
@@ -640,6 +640,8 @@ local function place(kind, t, along, right, yaw, fwd, opts)
   if not force and M.tooClose(kind, lat, lon) then M.skipped = M.skipped + 1 return nil end
   local it = props.add(kind, lat, lon, dx, dy, yaw, opts)
   if it and seen then it.roadOk = true end
+  -- (2-dic) lo que fijó el usuario no lo mueven ni lo esconden el repaso ni el guardián del borde. MARK:user-fixed
+  if it and opts and opts.userFixed then it.userFixed = true it.roadOk, it.edgeOk = true, true end
   return it
 end
 
@@ -1004,7 +1006,7 @@ function M.tcPost(t, endAlong, out, hw, D, clockLado, full, forceBooth, twin)
     local f = out * D + shift
     local function o(extra)
       if not force then return extra end
-      local r = { force = true }
+      local r = { force = true, userFixed = M._userBoothNow or nil }
       for k2, v2 in pairs(extra or {}) do r[k2] = v2 end
       return r
     end
@@ -1054,7 +1056,9 @@ function M.tcPost(t, endAlong, out, hw, D, clockLado, full, forceBooth, twin)
     kv('chair', -0.50, 0.29, -60)
     kv('extinguisher', 1.45, 1.10, -100)
     kv('extinguisher', 1.46, 0.80, 48)
-    place('tc', t, endAlong, side - sgn * 1.55, -sgn * 9, f + 1.5, o())
+    -- (2-dic, el usuario movió con F11 los carteles TC de TSN ruta-E a la propia línea, junto a cada caseta) con la carpa a
+    -- menos de 6 m de la línea, el cartel TC va en la línea; si está más lejos, en la esquina de la carpa. MARK:tc-sign-line
+    place('tc', t, endAlong, side - sgn * 1.55, -sgn * 9, (math.abs(shift) <= 6) and (out * D) or (f + 1.5), o())
     M._boothTc = true
     -- de noche, una luz bajo la carpa (de día no se nota)
     place('lamp', t, endAlong, side, 0, f, o({ dz = 2.4 }))
@@ -1088,8 +1092,9 @@ function M.tcPost(t, endAlong, out, hw, D, clockLado, full, forceBooth, twin)
         br = (lR and dm(lR, oR) < best) and best or -best          -- signo: a la derecha de la marcha, positivo
         local lado = (br > 0 and 1 or -1) * out
         g = math.max(1.0, math.abs(br) - hw)
-        userB.noOpposite = true
+        M._userBoothNow = true
         if booth(lado, bf - out * D, true) then done, chosen = true, chosen or lado end
+        M._userBoothNow = nil
       end
     end
     g = g0
@@ -1304,8 +1309,34 @@ function M.endKit(t, endAlong, out, hw, D, role)
   -- el puesto de control a D m por fuera: TC de quien sale, STOP de quien llega
   if not M.circuit then M.tcPost(t, endAlong, out, hw, D, role == 'start' and -1 or 1, true) end
   -- el médico, con su ambulancia
-  put('medical', -P, D + 8, 'out')
+  -- (2-dic, el usuario movió con F11 el cartel de médico de TSN ruta-E junto a su ambulancia) el cartel va con la
+  -- ambulancia, unos 3 m más allá de ella en la marcha y en el borde de su lado; sin ambulancia, como antes. MARK:medic-sign
+  local nBefore = #props.all()
   M.medicPost(t, endAlong, -out, out * (D + 16))
+  local amb
+  for i = #props.all(), nBefore + 1, -1 do
+    local it = props.all()[i]
+    if it.kind == 'ambulance' and it.lat then amb = it break end
+  end
+  local signed = false
+  if amb and not M.dry then
+    pcall(function()
+      local k = math.cos(math.rad(amb.lat))
+      local function dm(la, lo) return math.sqrt(((la - amb.lat) * 111195) ^ 2 + ((lo - amb.lon) * 111195 * k) ^ 2) end
+      local best, bf = math.huge, nil
+      for f = -(D + 80), D + 80, 1 do
+        local la, lo = at(t, endAlong, 0, f)
+        if la then local d = dm(la, lo) if d < best then best, bf = d, f end end
+      end
+      if not bf or best > 60 then return end
+      local lR, oR = at(t, endAlong, 1, bf)
+      local right = (lR and dm(lR, oR) < best) and 1 or -1
+      local fs = bf + 3
+      local hws = hwAt(t, endAlong + fs) or hw
+      signed = place('medical', t, endAlong, right * (hws + M.SIDE_PAD_M), M.SIGN_YAW + (right > 0 and 0 or 180), fs) ~= nil
+    end)
+  end
+  if not signed then put('medical', -P, D + 8, 'out') end
 
   -- según el sentido: el semáforo de salida (5,5 m dentro, a la derecha de quien sale, mirándole) o el reloj de meta
   -- (5,5 m fuera, a la derecha de quien llega); y los ánimos al llegar
