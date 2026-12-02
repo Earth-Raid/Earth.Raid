@@ -28,6 +28,16 @@ local function newBob()
   if ok and b then b.walkBobScale = 0 b.standingBobScale = 1 return b end
 end
 local display, displayT = nil, 0
+-- (2-dic, el usuario: «la cámara del semáforo da parpadeos raros; en la del juego no pasa») como el juego: la ventana se
+-- enseña a partir del segundo fotograma bien pintado (renderViewPending) y a la interfaz solo se le avisa cuando algo
+-- cambia; la pantalla LED se busca una vez (antes, cada segundo, recorriendo todos los TSStatic). MARK:clock-view-steady
+local pending, lastHook = false, nil
+local function hook(t)
+  local k = t.show and ('%d,%d,%d,%d,%d,%d,%s'):format(t.x, t.y, t.w, t.h, t.sw, t.sh, tostring(t.code)) or 'off'
+  if k == lastHook then return end
+  lastHook = k
+  guihooks.trigger('EarthRaidClockView', t)
+end
 local stageLabel = nil
 local shimmed = false
 
@@ -99,7 +109,7 @@ function M.feed(state, wallSecs, countdownLeft)
 end
 
 -- el semáforo que se enfoca y el punto de la línea de salida (coordenadas del juego, se recalcula tras un rebase)
-function M.setClock(obj) clockObj, display = obj, nil end
+function M.setClock(obj) clockObj, display, displayT = obj, nil, 0 end
 function M.setLine(pos, fwd) linePos = pos if fwd then roadFwd = fwd end end
 
 -- como startClocks/rallyStartTree.getView: dirección (horizontal) desde el reloj hasta la cámara
@@ -175,7 +185,8 @@ end
 
 local function hide()
   if view then view.active = false view.compositeRect = RectI(0, 0, 0, 0) end
-  guihooks.trigger('EarthRaidClockView', { show = false })
+  pending = false
+  hook({ show = false })
 end
 
 -- Cada fotograma: active = en cuenta atrás; code 'R' | 'A' | 'G' (color del marco, como las luces)
@@ -202,7 +213,7 @@ function M.update(dtReal, active, code)
     local v = x and ensureView(x, y, w, h)
     if not v then return end
     displayT = displayT - dtReal
-    if not (display and simObjectExists(display)) or displayT <= 0 then display, displayT = findDisplay(), 1 end
+    if not (display and simObjectExists(display)) and displayT <= 0 then display, displayT = findDisplay(), 1 end
     local target, shift
     if display then
       target, shift = display:getWorldBox():getCenter(), M.SHIFT   -- (28-nov) como el juego: defaultViewShift 1/3 también con el display
@@ -232,7 +243,9 @@ function M.update(dtReal, active, code)
     local updated = RenderViewManagerInstance:updateViewCamera(M.VIEW_NAME, cam.x, cam.y, cam.z, q.x, q.y, q.z, q.w,
       M.FOV, 0.1, 200, false, 0)
     v.active = updated and true or false
-    guihooks.trigger('EarthRaidClockView', { show = v.active, x = x, y = y, w = w, h = h, sw = sw, sh = sh, code = code })
+    if not updated then pending = false hook({ show = false }) return end
+    if not pending then pending = true return end
+    hook({ show = true, x = x, y = y, w = w, h = h, sw = sw, sh = sh, code = code })
   end)
   if not ok then log('W', TAG, 'startclock view: ' .. tostring(err)) hide() end
 end

@@ -374,6 +374,26 @@ M.offRoad = offRoad
 -- comprobó con la carretera cargada no se vuelve a mirar.
 M.RECHECK_M = 600
 M.NEAR_FREEZE_M = 130
+-- (2-dic, el usuario: «no quiero ver objetos volando») lo que está cerca del jugador pero FUERA de la vista de la cámara
+-- (detrás o a un lado, con 15° de margen sobre el campo de visión) sí se puede corregir: nadie lo ve moverse. Así una
+-- tablilla o un portátil que quedó en la calzada porque BeamNG.Earth trajo la carretera tarde no se queda ahí. MARK:fix-unseen
+M.VIEW_MARGIN_DEG = 15
+function M.unseen(it)
+  local ok, r = pcall(function()
+    local q = it.obj and it.obj:getPosition()
+    if not q then return false end
+    local c, f = core_camera.getPosition(), core_camera.getForward()
+    local v = vec3(q.x - c.x, q.y - c.y, q.z - c.z)
+    local L = v:length()
+    if L < 2 then return false end
+    local vf = math.rad(core_camera.getFovDeg() or 70)
+    local w, h = 16, 9
+    pcall(function() local cv = scenetree.findObject('Canvas') w, h = cv:getWindowClientSizeXY() end)
+    local half = math.atan(math.tan(vf / 2) * (w or 16) / math.max(1, h or 9)) + math.rad(M.VIEW_MARGIN_DEG)
+    return v:dot(f) / L < math.cos(math.min(half, math.pi * 0.9))
+  end)
+  return ok and r == true
+end
 -- durante la pantalla de carga sí se recoloca todo (no se ve)
 function M.loading()
   -- la auditoría mide con el coche ya junto a la meta: el repaso que al conducir se hace al acercarse se hace ahí
@@ -402,7 +422,7 @@ function M.recheck(plat, plon)
       -- NORMA (22-nov, el usuario: "hay objetos que se mueven mientras me acerco"): nada se recoloca a la vista; lo que
       -- está a menos de NEAR_FREEZE_M del jugador se queda como está
       local d2 = ex * ex + ny * ny
-      if d2 < M.RECHECK_M * M.RECHECK_M and (d2 > M.NEAR_FREEZE_M * M.NEAR_FREEZE_M or M.loading()) then
+      if d2 < M.RECHECK_M * M.RECHECK_M and (d2 > M.NEAR_FREEZE_M * M.NEAR_FREEZE_M or M.loading() or M.unseen(it)) then
         M._seen = false
         local la, lo = offRoad(it.kind, it.lat, it.lon)
         it.checks = (it.checks or 0) + 1
@@ -453,7 +473,7 @@ function M.edgeGuard(plat, plon)
       and not M.SKIP_RECHECK[it.kind] and not M.SOUND_KINDS[it.kind] then
       local ex, ny = (it.lon - plon) * 111195 * k, (it.lat - plat) * 111195
       local d2 = ex * ex + ny * ny
-      if d2 < M.EDGE_GUARD_M * M.EDGE_GUARD_M and (d2 > M.NEAR_FREEZE_M * M.NEAR_FREEZE_M or M.loading()) then
+      if d2 < M.EDGE_GUARD_M * M.EDGE_GUARD_M and (d2 > M.NEAR_FREEZE_M * M.NEAR_FREEZE_M or M.loading() or M.unseen(it)) then
         local okP, q = pcall(function() return it.obj:getPosition() end)
         if okP and q then
           local n1, n2, dd = map.findClosestRoad(q)
@@ -994,9 +1014,17 @@ function M.tcPost(t, endAlong, out, hw, D, clockLado, full, forceBooth, twin)
       return place(kind, t, endAlong, side - sgn * y, -sgn * 90 + yawg, f + sgn * x, o(extra))
     end
     if not vb('gazebo3x3', 0, 0, 0, { keepSide = true }) then return false end
-    vb('table', 0.70, 0.96, -90)
+    local tb = vb('table', 0.70, 0.96, -90)
     vb('table', -0.50, 0.97, -90)
-    vb('laptop', 0.72, 0.97, 40, { dz = 0.75 })
+    -- (2-dic) el portátil, sobre la mesa que de verdad se ha puesto (si la mesa se aparta, se esconde o no cabe, el
+    -- portátil va con ella o no se pone: antes se quedaba flotando sobre la calzada). MARK:laptop-on-table
+    if type(tb) == 'table' and tb.lat then
+      local lp = vb('laptop', 0.72, 0.97, 40, { dz = 0.75, force = true })
+      if type(lp) == 'table' then
+        props.move(lp, tb.lat, tb.lon)
+        props.attach(tb, lp)
+      end
+    end
     vb('chair', 0.61, 0.52, -90)
     vb('chair', -0.50, 0.29, -60)
     vb('extinguisher', 1.45, 1.10, -100)

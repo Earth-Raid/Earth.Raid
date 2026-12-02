@@ -470,9 +470,22 @@ end
 function M.replace() for _, it in ipairs(items) do pcall(apply, it) end end
 
 -- lleva un objeto a otro sitio (lat, lon), con la misma dirección
+-- (2-dic, el usuario: «un portátil volando encima de la carretera; debe estar anclado a la mesa») un objeto puede llevar
+-- hijos (it.kids: el portátil sobre la mesa) que se mueven y se esconden con él, con su desplazamiento. MARK:prop-kids
+function M.attach(parent, kid)
+  if not (parent and kid) then return end
+  parent.kids = parent.kids or {}
+  parent.kids[#parent.kids + 1] = kid
+  kid.parent = parent
+  kid.dLat, kid.dLon = (kid.lat or parent.lat) - parent.lat, (kid.lon or parent.lon) - parent.lon
+end
 function M.move(it, lat, lon)
   it.lat, it.lon = lat, lon
-  return pcall(apply, it)
+  local ok, err = pcall(apply, it)
+  for _, k in ipairs(it.kids or {}) do
+    if not k.hidden then k.lat, k.lon = lat + (k.dLat or 0), lon + (k.dLon or 0) pcall(apply, k) end
+  end
+  return ok, err
 end
 
 -- Recoloca en altura lo que está a menos de radiusM de (lat, lon): lo que se puso sin terreno cargado y lo que ha
@@ -519,6 +532,7 @@ end
 -- quita un objeto de la escena sin romper la lista (offRoad no le encontró sitio fuera de la calzada)
 function M.hide(it)
   it.hidden = true
+  for _, k in ipairs(it.kids or {}) do if not k.hidden then M.hide(k) end end
   phys.forget(it)
   if it.obj then
     pcall(function() if it.obj.unload then it.obj:unload() end it.obj:delete() end)

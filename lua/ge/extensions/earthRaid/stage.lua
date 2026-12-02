@@ -312,6 +312,7 @@ local function cleanupProps(keepTraffic, recycle)
   pcall(roadmesh.clear)
   if recycle then props.retire() else props.clear() props.setVirtualRoad(nil) end
   startclock.clear()
+  M._treesN = nil
   if not keepTraffic then M.trafficBack() end
   post = nil
 end
@@ -1620,7 +1621,14 @@ function M.update(dtSim, dtReal)
       -- la línea y el control se reajustan al eje de la carretera mientras no se haya salido
       if S.phase == 'tc' or S.phase == 'approach' or S.phase == 'staging' or S.phase == 'hold' then M.refreshLine() end
       -- un semáforo nuevo (el de meta): que el reloj del juego lo encuentre; objetos nuevos: colisión
-      if n > 0 then startclock.ensure() end
+      -- (2-dic, el usuario: «la cámara del semáforo da parpadeos raros») solo si cambian los semáforos montados: con
+      -- cualquier trabajo (n > 0) se llamaba ~2 veces por segundo y el juego rehacía las pantallas LED; mientras no
+      -- existían, la cámara apuntaba a la caja y saltaba 0,31 m adelante y atrás (medido en Sierra Morena SS1). MARK:clock-view-steady
+      if n > 0 then
+        local nt = 0
+        for _, it in ipairs(props.all()) do if it.kind == 'tree' and it.obj and not it.hidden then nt = nt + 1 end end
+        if nt ~= M._treesN then M._treesN = nt startclock.ensure() end
+      end
     end
   end
   -- tras terminar: el montaje se retira al alejarse o pasado un tiempo
