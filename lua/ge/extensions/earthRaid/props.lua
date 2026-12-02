@@ -277,7 +277,8 @@ local function create(kind, opts)
     o = createObject('TSStatic')
     o:setField('shapeName', 0, shape)
     o:setPosition(vec3(0, 0, 0))
-    o.scale = vec3(1, 1, 1)
+    local sc = (opts and tonumber(opts.scale)) or 1   -- (2-dic) flechas grandes en las zonas de escape
+    o.scale = vec3(sc, sc, sc)
     -- Colisión (17-nov): solo lo sólido (vallas, colchones, mesas, cajas de herramientas...) choca, con su propia
     -- malla de colisión. Carteles, conos y cintas no: son papel en un palo o plástico, y cerca del coche se cambian
     -- por su versión con física (phys.lua), que se cae o se rompe al tocarla.

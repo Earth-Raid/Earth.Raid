@@ -822,13 +822,21 @@ function M.start(ev, st, info)
     local len = math.sqrt(lx * lx + ly * ly)
     if len < 3 or len > 30 then return end
     local hx, hy = -ly / len, lx / len
-    local dx, dy = geo.dirAt(t, math.min(15, t.total))
-    if hx * dx + hy * dy < 0 then hx, hy = -hx, -hy end
-    -- 3 m rectos y vuelve al trazado (en ruta-F la pista sale a 2 m de la línea: con 12 m rectos la línea de guía y los
-    -- parciales cruzaban el monte); la dirección de la salida queda fija en t.startDir (geo.dirAt y dressing.at)
-    local pts = { { cx, cy }, { cx + hx * M.START_STRAIGHT_M, cy + hy * M.START_STRAIGHT_M } }
-    local j = 1
-    while t.cum[j] and t.cum[j] < M.START_STRAIGHT_M + 5 do j = j + 1 end
+    -- hacia donde sigue el tramo: del centro de la línea a su punto de los 20 m (la línea puede quedar antes del trazado)
+    local fx, fy = geo.at(t, math.min(20, t.total))
+    if hx * (fx - cx) + hy * (fy - cy) < 0 then hx, hy = -hx, -hy end
+    -- recto mientras el trazado siga en esa recta (ruta-F: la salida 15 m antes, por la principal, y gira a la izquierda);
+    -- si no, 3 m. Después, el trazado. La dirección de la salida queda fija en t.startDir (geo.dirAt y dressing.at)
+    local L, jOn = M.START_STRAIGHT_M, 0
+    for k = 1, #t.pts do
+      if t.cum[k] > 40 then break end
+      local ex, ey = t.pts[k][1] - cx, t.pts[k][2] - cy
+      local s, l = ex * hx + ey * hy, math.abs(ex * hy - ey * hx)
+      if s > 0 and l < 2.5 then L, jOn = math.max(L, s), k end
+    end
+    local pts = { { cx, cy }, { cx + hx * L, cy + hy * L } }
+    local j = jOn + 1
+    if jOn == 0 then j = 1 while t.cum[j] and t.cum[j] < L + 5 do j = j + 1 end end
     for k = j, #t.pts do pts[#pts + 1] = t.pts[k] end
     local cum = { 0 }
     for k = 2, #pts do
@@ -837,11 +845,24 @@ function M.start(ev, st, info)
     t.pts, t.cum, t.total = pts, cum, cum[#cum]
     t.startHalfW = len / 2
     t.startDir = { hx, hy }
+    -- el acceso (bp) empezaba en la salida vieja: se quita lo que queda por delante de la nueva línea
+    if bp and #bp >= 2 then
+      local bt = geo.track(bp)
+      local la, lo = geo.toGeo(t, cx, cy)
+      local bx2, by2 = geo.toLocal(bt, la, lo)
+      local al, d = geo.project(bt, bx2, by2, 1, 0, math.min(#bt.pts, 40))
+      if al and d and d < 8 and al > 0.5 and al < bt.total - 20 then
+        geo.cutStart(bt, al)
+        local nb = { { la, lo } }
+        for k = 2, #bt.pts do nb[#nb + 1] = { geo.toGeo(bt, bt.pts[k][1], bt.pts[k][2]) } end
+        bp = nb
+      end
+    end
     log('I', TAG, ('start line set by the user: %.1f m wide, square to the road'):format(len))
   end)
   -- norma de oro: salida y control horario en carretera (con el grafo cargado; si no, se repite en startLater)
   local cutM, removed = 0, nil
-  if not userCut then
+  if not userCut and not t.startDir then
     local okV, c, r = pcall(validateStart, t, bp ~= nil and onRoadFrac(geo.track(bp), 0, dressing.TC_BEFORE_M) ~= nil
       and (onRoadFrac(geo.track(bp), 0, dressing.TC_BEFORE_M) or 0) >= 0.8, info and info.graphReady)
     if okV then cutM, removed = c or 0, r else log('W', TAG, 'validateStart: ' .. tostring(c)) end
@@ -1162,6 +1183,7 @@ function M.start(ev, st, info)
     -- (21-nov: en un rally el tramo se monta a 2,5 km, con el grafo de allí a medias, y el camino de antes podía salir por
     -- una calle sin salida; al acercarse, con el grafo cargado, se vuelve a calcular y vale el nuevo si cambia de rama. MARK:before-recheck-v1)
     if t.cutStart and t.cutStart > 0 then return end
+    if t.startDir then return end   -- el acceso ya va recortado a la línea marcada por el usuario (MARK:user-start-line)
     local bp2, how2 = beforePath(ev, cpath)
     local nb = bp2 and geo.track(bp2)
     local moved = false

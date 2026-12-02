@@ -98,7 +98,11 @@ end
 local function at(t, along, right, fwd)
   local d = along + (fwd or 0)
   local tr, x, y, dx, dy = t, nil, nil, nil, nil
-  if d < 0 and t.before then
+  if t.startDir and along == 0 and d > -20 and d < 8 then
+    -- salida con línea marcada por el usuario: marco recto en su dirección (MARK:user-start-line)
+    x, y = t.pts[1][1] + t.startDir[1] * d, t.pts[1][2] + t.startDir[2] * d
+    dx, dy = t.startDir[1], t.startDir[2]
+  elseif d < 0 and t.before then
     -- antes de la salida, por la carretera que llega a ella (t.before va hacia atrás desde la salida)
     tr = t.before
     local e = math.min(-d, tr.total)
@@ -126,10 +130,6 @@ local function at(t, along, right, fwd)
     dx, dy = geo.dirAt(tr, e)
     local over = (d - t.total + t.afterOff) - e
     x, y = x + dx * over, y + dy * over
-  elseif t.startDir and along == 0 and d > -20 and d < 8 then
-    -- salida con línea marcada por el usuario: marco recto en su dirección (MARK:user-start-line)
-    x, y = t.pts[1][1] + t.startDir[1] * d, t.pts[1][2] + t.startDir[2] * d
-    dx, dy = t.startDir[1], t.startDir[2]
   elseif d >= 0 and d <= t.total then
     x, y = geo.at(t, d)
     dx, dy = geo.dirAt(t, d)
@@ -256,6 +256,7 @@ function M.snap(lat, lon, dx, dy)
   return snapMin(lat, lon, dx, dy, 0.5, M.SNAP_FAR_M)
 end
 M.SNAP_FAR_M = 22
+M.ESCAPE_ARROW_SCALE = 2   -- (2-dic) las flechas de las zonas de escape, al doble (la de Utah mide 0,47 x 1,28 m)
 
 -- La línea en `along` + `fwd` (salida, meta, control): su centro en el eje de la carretera y su dirección
 function M.lineAt(t, along, fwd)
@@ -2009,7 +2010,8 @@ function M.closures(t, from, to)
     if nlat then
       local nx, ny = geo.toLocal(t, nlat, nlon)
       local along, lateral, i = geo.project(t, nx, ny, 1, 0, #t.pts)
-      if lateral < 8 and along > 40 and along < t.total - 20 and along >= from and along <= to then
+      -- (2-dic, ruta-F) con la salida marcada por el usuario el cruce de nada más salir también se corta y lleva su flecha
+      if lateral < 8 and along > (t.startDir and 8 or 40) and along < t.total - 20 and along >= from and along <= to then
         -- la propia carretera del tramo sale del nodo hacia delante y hacia atrás: esas dos no se cortan nunca (el KMZ va
         -- desplazado de la carretera y en las curvas parecía una calle lateral: cintas en medio del tramo)
         -- la dirección del tramo justo antes y justo después del nodo (en una horquilla la de "en el nodo" ya apunta a la
@@ -2102,6 +2104,14 @@ function M.closures(t, from, to)
                         local bl, bo = geo.toGeo(t, bx, by)
                         -- la paca con su lado largo (Y, 2,5 m) a lo ancho de la calle y el corto (1,8 m) en su sentido
                         local it3 = props.add(k[1], bl, bo, ux, uy, 90, k[4] > 0 and { dz = k[4] } or nil)
+                        if it3 then it3.roadOk = true it3.closure = true end
+                      end
+                      -- (2-dic, el usuario en TSN ruta-F: «indicar la curva con alguna señal visible») como en Utah, dos
+                      -- flechas delante de las pacas, mirando a quien llega por el tramo. MARK:escape-arrows
+                      for _, off in ipairs({ -1.3, 1.3 }) do
+                        local bx, by = nx + ux * (d0 - 1.2) + qx * off, ny + uy * (d0 - 1.2) + qy * off
+                        local bl, bo = geo.toGeo(t, bx, by)
+                        local it3 = props.add(right and 'cornerR' or 'cornerL', bl, bo, ix, iy, -90, { scale = M.ESCAPE_ARROW_SCALE })
                         if it3 then it3.roadOk = true it3.closure = true end
                       end
                       local nB = 0
