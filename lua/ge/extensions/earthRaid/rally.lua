@@ -620,7 +620,11 @@ end
 
 -- como en el rally del juego: límite 120 km/h en los enlaces y 30 en la asistencia, fijos (no se configuran); los tiempos
 -- de los enlaces se asignan a una media de 100 km/h
-M.LIAISON_KMH, M.SERVICE_KMH, M.LIAISON_AVG_KMH = 120, 30, 100
+-- (2-dic, el usuario: «del TC0 al TC1 de Cristian López hay 20 km por montaña y a la velocidad recomendada es imposible
+-- llegar a la hora») la media para el horario baja de 100 a 60 km/h, y al salir hacia cada control su hora se ajusta con
+-- la ruta real del GPS de BeamNG.Earth (ver MARK:liaison-route-time)
+M.LIAISON_KMH, M.SERVICE_KMH, M.LIAISON_AVG_KMH = 120, 30, 60
+M.ROUTE_FACTOR, M.ROUTE_MARGIN_S = 1.10, 60   -- la duración de la ruta del GPS, +10 % y un minuto de margen
 function M.update(dtSim, dtReal)
   if not R then return end
   if R.hold then return end
@@ -719,6 +723,37 @@ function M.update(dtSim, dtReal)
         end
       end
     end
+    -- (2-dic) MARK:liaison-route-time: con la ruta del GPS hacia este control ya planeada, su duración real (la que da el
+    -- servicio de rutas de BeamNG.Earth para cada carretera) +10 % y un minuto: si con eso no se llega a la hora del
+    -- control, ese control y los siguientes se retrasan esos minutos. Una vez por enlace; nunca se adelanta.
+    if not cur.routeTimed then pcall(function()
+      local g = a.gps and a.gps()
+      local r = a.gpsRoute and a.gpsRoute()
+      if not (g and g.remaining and not g.planning and g.lat and r and r.dur and r.dist and r.dist > 0) then return end
+      if dist(g.lat, g.lon, cur.pos[1], cur.pos[2]) > 150 then return end   -- la ruta no va a este control
+      cur.routeTimed = true
+      local need = R.clock + r.dur * (g.remaining / r.dist) * M.ROUTE_FACTOR + M.ROUTE_MARGIN_S
+      local due = cur.dueMin * 60
+      log('I', TAG, ('liaison %s: GPS %.1f km, %.0f min by road; due in %.0f min'):format(cur.label, g.remaining / 1000,
+        r.dur * (g.remaining / r.dist) / 60, (due - R.clock) / 60))
+      if need <= due then return end
+      local dm = math.ceil((need - due) / 60)
+      for i = R.idx, #R.it.items do
+        local it2 = R.it.items[i]
+        if it2.dueMin then
+          it2.dueMin = it2.dueMin + dm
+          local rw = row(it2.label)
+          if rw and rw.due and not rw.actual then rw.due = it2.dueMin * 60 end
+        end
+      end
+      log('W', TAG, ('liaison %s: not enough time by road, schedule moved %+d min from here'):format(cur.label, dm))
+      local es = lang() == 'es'
+      local mn = rawget(_G, 'earthRaid_main')
+      if mn and mn.toast then
+        pcall(mn.toast, es and ('%s: hora corregida +%d min (ruta real del GPS)'):format(cur.label, dm)
+          or ('%s: time corrected +%d min (real GPS route)'):format(cur.label, dm), 6)
+      end
+    end) end
     -- el punto de fichaje, tal como lo ancla el tramo al eje de la carretera
     local sst = R.built == R.idx and stage.state()
     if sst and sst.tcLat then cur.pos = { sst.tcLat, sst.tcLon } end
