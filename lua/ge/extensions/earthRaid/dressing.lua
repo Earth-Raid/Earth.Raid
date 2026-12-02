@@ -1050,12 +1050,22 @@ function M.tcPost(t, endAlong, out, hw, D, clockLado, full, forceBooth, twin)
     end
   end
   if not done then
-    -- ningún sitio libre y a la vista en 23 m: pegada a la calzada en el mejor que no tenga un edificio encima; si ni así,
-    -- sin carpa (antes se metía dentro del edificio)
-    for _, c in ipairs(cands) do
-      if usable(c, false) then booth(c[1], c[2], true) done, chosen = true, c[1] break end
+    -- (2-dic, auditoría: en un cruce junto al STOP de Sierra Morena SS1 la carpa iba forzada pegada a la calzada, con media
+    -- carpa, la mesa, la silla y los extintores dentro; norma del usuario: nada en la calzada nunca) ya no se fuerza: se
+    -- busca más lejos, a lo largo (hasta 40 m) y más hacia fuera (hasta 3 m más), sin saltarse ninguna comprobación; si no
+    -- hay sitio, sin carpa (el cartel suelto). MARK:booth-no-force
+    local g0 = g
+    for _, extra in ipairs({ 0, 1.5, 3.0 }) do
+      g = g0 + extra
+      for _, sh in ipairs({ 0, -4, 4, -8, 8, -12, 12, -17, 17, -23, 23, -30, 30, -40, 40 }) do
+        for _, ld in ipairs({ clockLado, -clockLado }) do
+          if usable({ ld, sh }, false) and booth(ld, sh, false) then done, chosen = true, ld break end
+        end
+        if done then break end
+      end
+      if done then break end
     end
-    if not done then log('W', TAG, 'control post: no free place for the tent within 23 m') end
+    if not done then g = g0 log('W', TAG, 'control post: no free place for the tent within 40 m: sign only') end
   end
   -- (22-nov, el usuario: el TC0 de los boxes lleva dos casetas, como en NGRC Rally Utah): la segunda, enfrente, al otro lado
   -- de la salida, a la altura de la línea de stop
