@@ -483,7 +483,7 @@ function M.move(it, lat, lon)
   it.lat, it.lon = lat, lon
   local ok, err = pcall(apply, it)
   for _, k in ipairs(it.kids or {}) do
-    if not k.hidden then k.lat, k.lon = lat + (k.dLat or 0), lon + (k.dLon or 0) pcall(apply, k) end
+    if not k.hidden then M.move(k, lat + (k.dLat or 0), lon + (k.dLon or 0)) end   -- (en cadena: carpa → mesa → portátil)
   end
   return ok, err
 end

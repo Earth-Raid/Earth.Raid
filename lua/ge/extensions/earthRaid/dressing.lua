@@ -374,6 +374,8 @@ M.offRoad = offRoad
 -- comprobó con la carretera cargada no se vuelve a mirar.
 M.RECHECK_M = 600
 M.NEAR_FREEZE_M = 130
+-- (2-dic) lo que va DENTRO de la carpa de un control y se ata a ella (las vallas de los lados no: se repasan solas)
+M.TENT_KIT = { table = true, chair = true, extinguisher = true }
 -- (2-dic, el usuario: «no quiero ver objetos volando») lo que está cerca del jugador pero FUERA de la vista de la cámara
 -- (detrás o a un lado, con 15° de margen sobre el campo de visión) sí se puede corregir: nadie lo ve moverse. Así una
 -- tablilla o un portátil que quedó en la calzada porque BeamNG.Earth trajo la carretera tarde no se queda ahí. MARK:fix-unseen
@@ -417,7 +419,7 @@ function M.recheck(plat, plon)
   for _, it in ipairs(props.all()) do
     -- (20-nov: lo de un corte —pacas, barreras— va en la calzada a propósito; al cambiar el grafo se borraba su roadOk y
     -- acababan apartadas a los lados, dejando el paso abierto)
-    if not it.roadOk and not it.closure and not M.SKIP_RECHECK[it.kind] and it.lat and not it.hidden then
+    if not it.roadOk and not it.closure and not it.parent and not M.SKIP_RECHECK[it.kind] and it.lat and not it.hidden then
       local ex, ny = (it.lon - plon) * 111195 * k, (it.lat - plat) * 111195
       -- NORMA (22-nov, el usuario: "hay objetos que se mueven mientras me acerco"): nada se recoloca a la vista; lo que
       -- está a menos de NEAR_FREEZE_M del jugador se queda como está
@@ -468,7 +470,7 @@ function M.edgeGuard(plat, plon)
   local k = math.cos(math.rad(plat))
   local moved, hidden = 0, 0
   for _, it in ipairs(props.all()) do
-    if it.obj and it.lat and not it.edgeOk and not it.hidden and not it.closure and not it.line and not it.park
+    if it.obj and it.lat and not it.edgeOk and not it.hidden and not it.closure and not it.line and not it.park and not it.parent
       and not (it.opts and it.opts.force) and not M.POST_KINDS[it.kind]
       and not M.SKIP_RECHECK[it.kind] and not M.SOUND_KINDS[it.kind] then
       local ex, ny = (it.lon - plon) * 111195 * k, (it.lat - plat) * 111195
@@ -1010,25 +1012,48 @@ function M.tcPost(t, endAlong, out, hw, D, clockLado, full, forceBooth, twin)
     -- de control de su mainPrefab tienen la misma disposición medida en el marco de la carpa (X a lo largo de la
     -- carretera, Y hacia la calzada; tools/reference/utah_ngrc26_montaje.txt). vb(x, y, giro): pieza en ese marco.
     -- El cartel de TC va en la esquina delantera de la carpa (hacia donde se sale), como allí. MARK:booth-utah
+    -- (2-dic, auditoría Suecia SS16: mesa, portátil, silla y extintores 10 m al lado de su carpa, en la calzada) si la
+    -- carpa se coloca apartada de su sitio (fuera de la calzada o de un obstáculo), todo lo del puesto se desplaza lo
+    -- mismo, para quedar dentro de ella. MARK:booth-follow-tent
+    local dLa, dLo, tent = 0, 0, nil
     local function vb(kind, x, y, yawg, extra)
-      return place(kind, t, endAlong, side - sgn * y, -sgn * 90 + yawg, f + sgn * x, o(extra))
+      local it = place(kind, t, endAlong, side - sgn * y, -sgn * 90 + yawg, f + sgn * x, o(extra))
+      if type(it) == 'table' and it.lat and (dLa ~= 0 or dLo ~= 0) then props.move(it, it.lat + dLa, it.lon + dLo) end
+      -- atado a la carpa: se mueve y se esconde con ella, y el repaso no lo mueve por separado (MARK:prop-kids)
+      if type(it) == 'table' and type(tent) == 'table' and M.TENT_KIT[kind] then props.attach(tent, it) end
+      return it
     end
-    if not vb('gazebo3x3', 0, 0, 0, { keepSide = true }) then return false end
-    local tb = vb('table', 0.70, 0.96, -90)
-    vb('table', -0.50, 0.97, -90)
+    local gz = vb('gazebo3x3', 0, 0, 0, { keepSide = true })
+    if not gz then return false end
+    do
+      local gla, glo = at(t, endAlong, side, f)
+      if type(gz) == 'table' and gz.lat and gla then dLa, dLo = gz.lat - gla, gz.lon - glo end
+    end
+    tent = gz
+    -- (2-dic, auditoría: puestos sin extintor en TSN SS1/ruta-e) con la carpa ya puesta (fuera de toda calzada y sin
+    -- edificios), lo de dentro va en su sitio de Utah sin comprobarlo pieza a pieza: los extintores junto a una pata se
+    -- daban por chocados con la propia carpa y no se ponían. MARK:booth-kit-inside
+    local function kv(kind, x, y, yawg, extra)
+      local e = { force = true }
+      for k2, v2 in pairs(extra or {}) do e[k2] = v2 end
+      return vb(kind, x, y, yawg, e)
+    end
+    local tb = kv('table', 0.70, 0.96, -90)
+    local tb2 = kv('table', -0.50, 0.97, -90)
+    if type(tb) ~= 'table' then tb = tb2 end
     -- (2-dic) el portátil, sobre la mesa que de verdad se ha puesto (si la mesa se aparta, se esconde o no cabe, el
     -- portátil va con ella o no se pone: antes se quedaba flotando sobre la calzada). MARK:laptop-on-table
     if type(tb) == 'table' and tb.lat then
-      local lp = vb('laptop', 0.72, 0.97, 40, { dz = 0.75, force = true })
+      local lp = kv('laptop', 0.72, 0.97, 40, { dz = 0.75 })
       if type(lp) == 'table' then
         props.move(lp, tb.lat, tb.lon)
         props.attach(tb, lp)
       end
     end
-    vb('chair', 0.61, 0.52, -90)
-    vb('chair', -0.50, 0.29, -60)
-    vb('extinguisher', 1.45, 1.10, -100)
-    vb('extinguisher', 1.46, 0.80, 48)
+    kv('chair', 0.61, 0.52, -90)
+    kv('chair', -0.50, 0.29, -60)
+    kv('extinguisher', 1.45, 1.10, -100)
+    kv('extinguisher', 1.46, 0.80, 48)
     place('tc', t, endAlong, side - sgn * 1.55, -sgn * 9, f + 1.5, o())
     M._boothTc = true
     -- de noche, una luz bajo la carpa (de día no se nota)
@@ -1080,12 +1105,12 @@ function M.tcPost(t, endAlong, out, hw, D, clockLado, full, forceBooth, twin)
   if not done then
     -- (2-dic, auditoría: en un cruce junto al STOP de Sierra Morena SS1 la carpa iba forzada pegada a la calzada, con media
     -- carpa, la mesa, la silla y los extintores dentro; norma del usuario: nada en la calzada nunca) ya no se fuerza: se
-    -- busca más lejos, a lo largo (hasta 40 m) y más hacia fuera (hasta 3 m más), sin saltarse ninguna comprobación; si no
+    -- busca más hacia fuera (hasta 3 m más), a lo largo hasta 23 m como antes (2-dic: hasta 40 quedaba lejos del control), sin saltarse ninguna comprobación; si no
     -- hay sitio, sin carpa (el cartel suelto). MARK:booth-no-force
     local g0 = g
     for _, extra in ipairs({ 0, 1.5, 3.0 }) do
       g = g0 + extra
-      for _, sh in ipairs({ 0, -4, 4, -8, 8, -12, 12, -17, 17, -23, 23, -30, 30, -40, 40 }) do
+      for _, sh in ipairs({ 0, -4, 4, -8, 8, -12, 12, -17, 17, -23, 23 }) do
         for _, ld in ipairs({ clockLado, -clockLado }) do
           if usable({ ld, sh }, false) and booth(ld, sh, false) then done, chosen = true, ld break end
         end
@@ -1093,7 +1118,7 @@ function M.tcPost(t, endAlong, out, hw, D, clockLado, full, forceBooth, twin)
       end
       if done then break end
     end
-    if not done then g = g0 log('W', TAG, 'control post: no free place for the tent within 40 m: sign only') end
+    if not done then g = g0 log('W', TAG, 'control post: no free place for the tent within 23 m: sign only') end
   end
   -- (22-nov, el usuario: el TC0 de los boxes lleva dos casetas, como en NGRC Rally Utah): la segunda, enfrente, al otro lado
   -- de la salida, a la altura de la línea de stop

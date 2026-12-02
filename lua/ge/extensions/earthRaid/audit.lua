@@ -433,8 +433,14 @@ function M.update(dt)
       local _, dEntry = near(pos, 'tcEntry', tx, ty, 200)
       if not dEntry then add(A.res, 'no TC warning board')
       elseif dTc and dEntry < M.TC_ENTRY_MIN_M then add(A.res, ('TC warning board only %.0f m before the TC'):format(dEntry)) end
+      -- (2-dic) alrededor de la carpa del control (la más cercana a menos de 30 m), que puede estar apartada de su sitio
+      local kx, ky, kd = tx, ty, 30
+      for _, q in ipairs(pos.gazebo3x3 or {}) do
+        local dd = math.sqrt((q[1] - tx) ^ 2 + (q[2] - ty) ^ 2)
+        if dd < kd then kx, ky, kd = q[1], q[2], dd end
+      end
       for kind, mn in pairs(M.TC_KIT) do
-        if near(pos, kind, tx, ty, 15) < mn then add(A.res, 'TC post without ' .. kind) end
+        if near(pos, kind, kx, ky, 5) < mn then add(A.res, 'TC post without ' .. kind) end
       end
     end
     if solid > 0 then add(A.res, ('%d red/white barriers with forced collision near the start'):format(solid)) end
