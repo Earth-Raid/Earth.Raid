@@ -309,6 +309,7 @@ end
 
 local function cleanupProps(keepTraffic, recycle)
   pcall(pathgen.clear)
+  pcall(function() require('earthRaid/userlayout').clear() end)
   pcall(bridges.clear)
   pcall(roadmesh.clear)
   if recycle then props.retire() else props.clear() props.setVirtualRoad(nil) end
@@ -1304,6 +1305,7 @@ function M.start(ev, st, info)
       end,
       onStartClock = function(obj) startclock.setClock(obj) M.refreshLine() end })
   S.dressT = 0
+  pcall(function() require('earthRaid/userlayout').build(t, st) end)   -- MARK:user-layout
   if okB and startObj then startclock.setClock(startObj) end
   M.collision()
   startclock.setStage(tostring((st.runs and st.runs[1]) or (info and info.number) or ''))
@@ -1711,6 +1713,7 @@ function M.update(dtSim, dtReal)
   guide.tick(dtReal or dtSim)
   winter.update(dtReal or dtSim)
   pcall(bridges.update, dtReal or dtSim or 0)
+  pcall(function() require('earthRaid/userlayout').update(dtReal or dtSim or 0) end)
   pcall(roadmesh.update, dtReal or dtSim or 0)
   pcall(preloadAhead, dtReal or dtSim or 0)
   -- carteles, conos y cintas con física cerca del coche

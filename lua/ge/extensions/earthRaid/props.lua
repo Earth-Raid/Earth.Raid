@@ -67,6 +67,9 @@ M.SHAPES = {
   -- al empezar una copia con la lona de flechas a la izquierda y otra a la derecha (MARK:tirewall-static)
   tireArrowsL = '/temp/earthRaid/tirewall_arrows_L.dae',
   tireArrowsR = '/temp/earthRaid/tirewall_arrows_R.dae',
+  -- (3-dic, Córdoba SS1) maceteros de la avenida: pila baja de 4 neumáticos del juego y la maceta de Italia. MARK:pot-shapes
+  tireStack = '/temp/earthRaid/tirestack_4.dae',
+  potPlant = '/levels/italy/art/shapes/buildings/italy_city_tree_pot_wplant.dae',
   workbench = '/art/shapes/garage_and_dealership/garage/s_garage_workbench_medium.dae',
   stool = '/art/shapes/garage_and_dealership/garage/s_metal_stool.dae',
 }
@@ -238,11 +241,11 @@ local function register(o, kind)
   if scenetree.MissionGroup then scenetree.MissionGroup:addObject(o) end
 end
 
-M.SOLID = { tireArrowsL = true, tireArrowsR = true, hayBale = true, hayBale2 = true, plasticBarrier = true, plasticBarrierW = true, table = true, chair = true, cushion = true, bigToolbox = true, bigToolbox2 = true, smallToolbox = true,
+M.SOLID = { tireArrowsL = true, tireArrowsR = true, tireStack = true, potPlant = true, hayBale = true, hayBale2 = true, plasticBarrier = true, plasticBarrierW = true, table = true, chair = true, cushion = true, bigToolbox = true, bigToolbox2 = true, smallToolbox = true,
   tireRack = true, workbench = true, stool = true, gazeboFrame = true }
 -- (20-nov, norma del usuario: las vallas que delimitan el circuito NO chocan, para ahorrar; lo que cierra una calle o una
 -- zona de escape —pacas y barreras de plástico— sí, con la malla visible, para que el coche no se salga del tramo)
-M.HARD = { tireArrowsL = true, tireArrowsR = true, hayBale = true, hayBale2 = true, plasticBarrier = true, plasticBarrierW = true }
+M.HARD = { tireArrowsL = true, tireArrowsR = true, tireStack = true, potPlant = true, hayBale = true, hayBale2 = true, plasticBarrier = true, plasticBarrierW = true }
 function M.isSolid(kind) return M.SOLID[kind] == true end
 
 -- Las dos paredes de neumáticos con flechas (MARK:tirewall-static): del modelo del juego se quitan las otras cuatro lonas
@@ -272,11 +275,33 @@ function M.tirewallShapes()
   return true
 end
 
+-- pila de 4 neumáticos: del modelo de 16 con mástil se quitan los neumáticos 5-16 y el mástil (MARK:tirestack-static)
+local tsReady = false
+function M.tirestackShape()
+  if tsReady then return true end
+  tsReady = true
+  pcall(loadJsonMaterialsFile, '/vehicles/tirestacks/main.materials.json')
+  local out = M.SHAPES.tireStack
+  if FS:fileExists(out) then return true end
+  local s = readFile('/vehicles/tirestacks/tirestacks.DAE') or readFile('/vehicles/tirestacks/tirestacks.dae')
+  if not s then return false end
+  local drop = { 'tirestack_pole', 'tirestack_attachments' }
+  for i = 5, 16 do drop[#drop + 1] = 'tirestack_tire_' .. i end
+  for _, id in ipairs(drop) do
+    local a = s:find('<node id="' .. id .. '"', 1, true)
+    local b = a and s:find('</node>', a, true)
+    if a and b then s = s:sub(1, a - 1) .. s:sub(b + 7) end
+  end
+  writeFile(out, s)
+  return true
+end
+
 -- Coloca un objeto: kind (clave de SHAPES o PREFABS), lat, lon, dx, dy (dirección de marcha), yaw (grados, horario)
 local baleMats = false
 local function create(kind, opts)
   local shape, prefab, snd = M.SHAPES[kind], M.PREFABS[kind], M.SOUNDS[kind]
   if kind == 'tireArrowsL' or kind == 'tireArrowsR' then M.tirewallShapes() end
+  if kind == 'tireStack' then M.tirestackShape() end
   if (kind == 'hayBale' or kind == 'hayBale2') and not baleMats then
     -- los materiales de las pacas solo existen como carga de vehículo: se cargan a mano (18-nov: salían naranjas)
     baleMats = true

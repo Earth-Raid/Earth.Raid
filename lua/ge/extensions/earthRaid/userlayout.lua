@@ -1,0 +1,216 @@
+-- Earth.Raid: montaje marcado a mano por el usuario en un tramo (campo `layout` del tramo en el paquete).
+-- (3-dic, Córdoba SS1, el usuario en capturas): vallas publicitarias por las aceras, paredes de neumáticos con flechas,
+-- maceteros (anillo de neumáticos) en las rotondas de la avenida, y el salto con rampa, arco FINISH y confeti.
+--   layout = {
+--     fences    = { { pts = { {lat,lon}, ... } }, ... },                 -- vallas a lo largo de la polilínea, publicidad al tramo
+--     tirewalls = { { a = {lat,lon}, b = {lat,lon}, arrive = {lat,lon}, arrow = 'L'|'R' }, ... }, -- lona hacia quien llega desde `arrive`
+--     pots      = { { pos = {lat,lon}, r = 3, n = 12 }, ... },           -- anillo de pilas de neumáticos
+--     jump      = { pos = {lat,lon}, toward = {lat,lon}, arch = true, confetti = true },
+--   }
+-- MARK:user-layout
+local M = {}
+local TAG = 'earthRaid_layout'
+
+local props = require('earthRaid/props')
+
+local function api() return rawget(_G, 'beamngEarth_api') end
+local function toGame(ll) local a = api() if not (a and ll) then return nil end return a.toGame(ll[1], ll[2]) end
+local function toGeo(x, y) local a = api() return a.toGeo(x, y) end
+
+M.FENCE_PITCH_M = 2.75
+M.FENCE_KINDS = { 'fenceNgrc', 'fenceBlastr', 'fenceRotopad', 'fenceApm', 'fenceApmSpecial' }
+M.TIREWALL_LEN_M = 5.2
+M.ARCH_SHAPE = '/levels/Utah/art/shapes/race/race_rally_gate_finish.dae'
+M.RAMP_MODEL, M.RAMP_CONFIG = 'metal_ramp', 'vehicles/metal_ramp/medium.pc'
+M.CONFETTI_S = 4
+
+local S = nil   -- { ramp = vid, arch = obj, archX, archY, fx = obj, fxT, fired }
+
+-- puntos del tramo en coordenadas del juego, para orientar la publicidad de las vallas hacia él
+local function trackPts(t)
+  local geo = require('earthRaid/geo')
+  local a = api()
+  local out = {}
+  for al = 0, t.total, 4 do
+    local x, y = geo.at(t, al)
+    local la, lo = geo.toGeo(t, x, y)
+    local gx, gy = a.toGame(la, lo)
+    if gx then out[#out + 1] = { gx, gy } end
+  end
+  return out
+end
+local function nearest(P, x, y)
+  local best, bx, by = math.huge, nil, nil
+  for _, p in ipairs(P) do
+    local d = (p[1] - x) ^ 2 + (p[2] - y) ^ 2
+    if d < best then best, bx, by = d, p[1], p[2] end
+  end
+  return bx, by
+end
+
+local function fences(list, P)
+  local n = 0
+  for _, f in ipairs(list or {}) do
+    local G = {}
+    for _, ll in ipairs(f.pts or {}) do local x, y = toGame(ll) if x then G[#G + 1] = { x, y } end end
+    local carry = M.FENCE_PITCH_M / 2
+    for i = 1, #G - 1 do
+      local ax, ay, bx, by = G[i][1], G[i][2], G[i + 1][1], G[i + 1][2]
+      local L = math.sqrt((bx - ax) ^ 2 + (by - ay) ^ 2)
+      if L > 0.1 then
+        local ux, uy = (bx - ax) / L, (by - ay) / L
+        local s = carry
+        while s <= L do
+          local x, y = ax + ux * s, ay + uy * s
+          local px, py = nearest(P, x, y)
+          -- el tramo a la izquierda de la pieza: la valla queda a la derecha de quien va en +u → giro 0 (como fenceRow)
+          local left = px and (ux * (py - y) - uy * (px - x)) > 0
+          local la, lo = toGeo(x, y)
+          props.add(M.FENCE_KINDS[n % #M.FENCE_KINDS + 1], la, lo, ux, uy, left and 0 or 180, { row = true, noPush = true, chord = true })
+          n = n + 1
+          s = s + M.FENCE_PITCH_M
+        end
+        carry = s - L
+      end
+    end
+  end
+  return n
+end
+
+local function tirewalls(list)
+  local n = 0
+  for _, w in ipairs(list or {}) do
+    local ax, ay = toGame(w.a)
+    local bx, by = toGame(w.b)
+    local cx, cy = toGame(w.arrive)
+    if ax and bx then
+      local L = math.sqrt((bx - ax) ^ 2 + (by - ay) ^ 2)
+      local qx, qy = (bx - ax) / L, (by - ay) / L
+      -- sentido de llegada: perpendicular a la pared, desde el lado de `arrive`
+      local ux, uy = qy, -qx
+      local mx, my = (ax + bx) / 2, (ay + by) / 2
+      if cx and ((cx - mx) * ux + (cy - my) * uy) > 0 then ux, uy = -ux, -uy end
+      local k = math.max(1, math.ceil(L / M.TIREWALL_LEN_M))
+      local step = L / k
+      for i = 0, k - 1 do
+        local s = step * (i + 0.5)
+        local la, lo = toGeo(ax + qx * s, ay + qy * s)
+        local it = props.add(w.arrow == 'R' and 'tireArrowsR' or 'tireArrowsL', la, lo, ux, uy, 0)
+        if it then it.roadOk = true it.closure = true end
+        n = n + 1
+      end
+    end
+  end
+  return n
+end
+
+local function pots(list)
+  local n = 0
+  for _, p in ipairs(list or {}) do
+    local x, y = toGame(p.pos)
+    if x then
+      local r, k = p.r or 3, p.n or 12
+      for i = 0, k - 1 do
+        local a = 2 * math.pi * i / k
+        local la, lo = toGeo(x + r * math.cos(a), y + r * math.sin(a))
+        local it = props.add('tireStack', la, lo, 0, 1, math.deg(a))
+        if it then it.roadOk = true end
+        n = n + 1
+      end
+      -- en el centro, el macetero: un árbol del juego sobre una pila
+      local la, lo = toGeo(x, y)
+      local it = props.add('potPlant', la, lo, 0, 1, 0)
+      if it then it.roadOk = true end
+    end
+  end
+  return n
+end
+
+local function jump(j)
+  if not j then return end
+  local x, y = toGame(j.pos)
+  local tx, ty = toGame(j.toward)
+  if not (x and tx) then return end
+  local L = math.sqrt((tx - x) ^ 2 + (ty - y) ^ 2)
+  local ux, uy = (tx - x) / L, (ty - y) / L
+  local z = select(3, props.ground(j.pos[1], j.pos[2])) or 0
+  S = S or {}
+  -- la rampa: el vehículo del juego (es un objeto con física), quieto, con la subida hacia quien llega
+  pcall(function()
+    local yaw = math.atan2(ux, uy)   -- 0 = +Y
+    local rot = quatFromEuler(0, 0, -yaw) * quatFromEuler(0, 0, math.pi * (j.rampYaw or 0) / 180)
+    local v = core_vehicles.spawnNewVehicle(M.RAMP_MODEL, { config = M.RAMP_CONFIG, pos = vec3(x, y, z + 0.2), rot = rot,
+      autoEnterVehicle = false, cling = true })
+    if v then S.ramp = v:getID() end
+  end)
+  if j.arch ~= false then
+    pcall(function()
+      local o = createObject('TSStatic')
+      o:setField('shapeName', 0, M.ARCH_SHAPE)
+      o:setField('collisionType', 0, 'Collision Mesh')
+      o.canSave = false
+      local ax, ay = x + ux * (j.archAhead or 6), y + uy * (j.archAhead or 6)
+      local az = select(3, props.ground(toGeo(ax, ay))) or z
+      o:setPosition(vec3(ax, ay, az))
+      local rq = quatFromEuler(0, 0, -math.atan2(ux, uy) + math.rad(j.archYaw or 0))
+      o:setField('rotation', 0, ('%f %f %f %f'):format(rq.x, rq.y, rq.z, rq.w))
+      o:registerObject('earthRaid_jumpArch_' .. os.time())
+      if scenetree.MissionGroup then scenetree.MissionGroup:addObject(o) end
+      S.arch, S.archX, S.archY, S.archZ = o, ax, ay, az
+    end)
+  end
+  S.confetti = j.confetti ~= false
+end
+
+function M.build(t, st)
+  M.clear()
+  local L = st and st.layout
+  if type(L) ~= 'table' then return end
+  local P = trackPts(t)
+  local nf = fences(L.fences, P)
+  local nt = tirewalls(L.tirewalls)
+  local np = pots(L.pots)
+  jump(L.jump)
+  log('I', TAG, ('user layout: %d fences, %d tire walls, %d tire stacks, jump %s'):format(nf, nt, np, tostring(L.jump ~= nil)))
+end
+
+-- confeti al pasar el coche bajo el arco
+function M.update(dt)
+  if not (S and S.arch and S.confetti) then return end
+  if S.fx then
+    S.fxT = S.fxT - (dt or 0)
+    if S.fxT <= 0 then pcall(function() S.fx:delete() end) S.fx = nil end
+    return
+  end
+  local v = getPlayerVehicle and getPlayerVehicle(0)
+  if not v then return end
+  local p = v:getPosition()
+  local d2 = (p.x - S.archX) ^ 2 + (p.y - S.archY) ^ 2
+  if d2 < 64 and not S.fired then
+    S.fired = true
+    pcall(function()
+      local o = createObject('ParticleEmitterNode')
+      o:setPosition(vec3(S.archX, S.archY, S.archZ + 7.5))
+      o.scale = vec3(1, 1, 1)
+      o:setField('rotation', 0, '1 0 0 0')
+      o:setField('emitter', 0, 'BNGP_confetti')
+      o:setField('dataBlock', 0, 'lightExampleEmitterNodeData1')
+      o.canSave = false
+      o:registerObject('earthRaid_confetti_' .. os.time())
+      if scenetree.MissionGroup then scenetree.MissionGroup:addObject(o) end
+      S.fx, S.fxT = o, M.CONFETTI_S
+    end)
+  elseif d2 > 900 then
+    S.fired = false
+  end
+end
+
+function M.clear()
+  if not S then return end
+  if S.ramp then pcall(function() local v = be:getObjectByID(S.ramp) if v then v:delete() end end) end
+  if S.arch then pcall(function() S.arch:delete() end) end
+  if S.fx then pcall(function() S.fx:delete() end) end
+  S = nil
+end
+
+return M
