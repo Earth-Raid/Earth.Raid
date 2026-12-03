@@ -69,7 +69,9 @@ M.SHAPES = {
   tireArrowsR = '/temp/earthRaid/tirewall_arrows_R.dae',
   -- (3-dic, Córdoba SS1) maceteros de la avenida: pila baja de 4 neumáticos del juego y la maceta de Italia. MARK:pot-shapes
   tireStack = '/temp/earthRaid/tirestack_4.dae',
-  potPlant = '/levels/italy/art/shapes/buildings/italy_city_tree_pot_wplant.dae',
+  -- (3-dic, el usuario eligió la maceta redonda de Italia, a lo grande «como en la foto» y con una planta encima: un olivo)
+  potPlant = '/levels/italy/art/shapes/misc/italy_planter_round_1.dae',
+  potTree = '/levels/italy/art/shapes/trees/trees_italy/olive.dae',
   workbench = '/art/shapes/garage_and_dealership/garage/s_garage_workbench_medium.dae',
   stool = '/art/shapes/garage_and_dealership/garage/s_metal_stool.dae',
 }
@@ -302,6 +304,7 @@ local function create(kind, opts)
   local shape, prefab, snd = M.SHAPES[kind], M.PREFABS[kind], M.SOUNDS[kind]
   if kind == 'tireArrowsL' or kind == 'tireArrowsR' then M.tirewallShapes() end
   if kind == 'tireStack' then M.tirestackShape() end
+  if kind == 'potTree' and not M._oliveMats then M._oliveMats = true pcall(loadJsonMaterialsFile, '/levels/italy/art/shapes/trees/trees_italy/main.materials.json') end
   if (kind == 'hayBale' or kind == 'hayBale2') and not baleMats then
     -- los materiales de las pacas solo existen como carga de vehículo: se cargan a mano (18-nov: salían naranjas)
     baleMats = true
@@ -336,7 +339,8 @@ local function create(kind, opts)
     o:setField('shapeName', 0, shape)
     o:setPosition(vec3(0, 0, 0))
     local sc = (opts and tonumber(opts.scale)) or 1   -- (2-dic) flechas grandes en las zonas de escape
-    o.scale = vec3(sc, sc, sc)
+    local sxy, sz = (opts and tonumber(opts.scaleXY)) or sc, (opts and tonumber(opts.scaleZ)) or sc   -- (3-dic) maceta gigante
+    o.scale = vec3(sxy, sxy, sz)
     -- Colisión (17-nov): solo lo sólido (vallas, colchones, mesas, cajas de herramientas...) choca, con su propia
     -- malla de colisión. Carteles, conos y cintas no: son papel en un palo o plástico, y cerca del coche se cambian
     -- por su versión con física (phys.lua), que se cae o se rompe al tocarla.

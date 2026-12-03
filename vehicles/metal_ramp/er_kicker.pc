@@ -1,0 +1,14 @@
+{
+  "format":2,
+  "mainPartName":"metal_ramp",
+  "mainPartPath":"/metal_ramp",
+  "model":"metal_ramp",
+  "parts":{
+    "metal_ramp":"adjustable_metal_ramp"
+  },
+  "vars":{
+    "$height":0.5,
+    "$length":0.8,
+    "$width":1
+  }
+}

@@ -21,8 +21,14 @@ M.FENCE_PITCH_M = 2.75
 M.FENCE_KINDS = { 'fenceNgrc', 'fenceBlastr', 'fenceRotopad', 'fenceApm', 'fenceApmSpecial' }
 M.TIREWALL_LEN_M = 5.2
 M.ARCH_SHAPE = '/levels/Utah/art/shapes/race/race_rally_gate_finish.dae'
-M.RAMP_MODEL, M.RAMP_CONFIG = 'metal_ramp', 'vehicles/metal_ramp/medium.pc'
+-- (3-dic, el usuario: «el salto es demasiado grande y te estampas contra el cartel») un lomo suave como el del vídeo de la
+-- superespecial: dos rampas bajas (0,58 m, unos 8 m de largo) espalda con espalda y el arco justo encima de la cresta
+M.RAMP_MODEL, M.RAMP_CONFIG = 'metal_ramp', 'vehicles/metal_ramp/er_kicker.pc'
+M.RAMP_GAP_M = 0.15
 M.CONFETTI_S = 4
+M.POT_SCALE_XY, M.POT_SCALE_Z = 10, 3.5        -- la maceta mide 0,6 x 0,5 m
+M.POT_TREE_SCALE, M.POT_TREE_DZ = 0.9, 1.45
+M.POT_RING_M = 4.0                             -- el anillo de neumáticos, alrededor de la maceta
 
 local S = nil   -- { ramp = vid, arch = obj, archX, archY, fx = obj, fxT, fired }
 
@@ -109,7 +115,7 @@ local function pots(list)
   for _, p in ipairs(list or {}) do
     local x, y = toGame(p.pos)
     if x then
-      local r, k = p.r or 3, p.n or 12
+      local r, k = math.max(p.r or 0, M.POT_RING_M), p.n or 16
       for i = 0, k - 1 do
         local a = 2 * math.pi * i / k
         local la, lo = toGeo(x + r * math.cos(a), y + r * math.sin(a))
@@ -117,10 +123,12 @@ local function pots(list)
         if it then it.roadOk = true end
         n = n + 1
       end
-      -- en el centro, el macetero: un árbol del juego sobre una pila
+      -- en el centro, el macetero gigante (maceta redonda de Italia, ~6 m y ~1,75 m de alto) con un olivo encima. MARK:giant-pot
       local la, lo = toGeo(x, y)
-      local it = props.add('potPlant', la, lo, 0, 1, 0)
+      local it = props.add('potPlant', la, lo, 0, 1, 0, { scaleXY = M.POT_SCALE_XY, scaleZ = M.POT_SCALE_Z })
       if it then it.roadOk = true end
+      local it2 = props.add('potTree', la, lo, 0, 1, 0, { scale = M.POT_TREE_SCALE, dz = M.POT_TREE_DZ })
+      if it2 then it2.roadOk = true end
     end
   end
   return n
@@ -135,21 +143,27 @@ local function jump(j)
   local ux, uy = (tx - x) / L, (ty - y) / L
   local z = select(3, props.ground(j.pos[1], j.pos[2])) or 0
   S = S or {}
-  -- la rampa: el vehículo del juego (es un objeto con física), quieto, con la subida hacia quien llega
-  pcall(function()
-    local yaw = math.atan2(ux, uy)   -- 0 = +Y
-    local rot = quatFromEuler(0, 0, -yaw) * quatFromEuler(0, 0, math.pi * (j.rampYaw or 0) / 180)
-    local v = core_vehicles.spawnNewVehicle(M.RAMP_MODEL, { config = M.RAMP_CONFIG, pos = vec3(x, y, z + 0.2), rot = rot,
-      autoEnterVehicle = false, cling = true })
-    if v then S.ramp = v:getID() end
-  end)
+  -- las rampas: el vehículo del juego (objeto con física). Medido: el origen es el extremo alto y el cuerpo va hacia atrás
+  -- de su sentido de marcha. Subida mirando a la marcha con el extremo alto en la cresta; bajada al revés. MARK:jump-hump
+  S.ramps = {}
+  for _, sgn in ipairs({ 1, -1 }) do
+    pcall(function()
+      local dx, dy = ux * sgn, uy * sgn
+      local yaw = math.atan2(dx, dy)
+      local rot = quatFromEuler(0, 0, -yaw)
+      local px, py = x - dx * M.RAMP_GAP_M / 2, y - dy * M.RAMP_GAP_M / 2
+      local v = core_vehicles.spawnNewVehicle(M.RAMP_MODEL, { config = M.RAMP_CONFIG, pos = vec3(px, py, z + 0.05), rot = rot,
+        autoEnterVehicle = false, cling = true })
+      if v then S.ramps[#S.ramps + 1] = v:getID() end
+    end)
+  end
   if j.arch ~= false then
     pcall(function()
       local o = createObject('TSStatic')
       o:setField('shapeName', 0, M.ARCH_SHAPE)
       o:setField('collisionType', 0, 'Collision Mesh')
       o.canSave = false
-      local ax, ay = x + ux * (j.archAhead or 6), y + uy * (j.archAhead or 6)
+      local ax, ay = x + ux * (j.archAhead or 0), y + uy * (j.archAhead or 0)   -- el arco, sobre la cresta
       local az = select(3, props.ground(toGeo(ax, ay))) or z
       o:setPosition(vec3(ax, ay, az))
       local rq = quatFromEuler(0, 0, -math.atan2(ux, uy) + math.rad(j.archYaw or 0))
@@ -161,6 +175,9 @@ local function jump(j)
   end
   S.confetti = j.confetti ~= false
 end
+
+M.jump = jump
+M.pots = pots
 
 function M.build(t, st)
   M.clear()
@@ -207,7 +224,7 @@ end
 
 function M.clear()
   if not S then return end
-  if S.ramp then pcall(function() local v = be:getObjectByID(S.ramp) if v then v:delete() end end) end
+  for _, id in ipairs(S.ramps or {}) do pcall(function() local v = be:getObjectByID(id) if v then v:delete() end end) end
   if S.arch then pcall(function() S.arch:delete() end) end
   if S.fx then pcall(function() S.fx:delete() end) end
   S = nil
