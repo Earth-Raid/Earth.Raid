@@ -2109,7 +2109,11 @@ function M.closures(t, from, to)
                     if bl2 < 0.1 then break end
                     local rw2 = ((node.radius or 3) + 2.5) * 1.5
                     local ax, ay = nx + bx2 / bl2 * rw2, ny + by2 / bl2 * rw2
-                    local al, ao = offRoad('cornerR', geo.toGeo(t, ax, ay))
+                    -- (3-dic, el usuario: «no uses más objetos de los necesarios») en asfalto la pared de neumáticos ya lleva
+                    -- las flechas: sin el cartel de la esquina. MARK:escape-min
+                    local tiresHere = M.surface ~= 'gravel' and M.surface ~= 'snow' and M.surface ~= 'mixed'
+                    local al, ao
+                    if not tiresHere then al, ao = offRoad('cornerR', geo.toGeo(t, ax, ay)) end
                     if al then props.add(right and 'cornerR' or 'cornerL', al, ao, ix, iy, -90) end
                     -- zona de escape (18-nov, Salas: curva muy cerrada tras un salto y el coche acababa por la calle
                     -- que sigue recto): pacas redondas y cuadradas cruzando la boca de esa calle y detrás una fila
@@ -2135,7 +2139,7 @@ function M.closures(t, from, to)
                       -- de pacas (en tierra y nieve, pacas, como en los rallies de verdad). MARK:tirewall-escape
                       local tires = M.surface ~= 'gravel' and M.surface ~= 'snow' and M.surface ~= 'mixed'
                       if tires then
-                        local nw = math.max(1, math.ceil((2 * wb) / M.TIREWALL_LEN_M))
+                        local nw = 1   -- (3-dic, el usuario: «con 1 es suficiente») una sola pared, centrada en la boca
                         local span = 2 * wb - M.TIREWALL_LEN_M
                         for i = 0, nw - 1 do
                           local off = (nw > 1) and (-span / 2 + span * i / (nw - 1)) or 0
@@ -2168,7 +2172,8 @@ function M.closures(t, from, to)
                         if it3 then it3.roadOk = true it3.closure = true end
                       end
                       local nB = 0
-                      for off = -w + 0.8, w - 0.8, 1.58 do
+                      -- (3-dic) con la pared de neumáticos no hacen falta las barreras rojas y blancas detrás. MARK:escape-min
+                      for off = -w + 0.8, tires and (-w - 1) or (w - 0.8), 1.58 do
                         local bx, by = nx + ux * (d0 + 2.7) + qx * off, ny + uy * (d0 + 2.7) + qy * off
                         local bl, bo = geo.toGeo(t, bx, by)
                         local it3 = props.add(nB % 2 == 0 and 'plasticBarrier' or 'plasticBarrierW', bl, bo, qx, qy, 90)

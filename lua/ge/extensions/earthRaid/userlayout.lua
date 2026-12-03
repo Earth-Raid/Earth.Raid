@@ -53,32 +53,83 @@ local function nearest(P, x, y)
   return bx, by
 end
 
-local function fences(list, P)
+-- una valla del usuario: fija (ni el repaso de la calzada ni el guardián del borde la quitan: cierra calles a propósito)
+local mine = {}
+local function addFence(n, la, lo, ux, uy, yaw)
+  local it = props.add(M.FENCE_KINDS[n % #M.FENCE_KINDS + 1], la, lo, ux, uy, yaw, { row = true, noPush = true, chord = true })
+  if it then it.userFixed, it.roadOk, it.edgeOk, it.userLayout = true, true, true, true mine[#mine + 1] = it end
+end
+
+local function fences(list, P, t)
   local n = 0
+  local geo = require('earthRaid/geo')
+  local dressing = require('earthRaid/dressing')
   for _, f in ipairs(list or {}) do
-    local G = {}
-    for _, ll in ipairs(f.pts or {}) do local x, y = toGame(ll) if x then G[#G + 1] = { x, y } end end
-    local carry = M.FENCE_PITCH_M / 2
-    for i = 1, #G - 1 do
-      local ax, ay, bx, by = G[i][1], G[i][2], G[i + 1][1], G[i + 1][2]
-      local L = math.sqrt((bx - ax) ^ 2 + (by - ay) ^ 2)
-      if L > 0.1 then
-        local ux, uy = (bx - ax) / L, (by - ay) / L
-        local s = carry
-        while s <= L do
-          local x, y = ax + ux * s, ay + uy * s
-          local px, py = nearest(P, x, y)
-          -- el tramo a la izquierda de la pieza: la valla queda a la derecha de quien va en +u → giro 0 (como fenceRow)
-          local left = px and (ux * (py - y) - uy * (px - x)) > 0
-          local la, lo = toGeo(x, y)
-          props.add(M.FENCE_KINDS[n % #M.FENCE_KINDS + 1], la, lo, ux, uy, left and 0 or 180, { row = true, noPush = true, chord = true })
-          n = n + 1
-          s = s + M.FENCE_PITCH_M
+    if f.from and f.to and f.side then
+      -- (3-dic, el usuario: «vallas mal orientadas, no alineadas») por el tramo: siguen la curva del bordillo, a la
+      -- anchura de la calle más 0,9 m, con la publicidad hacia la calzada. MARK:fence-track
+      local sg = (f.side == 'R') and 1 or -1
+      for al = math.min(f.from, f.to), math.max(f.from, f.to), M.FENCE_PITCH_M do
+        local x, y = geo.at(t, al)
+        local dx, dy = geo.dirAt(t, al)
+        local okH, hw = pcall(dressing.hwAt, t, al)
+        local off = (f.off or ((okH and hw or 3.5) + 0.9)) * sg
+        local la, lo = geo.toGeo(t, x + dy * off, y - dx * off)
+        local a = api()
+        local gx, gy = a.toGame(la, lo)
+        local g2x, g2y = a.toGame(geo.toGeo(t, x + dy * off + dx, y - dx * off + dy))
+        local ux, uy = g2x - gx, g2y - gy
+        local L = math.sqrt(ux * ux + uy * uy)
+        if L > 0 then addFence(n, la, lo, ux / L, uy / L, sg > 0 and 0 or 180) n = n + 1 end
+      end
+    else
+      local G = {}
+      for _, ll in ipairs(f.pts or {}) do local x, y = toGame(ll) if x then G[#G + 1] = { x, y } end end
+      local carry = M.FENCE_PITCH_M / 2
+      for i = 1, #G - 1 do
+        local ax, ay, bx, by = G[i][1], G[i][2], G[i + 1][1], G[i + 1][2]
+        local L = math.sqrt((bx - ax) ^ 2 + (by - ay) ^ 2)
+        if L > 0.1 then
+          local ux, uy = (bx - ax) / L, (by - ay) / L
+          local s = carry
+          while s <= L do
+            local x, y = ax + ux * s, ay + uy * s
+            local px, py = nearest(P, x, y)
+            -- el tramo a la izquierda de la pieza: la valla queda a la derecha de quien va en +u → giro 0 (como fenceRow)
+            local left = px and (ux * (py - y) - uy * (px - x)) > 0
+            local la, lo = toGeo(x, y)
+            addFence(n, la, lo, ux, uy, left and 0 or 180)
+            n = n + 1
+            s = s + M.FENCE_PITCH_M
+          end
+          carry = s - L
         end
-        carry = s - L
       end
     end
   end
+  return n
+end
+
+-- (3-dic, el usuario: «en la salida se amontonan demasiados objetos; solo los necesarios») cuando la salida ya está montada,
+-- fuera las vallas del usuario que pisan un cartel, el semáforo, un sensor... o que doblan una valla del propio montaje
+M.DEDUPE_OBJ_M, M.DEDUPE_FENCE_M = 1.6, 2.0
+function M.dedupe()
+  local others = {}
+  for _, it in ipairs(props.all()) do
+    if it.obj and not it.hidden and not it.userLayout and it.lat and it.kind ~= 'line' then others[#others + 1] = it end
+  end
+  local n = 0
+  for _, f in ipairs(mine) do
+    if f.obj and not f.hidden then
+      local k = math.cos(math.rad(f.lat)) * 111195
+      for _, o in ipairs(others) do
+        local d = math.sqrt(((o.lat - f.lat) * 111195) ^ 2 + ((o.lon - f.lon) * k) ^ 2)
+        local lim = (o.kind or ''):find('^fence') and M.DEDUPE_FENCE_M or M.DEDUPE_OBJ_M
+        if d < lim then props.hide(f) n = n + 1 break end
+      end
+    end
+  end
+  if n > 0 then log('I', TAG, ('user layout: %d fences removed (on top of other objects)'):format(n)) end
   return n
 end
 
@@ -95,7 +146,7 @@ local function tirewalls(list)
       local ux, uy = qy, -qx
       local mx, my = (ax + bx) / 2, (ay + by) / 2
       if cx and ((cx - mx) * ux + (cy - my) * uy) > 0 then ux, uy = -ux, -uy end
-      local k = math.max(1, math.ceil(L / M.TIREWALL_LEN_M))
+      local k = w.pieces or 1   -- (3-dic, el usuario: «con 1 es suficiente») una pared, centrada
       local step = L / k
       for i = 0, k - 1 do
         local s = step * (i + 0.5)
@@ -114,7 +165,7 @@ local function pots(list)
   for _, p in ipairs(list or {}) do
     local x, y = toGame(p.pos)
     if x then
-      local r, k = math.max(p.r or 0, M.POT_RING_M), p.n or 16
+      local r, k = math.max(p.r or 0, M.POT_RING_M), p.n or 0   -- (3-dic) sin anillo de neumáticos salvo que se pida
       for i = 0, k - 1 do
         local a = 2 * math.pi * i / k
         local la, lo = toGeo(x + r * math.cos(a), y + r * math.sin(a))
@@ -205,7 +256,9 @@ function M.build(t, st)
   local L = st and st.layout
   if type(L) ~= 'table' then return end
   local P = trackPts(t)
-  local nf = fences(L.fences, P)
+  mine = {}
+  local nf = fences(L.fences, P, t)
+  pcall(function() core_jobsystem.create(function(job) job.sleep(12) pcall(M.dedupe) job.sleep(15) pcall(M.dedupe) end, 1) end)
   local nt = tirewalls(L.tirewalls)
   local np = pots(L.pots)
   jump(L.jump)

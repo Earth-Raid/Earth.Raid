@@ -1,0 +1,24 @@
+{
+ "er_pot_white": {
+  "name": "er_pot_white",
+  "mapTo": "er_pot_white",
+  "class": "Material",
+  "persistentId": "5d2e7c10-earthraid-pot-white-0001",
+  "Stages": [
+   { "diffuseColor": [0.96, 0.96, 0.94, 1], "specularPower": 8, "specular": [0.15, 0.15, 0.15, 1] },
+   {}, {}, {}
+  ],
+  "translucent": false
+ },
+ "er_pot_green": {
+  "name": "er_pot_green",
+  "mapTo": "er_pot_green",
+  "class": "Material",
+  "persistentId": "5d2e7c10-earthraid-pot-green-0002",
+  "Stages": [
+   { "diffuseColor": [0.0, 0.48, 0.2, 1], "specularPower": 8, "specular": [0.15, 0.15, 0.15, 1] },
+   {}, {}, {}
+  ],
+  "translucent": false
+ }
+}

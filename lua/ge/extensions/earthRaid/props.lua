@@ -70,7 +70,7 @@ M.SHAPES = {
   -- (3-dic, Córdoba SS1) maceteros de la avenida: pila baja de 4 neumáticos del juego y la maceta de Italia. MARK:pot-shapes
   tireStack = '/temp/earthRaid/tirestack_4.dae',
   -- (3-dic, el usuario eligió la maceta redonda de Italia, a lo grande «como en la foto» y con una planta encima: un olivo)
-  potPlant = '/levels/italy/art/shapes/misc/italy_planter_round_1.dae',
+  potPlant = '/temp/earthRaid/pot_andalucia.dae',   -- la maceta redonda de Italia pintada de blanco y verde (MARK:pot-andalucia)
   potTree = '/levels/italy/art/shapes/trees/trees_italy/olive.dae',
   workbench = '/art/shapes/garage_and_dealership/garage/s_garage_workbench_medium.dae',
   stool = '/art/shapes/garage_and_dealership/garage/s_metal_stool.dae',
@@ -298,12 +298,29 @@ function M.tirestackShape()
   return true
 end
 
+-- (3-dic, el usuario: «el macetero lo podríamos pintar de blanco y verde, la bandera de Andalucía») la maceta redonda de Italia
+-- con sus materiales cambiados: el cuerpo blanco y el borde verde (art/earthRaid/pot). MARK:pot-andalucia
+local potReady = false
+function M.potShape()
+  if potReady then return true end
+  potReady = true
+  pcall(loadJsonMaterialsFile, '/art/earthRaid/pot/main.materials.json')
+  local out = M.SHAPES.potPlant
+  if FS:fileExists(out) then return true end
+  local s = readFile('/levels/italy/art/shapes/misc/italy_planter_round_1.dae')
+  if not s then return false end
+  s = s:gsub('italy_bld_trim_concrete', 'er_pot_green'):gsub('italy_bld_concrete', 'er_pot_white')
+  writeFile(out, s)
+  return true
+end
+
 -- Coloca un objeto: kind (clave de SHAPES o PREFABS), lat, lon, dx, dy (dirección de marcha), yaw (grados, horario)
 local baleMats = false
 local function create(kind, opts)
   local shape, prefab, snd = M.SHAPES[kind], M.PREFABS[kind], M.SOUNDS[kind]
   if kind == 'tireArrowsL' or kind == 'tireArrowsR' then M.tirewallShapes() end
   if kind == 'tireStack' then M.tirestackShape() end
+  if kind == 'potPlant' then M.potShape() end
   if kind == 'potTree' and not M._oliveMats then M._oliveMats = true pcall(loadJsonMaterialsFile, '/levels/italy/art/shapes/trees/trees_italy/main.materials.json') end
   if (kind == 'hayBale' or kind == 'hayBale2') and not baleMats then
     -- los materiales de las pacas solo existen como carga de vehículo: se cargan a mano (18-nov: salían naranjas)
