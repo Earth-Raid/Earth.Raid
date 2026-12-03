@@ -43,8 +43,40 @@ local function allowed(stage, rally)
   return S.phase == 'approach' and S.tcTime == nil
 end
 
+-- (3-dic, el usuario: «otra vez no responde a los pedales ni al volante») el sistema de asientos de BeamNG
+-- (gameplay_seatOccupants) dejaba al jugador como «passenger» del coche nuevo tras recolocarlo, y eso bloquea los mandos
+-- (máscara de VehicleCommonActionMap). El mod Hands on the Wheel lo deja así al pasar al jugador a «sin asiento» con el
+-- permiso que tuviera en ese momento. Si el coche del jugador no tiene conductor, se le devuelve el permiso de conductor.
+-- MARK:driver-seat
+local seatT = 0
+local function keepDriver(dt)
+  seatT = seatT + (dt or 0.02)
+  if seatT < 1 then return end
+  seatT = 0
+  local G = rawget(_G, 'gameplay_seatOccupants')
+  if not (G and G.getPlayerPresence and G.getSeats) then return end
+  local vidNow = be and be.getPlayerVehicleID and be:getPlayerVehicleID(0)
+  if not vidNow or vidNow == -1 then return end
+  local okP, pr = pcall(G.getPlayerPresence, 0)
+  if not okP or type(pr) ~= 'table' or pr.vehicleId ~= vidNow then return end
+  local mode = pr.permissionOverride or pr.permissionMode
+  if mode ~= 'passenger' then return end
+  local okD, drv = pcall(G.getDriverPlayer, vidNow)
+  if okD and drv ~= nil and drv ~= 0 then return end
+  if pr.seatId == nil and G.requestUnseatedPresence then
+    pcall(G.requestUnseatedPresence, 0, vidNow, 'driver')
+  else
+    local seat
+    local okS, seats = pcall(G.getSeats, vidNow)
+    for _, st in ipairs(okS and seats or {}) do if st.isDriver or st.driver then seat = st.id or st.seatId break end end
+    if seat and G.requestEnterSeat then pcall(G.requestEnterSeat, vidNow, seat, 0, 'driver') end
+  end
+  log('W', 'earthRaid', 'player had passenger seat permission on its own car: driver restored')
+end
+
 -- cada fotograma (main.onUpdate); onCheat(msg) anula el tramo o el rally
-function M.update(stage, rally, onCheat)
+function M.update(stage, rally, onCheat, dt)
+  if stage.state() ~= nil or rally.active() then pcall(keepDriver, dt) end   -- (solo con un tramo o rally del mod: el taxi del juego sí va de pasajero)
   local active = stage.state() ~= nil or rally.active()
   if not active then
     setBlocked(false)

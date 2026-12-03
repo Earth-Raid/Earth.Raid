@@ -2084,7 +2084,7 @@ function M.onUpdate(dtReal, dtSim)
     pcall(guard.update, stage, rally, function()
       M.toast(spanish() and 'Cambio de vehículo durante el tramo: tramo anulado.' or 'Vehicle changed during the stage: stage cancelled.', 8)
       pcall(M.uiCancelStage)
-    end)
+    end, dtReal)
   end
   if loader.active() then
     local okLd, errLd = pcall(loader.update, dtReal or 0)
