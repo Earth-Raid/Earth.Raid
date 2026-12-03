@@ -24,7 +24,6 @@ M.ARCH_SHAPE = '/levels/Utah/art/shapes/race/race_rally_gate_finish.dae'
 -- (3-dic, el usuario: «el salto es demasiado grande y te estampas contra el cartel») un lomo suave como el del vídeo de la
 -- superespecial: dos rampas bajas (0,58 m, unos 8 m de largo) espalda con espalda y el arco justo encima de la cresta
 M.RAMP_MODEL, M.RAMP_CONFIG = 'metal_ramp', 'vehicles/metal_ramp/er_kicker.pc'
-M.RAMP_GAP_M = 0.15
 M.CONFETTI_S = 4
 M.POT_SCALE_XY, M.POT_SCALE_Z = 10, 3.5        -- la maceta mide 0,6 x 0,5 m
 M.POT_TREE_SCALE, M.POT_TREE_DZ = 0.9, 1.45
@@ -143,20 +142,42 @@ local function jump(j)
   local ux, uy = (tx - x) / L, (ty - y) / L
   local z = select(3, props.ground(j.pos[1], j.pos[2])) or 0
   S = S or {}
-  -- las rampas: el vehículo del juego (objeto con física). Medido: el origen es el extremo alto y el cuerpo va hacia atrás
-  -- de su sentido de marcha. Subida mirando a la marcha con el extremo alto en la cresta; bajada al revés. MARK:jump-hump
+  -- las rampas: el vehículo del juego (objeto con física). La de subida mira a la marcha y la de bajada al revés. Al
+  -- crearlas el juego las aparta si se solapan y su origen no está centrado (medido: 0,8 m de lado), así que se crean
+  -- separadas y luego se cuadran por su caja: centradas en el eje del salto y con los extremos altos juntos en la
+  -- cresta, sin hueco (3-dic, el usuario: «alinear las plataformas y el cartel, y juntarlas, como en el rally real»).
+  -- MARK:jump-hump
   S.ramps = {}
-  for _, sgn in ipairs({ 1, -1 }) do
+  local rots = {}
+  for i, sgn in ipairs({ 1, -1 }) do
     pcall(function()
       local dx, dy = ux * sgn, uy * sgn
-      local yaw = math.atan2(dx, dy)
-      local rot = quatFromEuler(0, 0, -yaw)
-      local px, py = x - dx * M.RAMP_GAP_M / 2, y - dy * M.RAMP_GAP_M / 2
+      -- medido: un vehículo con giro z = psi mira a (-sin psi, -cos psi); con el signo de los TSStatic quedaba torcido 9° (MARK:ramp-yaw)
+      local rot = quatFromEuler(0, 0, math.atan2(-dx, -dy))
+      local px, py = x + ux * (i == 1 and -25 or 25), y + uy * (i == 1 and -25 or 25)
       local v = core_vehicles.spawnNewVehicle(M.RAMP_MODEL, { config = M.RAMP_CONFIG, pos = vec3(px, py, z + 0.05), rot = rot,
         autoEnterVehicle = false, cling = true })
-      if v then S.ramps[#S.ramps + 1] = v:getID() end
+      if v then S.ramps[i] = v:getID() rots[i] = rot end
     end)
   end
+  -- se cuadran por el centro de su caja actual (el origen no está centrado y la caja de aparición se queda en el sitio
+  -- donde nació): cada pasada lleva ese centro al sitio pedido, así que repetirla no lo mueve más
+  local function square()
+    for i, sgn in ipairs({ 1, -1 }) do
+      local v = S and S.ramps[i] and be:getObjectByID(S.ramps[i])
+      if v then
+        local wb, p, hl = v:getWorldBox(), v:getPosition(), v:getSpawnWorldOOBB():getHalfExtents().y
+        local c = wb:getCenter()
+        -- centro deseado: la de subida mira a la marcha y su cuerpo va hacia atrás, medio largo antes de la cresta; la de
+        -- bajada, medio largo después
+        local wx, wy = x - ux * sgn * hl, y - uy * sgn * hl
+        local q = rots[i]
+        v:setPositionRotation(p.x + wx - c.x, p.y + wy - c.y, z + 0.05, q.x, q.y, q.z, q.w)
+      end
+    end
+  end
+  pcall(square)
+  pcall(function() core_jobsystem.create(function(job) job.sleep(0.6) pcall(square) job.sleep(0.6) pcall(square) end, 1) end)
   if j.arch ~= false then
     pcall(function()
       local o = createObject('TSStatic')
@@ -224,7 +245,7 @@ end
 
 function M.clear()
   if not S then return end
-  for _, id in ipairs(S.ramps or {}) do pcall(function() local v = be:getObjectByID(id) if v then v:delete() end end) end
+  for _, id in pairs(S.ramps or {}) do pcall(function() local v = be:getObjectByID(id) if v then v:delete() end end) end
   if S.arch then pcall(function() S.arch:delete() end) end
   if S.fx then pcall(function() S.fx:delete() end) end
   S = nil
