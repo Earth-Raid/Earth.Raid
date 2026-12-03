@@ -55,6 +55,7 @@ end
 
 -- una valla del usuario: fija (ni el repaso de la calzada ni el guardián del borde la quitan: cierra calles a propósito)
 local mine = {}
+local potXY = {}   -- centros de los maceteros (coordenadas del juego)
 local function addFence(n, la, lo, ux, uy, yaw)
   local it = props.add(M.FENCE_KINDS[n % #M.FENCE_KINDS + 1], la, lo, ux, uy, yaw, { row = true, noPush = true, chord = true })
   if it then it.userFixed, it.roadOk, it.edgeOk, it.userLayout = true, true, true, true mine[#mine + 1] = it end
@@ -113,6 +114,8 @@ end
 -- (3-dic, el usuario: «en la salida se amontonan demasiados objetos; solo los necesarios») cuando la salida ya está montada,
 -- fuera las vallas del usuario que pisan un cartel, el semáforo, un sensor... o que doblan una valla del propio montaje
 M.DEDUPE_OBJ_M, M.DEDUPE_FENCE_M = 1.6, 2.0
+M.POT_CLEAR_M = 16
+M.POT_CLEAR_KINDS = { plasticBarrier = true, plasticBarrierW = true, meshBarricade = true, hayBale = true, hayBale2 = true, cone = true, coneS = true, coneY = true, barrel = true }
 function M.dedupe()
   local others = {}
   for _, it in ipairs(props.all()) do
@@ -130,6 +133,18 @@ function M.dedupe()
     end
   end
   if n > 0 then log('I', TAG, ('user layout: %d fences removed (on top of other objects)'):format(n)) end
+  -- (3-dic, pasada de prueba: daños en las vueltas a los maceteros) las barreras de curva que el montaje pone por fuera de
+  -- las horquillas caían a 2 m del eje dentro de la vuelta: alrededor de un macetero sobran (la vuelta usa toda la calle)
+  local a, m = api(), 0
+  for _, o in ipairs(others) do
+    if not o.hidden and M.POT_CLEAR_KINDS[o.kind] then
+      local x, y = a.toGame(o.lat, o.lon)
+      for _, p in ipairs(potXY) do
+        if x and (x - p[1]) ^ 2 + (y - p[2]) ^ 2 < M.POT_CLEAR_M ^ 2 then props.hide(o) m = m + 1 break end
+      end
+    end
+  end
+  if m > 0 then log('I', TAG, ('user layout: %d barriers removed around the pots'):format(m)) end
   return n
 end
 
@@ -174,6 +189,7 @@ local function pots(list)
         n = n + 1
       end
       -- en el centro, el macetero gigante (maceta redonda de Italia, ~6 m y ~1,75 m de alto) con un olivo encima. MARK:giant-pot
+      potXY[#potXY + 1] = { x, y }
       local la, lo = toGeo(x, y)
       local it = props.add('potPlant', la, lo, 0, 1, 0, { scaleXY = M.POT_SCALE_XY, scaleZ = M.POT_SCALE_Z })
       if it then it.roadOk = true end
@@ -184,20 +200,19 @@ local function pots(list)
   return n
 end
 
-local function jump(j)
-  if not j then return end
-  local x, y = toGame(j.pos)
-  local tx, ty = toGame(j.toward)
-  if not (x and tx) then return end
-  local L = math.sqrt((tx - x) ^ 2 + (ty - y) ^ 2)
-  local ux, uy = (tx - x) / L, (ty - y) / L
-  local z = select(3, props.ground(j.pos[1], j.pos[2])) or 0
-  S = S or {}
+local function spawnJump()
+  local J = S and S.J
+  if not J then return end
+  local x, y, ux, uy = J.x, J.y, J.ux, J.uy
+  local z = props.trueGround(x, y)
+  if not z then return end
+  J.done = true
   -- las rampas: el vehículo del juego (objeto con física). La de subida mira a la marcha y la de bajada al revés. Al
   -- crearlas el juego las aparta si se solapan y su origen no está centrado (medido: 0,8 m de lado), así que se crean
   -- separadas y luego se cuadran por su caja: centradas en el eje del salto y con los extremos altos juntos en la
   -- cresta, sin hueco (3-dic, el usuario: «alinear las plataformas y el cartel, y juntarlas, como en el rally real»).
-  -- MARK:jump-hump
+  -- (3-dic, pasada de prueba: creadas con el jugador en el TC, sin el suelo cargado, caían al vacío) se crean al
+  -- acercarse, con el suelo ya cargado. MARK:jump-hump
   S.ramps = {}
   local rots = {}
   for i, sgn in ipairs({ 1, -1 }) do
@@ -215,7 +230,7 @@ local function jump(j)
   -- donde nació): cada pasada lleva ese centro al sitio pedido, así que repetirla no lo mueve más
   local function square()
     for i, sgn in ipairs({ 1, -1 }) do
-      local v = S and S.ramps[i] and be:getObjectByID(S.ramps[i])
+      local v = S and S.ramps and S.ramps[i] and be:getObjectByID(S.ramps[i])
       if v then
         local wb, p, hl = v:getWorldBox(), v:getPosition(), v:getSpawnWorldOOBB():getHalfExtents().y
         local c = wb:getCenter()
@@ -229,23 +244,33 @@ local function jump(j)
   end
   pcall(square)
   pcall(function() core_jobsystem.create(function(job) job.sleep(0.6) pcall(square) job.sleep(0.6) pcall(square) end, 1) end)
-  if j.arch ~= false then
+  if J.arch ~= false then
     pcall(function()
       local o = createObject('TSStatic')
       o:setField('shapeName', 0, M.ARCH_SHAPE)
       o:setField('collisionType', 0, 'Collision Mesh')
       o.canSave = false
-      local ax, ay = x + ux * (j.archAhead or 0), y + uy * (j.archAhead or 0)   -- el arco, sobre la cresta
-      local az = select(3, props.ground(toGeo(ax, ay))) or z
-      o:setPosition(vec3(ax, ay, az))
-      local rq = quatFromEuler(0, 0, -math.atan2(ux, uy) + math.rad(j.archYaw or 0))
+      o:setPosition(vec3(x, y, z))   -- el arco, sobre la cresta
+      local rq = quatFromEuler(0, 0, -math.atan2(ux, uy) + math.rad(J.archYaw or 0))
       o:setField('rotation', 0, ('%f %f %f %f'):format(rq.x, rq.y, rq.z, rq.w))
       o:registerObject('earthRaid_jumpArch_' .. os.time())
       if scenetree.MissionGroup then scenetree.MissionGroup:addObject(o) end
-      S.arch, S.archX, S.archY, S.archZ = o, ax, ay, az
+      S.arch, S.archX, S.archY, S.archZ = o, x, y, z
     end)
   end
+  log('I', TAG, ('jump built at %.0f, %.0f, %.1f'):format(x, y, z))
+end
+
+local function jump(j)
+  if not j then return end
+  local x, y = toGame(j.pos)
+  local tx, ty = toGame(j.toward)
+  if not (x and tx) then return end
+  local L = math.sqrt((tx - x) ^ 2 + (ty - y) ^ 2)
+  S = S or {}
+  S.J = { x = x, y = y, ux = (tx - x) / L, uy = (ty - y) / L, arch = j.arch, archYaw = j.archYaw }
   S.confetti = j.confetti ~= false
+  S.jT = 0
 end
 
 M.jump = jump
@@ -255,10 +280,10 @@ function M.build(t, st)
   M.clear()
   local L = st and st.layout
   if type(L) ~= 'table' then return end
+  S = {}
   local P = trackPts(t)
-  mine = {}
+  mine, potXY = {}, {}
   local nf = fences(L.fences, P, t)
-  pcall(function() core_jobsystem.create(function(job) job.sleep(12) pcall(M.dedupe) job.sleep(15) pcall(M.dedupe) end, 1) end)
   local nt = tirewalls(L.tirewalls)
   local np = pots(L.pots)
   jump(L.jump)
@@ -266,11 +291,27 @@ function M.build(t, st)
 end
 
 -- confeti al pasar el coche bajo el arco
+M.JUMP_BUILD_M = 260
 function M.update(dt)
+  -- el montaje del tramo se hace por delante del coche: el repaso (dedupe) se repite cada pocos segundos
+  if S then
+    S.dT = (S.dT or 0) + (dt or 0)
+    if S.dT >= 4 then S.dT = 0 pcall(M.dedupe) end
+  end
+  -- el salto se monta al acercarse el jugador (con el suelo cargado)
+  if S and S.J and not S.J.done then
+    S.jT = (S.jT or 0) + (dt or 0)
+    if S.jT >= 1 then
+      S.jT = 0
+      local v = getPlayerVehicle and getPlayerVehicle(0)
+      local p = v and v:getPosition()
+      if p and (p.x - S.J.x) ^ 2 + (p.y - S.J.y) ^ 2 < M.JUMP_BUILD_M ^ 2 then pcall(spawnJump) end
+    end
+  end
   if not (S and S.arch and S.confetti) then return end
   if S.fx then
     S.fxT = S.fxT - (dt or 0)
-    if S.fxT <= 0 then pcall(function() S.fx:delete() end) S.fx = nil end
+    if S.fxT <= 0 then for _, o in ipairs(S.fx) do pcall(function() o:delete() end) end S.fx = nil end
     return
   end
   local v = getPlayerVehicle and getPlayerVehicle(0)
@@ -279,18 +320,26 @@ function M.update(dt)
   local d2 = (p.x - S.archX) ^ 2 + (p.y - S.archY) ^ 2
   if d2 < 64 and not S.fired then
     S.fired = true
-    pcall(function()
-      local o = createObject('ParticleEmitterNode')
-      o:setPosition(vec3(S.archX, S.archY, S.archZ + 7.5))
-      o.scale = vec3(1, 1, 1)
-      o:setField('rotation', 0, '1 0 0 0')
-      o:setField('emitter', 0, 'BNGP_confetti')
-      o:setField('dataBlock', 0, 'lightExampleEmitterNodeData1')
-      o.canSave = false
-      o:registerObject('earthRaid_confetti_' .. os.time())
-      if scenetree.MissionGroup then scenetree.MissionGroup:addObject(o) end
-      S.fx, S.fxT = o, M.CONFETTI_S
-    end)
+    -- (3-dic, pasada de prueba: un solo emisor se veía pequeño) tres, a lo largo del travesaño, a la altura del arco
+    S.fx = {}
+    local px, py = -S.J.uy, S.J.ux
+    for k, off in ipairs({ -3.2, 0, 3.2 }) do
+      pcall(function()
+        local o = createObject('ParticleEmitterNode')
+        o:setPosition(vec3(S.archX + px * off, S.archY + py * off, S.archZ + 6.5))
+        o.scale = vec3(1, 1, 1)
+        o:setField('rotation', 0, '1 0 0 0')
+        o:setField('emitter', 0, 'BNGP_confetti')
+        o:setField('dataBlock', 0, 'lightExampleEmitterNodeData1')
+        o.canSave = false
+        o:registerObject(('earthRaid_confetti_%d_%d'):format(os.time(), k))
+        if scenetree.MissionGroup then scenetree.MissionGroup:addObject(o) end
+        S.fx[#S.fx + 1] = o
+      end)
+    end
+    S.fxT = M.CONFETTI_S
+    S.fireCount = (S.fireCount or 0) + 1
+    log('I', TAG, 'jump: confetti')
   elseif d2 > 900 then
     S.fired = false
   end
@@ -300,7 +349,7 @@ function M.clear()
   if not S then return end
   for _, id in pairs(S.ramps or {}) do pcall(function() local v = be:getObjectByID(id) if v then v:delete() end end) end
   if S.arch then pcall(function() S.arch:delete() end) end
-  if S.fx then pcall(function() S.fx:delete() end) end
+  for _, o in ipairs(S.fx or {}) do pcall(function() o:delete() end) end
   S = nil
 end
 

@@ -120,16 +120,28 @@ local function isGroundObj(ob)
   end
   return false
 end
+-- (3-dic, Córdoba SS1: las vallas de la avenida y las rampas del salto quedaban 38 m bajo la acera) donde BeamNG.Earth
+-- no pone parche, bajo la calle (slot_*) solo está el TerrainBlock viejo, muy por debajo (> 20 m): entonces el suelo es la propia
+-- calle o acera. MARK:ground-slot
+local function isSlot(ob)
+  local okS, sn = pcall(function() return ob:getField('shapeName', 0) end)
+  return okS and type(sn) == 'string' and sn:find('/slot_', 1, true) ~= nil
+end
 function M.trueGround(x, y, fromZ)
   if not (Engine and Engine.castRay) then return nil end
   local top = fromZ or 3000
+  local slotZ
   for _ = 1, 10 do
     local okR, r = pcall(Engine.castRay, vec3(x, y, top), vec3(x, y, -1000), true, false)
-    if not (okR and r and r.pt) then return nil end
-    if isGroundObj(r.obj) then return r.pt.z end
+    if not (okR and r and r.pt) then return slotZ end
+    if isGroundObj(r.obj) then
+      if slotZ and r.pt.z < slotZ - 20 then return slotZ end   -- (> 20 m: terreno viejo, no un puente)
+      return r.pt.z
+    end
+    if r.obj and isSlot(r.obj) then slotZ = slotZ or r.pt.z end
     top = r.pt.z - 0.05
   end
-  return nil
+  return slotZ
 end
 
 function M.ground(lat, lon)
