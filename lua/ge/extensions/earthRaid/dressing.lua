@@ -2670,8 +2670,37 @@ function M.build(t, notes, hazards, splitAt, opts)
           if okR and not ready then tries = tries + 1 M.later(0, startJob, t, 1.0) return end
         end
         if opts.startLater then pcall(opts.startLater) end
+        local n0 = props.count()
         local obj = M.startLine(t, hwAt(t, 0))
         if opts.onStartClock and obj then pcall(opts.onStartClock, obj) end
+        -- (3-dic, auditoría: Sierra Morena SS1 y TSN ruta-C, salida torcida en la primera carga) como la meta
+        -- (stage MARK:finish-reframe): a los 6-24 s, si la línea ha girado > 10° o se ha movido > 2 m con el grafo ya
+        -- cargado, la salida y su TC se vuelven a montar, solo con el jugador a más de 130 m de los dos. MARK:start-reframe
+        pcall(function()
+          local la0, lo0, dx0, dy0 = M.lineAt(t, 0, 0)
+          local box = { n0 = n0, n1 = props.count(), la = la0, lo = lo0, dx = dx0, dy = dy0, tries = 0 }
+          local function verify()
+            if M._t ~= t or M.dry then return end
+            box.tries = box.tries + 1
+            local la, lo, dx, dy = M.lineAt(t, 0, 0)
+            if la and dx and box.dx and opts.canRedoStart and opts.canRedoStart() then
+              local cosA = math.max(-1, math.min(1, dx * box.dx + dy * box.dy))
+              local k = math.cos(math.rad(la))
+              local moved = math.sqrt(((la - box.la) * 111195) ^ 2 + ((lo - box.lo) * 111195 * k) ^ 2)
+              if math.deg(math.acos(cosA)) > 10 or moved > 2 then
+                local items = props.all()
+                for j = box.n0 + 1, math.min(box.n1, #items) do if items[j] and not items[j].hidden then props.hide(items[j]) end end
+                box.n0 = props.count()
+                local obj2 = M.startLine(t, hwAt(t, 0))
+                if opts.onStartClock and obj2 then pcall(opts.onStartClock, obj2) end
+                box.n1, box.la, box.lo, box.dx, box.dy = props.count(), la, lo, dx, dy
+                log('W', 'earthRaid', ('start rebuilt on the road (it had turned %.0f°, moved %.1f m)'):format(math.deg(math.acos(cosA)), moved))
+              end
+            end
+            if box.tries < 4 then M.later(0, verify, t, 6) end
+          end
+          M.later(0, verify, t, 6)
+        end)
       end
       M.later(0, startJob)
     end,

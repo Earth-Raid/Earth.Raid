@@ -1293,6 +1293,15 @@ function M.start(ev, st, info)
         return true
       end,
       reversed = st.reverse == true,
+      -- (MARK:start-reframe) la salida se puede volver a montar con el jugador a más de 130 m de la línea y 90 m del TC (aparece a 100)
+      canRedoStart = function()
+        if not S or S.track ~= t or not (S.phase == 'tc' or S.phase == 'approach') then return false end
+        local pl, po = api().position()
+        if not pl then return false end
+        local la, lo = dressing.lineAt(t, 0, 0)
+        local tl, to = dressing.lineAt(t, 0, -dressing.tcAt(t))
+        return la and distLL({ pl, po }, { la, lo }) > 130 and (not tl or distLL({ pl, po }, { tl, to }) > 90)
+      end,
       onStartClock = function(obj) startclock.setClock(obj) M.refreshLine() end })
   S.dressT = 0
   if okB and startObj then startclock.setClock(startObj) end

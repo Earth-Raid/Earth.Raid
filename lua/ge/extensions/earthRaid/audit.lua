@@ -48,6 +48,7 @@ end
 -- la carretera más cercana a (x, y): del grafo del juego o, donde no la hay (pistas de tierra que el mapa no tiene),
 -- la virtual del tramo (índice de props): distancia al eje, radio y dirección del segmento
 local function roadAt(x, y, z)
+  local graphRes
   local n1, n2, d = props.nearestRoad(x, y, z, 60)
   local m = map.getMap()
   if n1 and n2 and m.nodes[n1] and m.nodes[n2] then
@@ -59,8 +60,11 @@ local function roadAt(x, y, z)
     local u = L2 > 0.01 and math.max(0, math.min(1, ((x - a.x) * sx + (y - a.y) * sy) / L2)) or 0
     local r1, r2 = m.nodes[n1].radius or 3, m.nodes[n2].radius or 3
     local r = math.max(r1 + (r2 - r1) * u, u < 0.5 and r1 or r2)
-    return d, r, sx, sy, false
+    graphRes = { d, r, sx, sy }
   end
+  -- (3-dic, auditoría: Suecia SS8, aviso de meta «a 23-27 m de la carretera») donde el tramo va por una pista que el
+  -- grafo no tiene, la carretera más cercana es la virtual del tramo aunque haya una del grafo a menos de 60 m
+  -- MARK:audit-virtual-road
   local best = nil
   for _, sg in ipairs(props.roadsAt(x, y) or {}) do
     if sg.virtual then
@@ -71,7 +75,8 @@ local function roadAt(x, y, z)
       if not best or dd < best[1] then best = { dd, sg.ra + (sg.rb - sg.ra) * u, sx, sy } end
     end
   end
-  if best then return best[1], best[2], best[3], best[4], true end
+  if best and (not graphRes or best[1] < graphRes[1]) then return best[1], best[2], best[3], best[4], true end
+  if graphRes then return graphRes[1], graphRes[2], graphRes[3], graphRes[4], false end
   return nil
 end
 
@@ -133,6 +138,23 @@ local function measure(cx, cy, radius)
               local lx, ly = ex - mx, ey - my
               local L1, L2 = math.sqrt(sx * sx + sy * sy), math.sqrt(lx * lx + ly * ly)
               if L1 > 0.1 and L2 > 0.1 then perp = 1 - math.abs((sx * lx + sy * ly) / (L1 * L2)) end
+              -- (3-dic, auditoría: TSN ruta-C y Sierra Morena SS1) en un cruce el segmento más cercano al centro de la línea
+              -- puede ser la calle que sale de lado: cuenta el tramo de calzada (a < 3 m) al que la línea va más cruzada
+              -- MARK:audit-align-junction
+              if perp and perp < M.ALIGN_OK and L2 > 0.1 then
+                for _, sg in ipairs(props.roadsAt(mx, my) or {}) do
+                  local ux, uy = sg.bx - sg.ax, sg.by - sg.ay
+                  local U2 = ux * ux + uy * uy
+                  if U2 > 0.25 then
+                    local u = math.max(0, math.min(1, ((mx - sg.ax) * ux + (my - sg.ay) * uy) / U2))
+                    local dd = math.sqrt((mx - sg.ax - ux * u) ^ 2 + (my - sg.ay - uy * u) ^ 2)
+                    if dd < 3 then
+                      local p2 = 1 - math.abs((ux * lx + uy * ly) / (math.sqrt(U2) * L2))
+                      if p2 > perp then perp = p2 end
+                    end
+                  end
+                end
+              end
             end
             lines[#lines + 1] = { kind = 'line', d = d, r = r, align = perp, x = math.floor(mx), y = math.floor(my) }
           end
@@ -434,7 +456,10 @@ function M.update(dt)
         elseif dT < M.TREE_M[1] or dT > M.TREE_M[2] then add(A.res, ('start clock at %.1f m (Utah 6.3-9.4)'):format(dT)) end
         local _, dB = near(pos, 'board1', sx, sy, 10)
         -- (2-dic) con la línea marcada por el usuario, más ancha que la calzada, la pizarra va en su extremo
-        if not dB or dB > 5 + math.max(0, (t.startHalfW or 0) - 2) then add(A.res, 'no start board next to the line') end
+        -- (3-dic, Sierra Morena SS1: calzada de 10 m) y en una calzada ancha, a su borde
+        local hw0 = 0
+        pcall(function() hw0 = require('earthRaid/dressing').hwAt(t, 0) or 0 end)
+        if not dB or dB > 5 + math.max(0, (t.startHalfW or 0) - 2, hw0 - 3) then add(A.res, 'no start board next to the line') end
         local _, dA = near(pos, 'endArea', sx, sy, 60)
         if not dA or dA > 30 then add(A.res, 'no END OF AREA board after the start') end
       end
