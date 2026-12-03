@@ -103,9 +103,23 @@ end
 
 -- El reloj del rally es la hora del mapa (scenetree.tod: 0 = mediodía, 0.5 = medianoche), no la del ordenador
 -- (19-nov: el reloj marcaba las 19:36 con el sol de las 9 de la mañana). Sin escena de hora, la del ordenador.
+-- (3-dic, el usuario: «el reloj de salida se queda en 60») con la hora del mapa parada (tod.play = false) el reloj del
+-- rally no avanzaba y la salida no llegaba nunca: si la hora no cambia en 1,5 s, el reloj sigue solo desde ella, en
+-- tiempo real, hasta que la hora del mapa vuelva a moverse o la cambien. MARK:clock-tod-frozen
+local fz = {}
 function M.dayClock()
   local ok, v = pcall(function() local t = scenetree.tod return t and t.time end)
-  if ok and type(v) == 'number' then return math.floor(((v + 0.5) % 1) * 86400 + 0.5) % 86400 end
+  if ok and type(v) == 'number' then
+    local secs = math.floor(((v + 0.5) % 1) * 86400 + 0.5) % 86400
+    local now = (os.clockhp and os.clockhp()) or os.clock()
+    if fz.v ~= v then fz.v, fz.base, fz.run, fz.last = v, secs, 0, now end
+    -- (con el juego en pausa no corre)
+    local paused = simTimeAuthority and simTimeAuthority.getPause and simTimeAuthority.getPause()
+    if not paused then fz.run = fz.run + math.max(0, math.min(1, now - (fz.last or now))) end
+    fz.last = now
+    if fz.run > 1.5 then return math.floor(fz.base + fz.run) % 86400 end
+    return secs
+  end
   local tm = os.date('*t')
   return tm.hour * 3600 + tm.min * 60 + tm.sec
 end
