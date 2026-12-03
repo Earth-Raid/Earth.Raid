@@ -256,6 +256,9 @@ function M.snap(lat, lon, dx, dy)
   return snapMin(lat, lon, dx, dy, 0.5, M.SNAP_FAR_M)
 end
 M.SNAP_FAR_M = 22
+M.TRACE_CLEAR_M = 2.2     -- (3-dic) barreras y mallas de curva, a más de esto del eje del tramo en cualquier punto
+M.TIREWALL_LEN_M = 5.2    -- (3-dic) pared de neumáticos con flechas: 5,4 m de largo, un poco solapadas
+M.TIREWALL_YAW = 0         -- su lona, mirando a quien llega por el tramo (eje Y del modelo hacia la calle cerrada)
 M.ESCAPE_ARROW_SCALE = 2   -- (2-dic) las flechas de las zonas de escape, al doble (la de Utah mide 0,47 x 1,28 m)
 
 -- La línea en `along` + `fwd` (salida, meta, control): su centro en el eje de la carretera y su dirección
@@ -1719,6 +1722,13 @@ local function edgeFences(t, from, to, sideSign)
     local z = core_terrain and core_terrain.getTerrainHeight and core_terrain.getTerrainHeight(vec3(cx, cy, 0)) or 0
     local la, lo = a.toGeo(cx, cy, z)
     if not la then return nil end
+    -- (3-dic, Sierra Morena SS1: el piloto se atascaba en la horquilla del bulevar) ni cerca del trazado en ninguna otra
+    -- parte del tramo: la barrera de una curva caía donde el tramo vuelve a pasar (cruce de la mediana). MARK:fence-off-trace
+    do
+      local lx, ly = geo.toLocal(t, la, lo)
+      local _, dT = geo.project(t, lx, ly, 1, 0, #t.pts)
+      if dT and dT < M.TRACE_CLEAR_M then M.skipped = M.skipped + 1 return 'skip' end
+    end
     local it = props.add(kind, la, lo, dx, dy, yaw, opts)
     if it then it.roadOk = true end
     return it
@@ -2121,7 +2131,21 @@ function M.closures(t, from, to)
                       local kinds = {}
                       -- 0,8 m más a cada lado que el radio de la calle: sin hueco por el que quepa un coche junto al bordillo
                       local wb = w + 0.8
-                      local nb = math.max(2, math.floor((2 * wb) / 2.6 + 0.5))
+                      -- (3-dic, el usuario) en asfalto, paredes de neumáticos con flechas hacia donde gira el tramo, en vez
+                      -- de pacas (en tierra y nieve, pacas, como en los rallies de verdad). MARK:tirewall-escape
+                      local tires = M.surface ~= 'gravel' and M.surface ~= 'snow' and M.surface ~= 'mixed'
+                      if tires then
+                        local nw = math.max(1, math.ceil((2 * wb) / M.TIREWALL_LEN_M))
+                        local span = 2 * wb - M.TIREWALL_LEN_M
+                        for i = 0, nw - 1 do
+                          local off = (nw > 1) and (-span / 2 + span * i / (nw - 1)) or 0
+                          local bx, by = nx + ux * d0 + qx * off, ny + uy * d0 + qy * off
+                          local bl, bo = geo.toGeo(t, bx, by)
+                          local it3 = props.add(right and 'tireArrowsR' or 'tireArrowsL', bl, bo, ux, uy, M.TIREWALL_YAW)
+                          if it3 then it3.roadOk = true it3.closure = true end
+                        end
+                      end
+                      local nb = tires and 0 or math.max(2, math.floor((2 * wb) / 2.6 + 0.5))
                       local stepB = (2 * wb - 2.6) / math.max(1, nb - 1)
                       for i = 0, nb - 1 do
                         local off = -wb + 1.3 + i * stepB
@@ -2137,7 +2161,7 @@ function M.closures(t, from, to)
                       end
                       -- (2-dic, el usuario en TSN ruta-F: «indicar la curva con alguna señal visible») como en Utah, dos
                       -- flechas delante de las pacas, mirando a quien llega por el tramo. MARK:escape-arrows
-                      for _, off in ipairs({ -1.3, 1.3 }) do
+                      for _, off in ipairs(tires and {} or { -1.3, 1.3 }) do
                         local bx, by = nx + ux * (d0 - 1.2) + qx * off, ny + uy * (d0 - 1.2) + qy * off
                         local bl, bo = geo.toGeo(t, bx, by)
                         local it3 = props.add(right and 'cornerR' or 'cornerL', bl, bo, ix, iy, -90, { scale = M.ESCAPE_ARROW_SCALE })
