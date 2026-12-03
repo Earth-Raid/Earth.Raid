@@ -123,6 +123,9 @@ end
 -- El trazado limpio de un tramo, una vez (se guarda en el propio tramo)
 function M.stage(st)
   if not (st and st.path) then return st and st.path end
+  -- (3-dic, Córdoba SS1) un recorrido marcado a mano (rawPath) va tal cual: las vueltas a los maceteros de la
+  -- superespecial son de verdad, no zigzag del dibujo. MARK:raw-path
+  if st.rawPath then return st.path end
   if not st._clean then
     local p, removed = M.path(st.path)
     st._clean, st._cleanRemovedM = p, removed
