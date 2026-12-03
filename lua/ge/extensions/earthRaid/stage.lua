@@ -1188,8 +1188,40 @@ function M.start(ev, st, info)
     pcall(pullFinishBack)
     pcall(S.setVirtual)
     local flat, flon = geo.toGeo(t, t.pts[#t.pts][1], t.pts[#t.pts][2])
+    local n0 = props.count()
     dressing.finishLine(t, dressing.hwAt(t, t.total))
     log('I', TAG, ('finish dressed (%s)'):format(flat and 'ok' or '?'))
+    -- (3-dic, auditoría: TSN ruta-A y SS1, meta torcida en la primera carga) la meta se montaba con el grafo de BeamNG.Earth
+    -- a medias y quedaba con la dirección del trazado, no la de la carretera. Se repasa a los 6, 12 y 18 s: si la línea
+    -- (dressing.lineAt) ha girado > 10° o se ha movido > 2 m, la meta se vuelve a montar, con el jugador lejos. MARK:finish-reframe
+    pcall(function()
+      local fl, fo, fdx, fdy = dressing.lineAt(t, t.total, 0)
+      local box = { n0 = n0, n1 = props.count(), la = fl, lo = fo, dx = fdx, dy = fdy, tries = 0 }
+      local function verify()
+        if S == nil or S.track ~= t then return end
+        box.tries = box.tries + 1
+        local la, lo, dx, dy = dressing.lineAt(t, t.total, 0)
+        if la and box.la and dx and box.dx then
+          local cosA = math.max(-1, math.min(1, dx * box.dx + dy * box.dy))
+          local moved = distLL({ la, lo }, { box.la, box.lo })
+          local farP = true
+          pcall(function()
+            local pl, po = api().position()
+            if pl then farP = distLL({ pl, po }, { la, lo }) > 150 end
+          end)
+          if (math.deg(math.acos(cosA)) > 10 or moved > 2) and (farP or S.phase ~= 'running') then
+            local items = props.all()
+            for k = box.n0 + 1, math.min(box.n1, #items) do if items[k] and not items[k].hidden then props.hide(items[k]) end end
+            box.n0 = props.count()
+            dressing.finishLine(t, dressing.hwAt(t, t.total))
+            box.n1, box.la, box.lo, box.dx, box.dy = props.count(), la, lo, dx, dy
+            log('W', TAG, ('finish rebuilt on the road (it had turned %.0f°, moved %.1f m)'):format(math.deg(math.acos(cosA)), moved))
+          end
+        end
+        if box.tries < 3 then dressing.later(t.total, verify, t, 6) end
+      end
+      dressing.later(t.total, verify, t, 6)
+    end)
   end
   -- la carretera antes de la salida, otra vez al acercarse (el TC está a 150 m: hace falta entera)
   local startLater = function()
