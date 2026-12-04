@@ -993,7 +993,8 @@ function M.uiOnlineQuery(kind, args, tag)
   end
   local sent = online.request(op, req, function(r, err)
     if not r or not r.ok then
-      return onlineEvent({ phase = 'error', kind = kind, tag = tag, error = tostring(err or (r and r.error) or '?') })
+      local why = (r and r.offline) and (spanish() and 'el servidor no responde' or 'server not answering') or tostring(err or (r and r.error) or '?')
+      return onlineEvent({ phase = 'error', kind = kind, tag = tag, error = why })
     end
     r.id, r.phase, r.kind, r.tag = nil, kind == 'facets' and 'facets' or 'list', kind, tag
     onlineEvent(onlineDecorate(r))
@@ -1008,6 +1009,7 @@ function M.uiOnlineInstall(id)
   onlineEvent({ phase = 'busy', id = id })
   local sent = online.request('rally.package', { rally = id }, function(r, err)
     local function fail(why) onlineEvent({ phase = 'error', kind = 'install', id = id, error = tostring(why) }) end
+    if r and r.offline then return fail(spanish() and 'el servidor no responde y no hay copia guardada' or 'server not answering and no saved copy') end
     if not r or not r.ok then return fail(err or (r and r.error) or '?') end
     if type(r.event) ~= 'table' or type(r.rally) ~= 'table' then return fail('bad package') end
     local dir = M.ONLINE_DIR .. id .. '/'
