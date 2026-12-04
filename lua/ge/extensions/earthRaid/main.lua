@@ -8,7 +8,8 @@ M.NEEDS = { 'pose', 'gps', 'teleport', 'notify', 'events', 'options' }
 M.INDEX = '/earthRaid/index.json'
 -- Más paquetes de eventos: carpetas con su index.json (mismo formato) dentro del mod o en la carpeta del jugador, y
 -- rutas propias en KML. Los paquetes del jugador pisan a los del mod con el mismo id.
-M.PACK_DIRS = { '/earthRaid/packs/', '/settings/earthRaid/packs/', '/settings/earthRaid/packs/imported/' }
+M.PACK_DIRS = { '/earthRaid/packs/', '/settings/earthRaid/packs/', '/settings/earthRaid/packs/imported/',
+  '/settings/earthRaid/packs/online/' }   -- (4-dic) online: los rallies instalados desde Earth.Raid Online
 M.IMPORT_DIR = '/settings/earthRaid/import/'
 M.SERVICE_TELEPORT_M = 2000 -- rally completo: más lejos que esto de la asistencia, se empieza allí
 M.CHECK_S = 5              -- cada cuánto se mira la zona
@@ -939,6 +940,115 @@ function M.uiReload()
   M.loadIndex()
   M.toast((spanish() and 'Catálogo: ' or 'Catalogue: ') .. #S.index.events .. (spanish() and ' eventos' or ' events'), 5)
   M.publishState()
+end
+
+-- ---- Earth.Raid Online F2b (4-dic-2026): rallies del servidor en el menú ----------------------------------------------
+-- La página pide (búsqueda, cercanos, filtros) y recibe las respuestas por 'EarthRaidOnline'; el modelo del menú no
+-- crece. Instalar = el paquete del servidor escrito como un paquete más del jugador en M.ONLINE_DIR/<id>/ (index.json,
+-- events/<id>.json y su logo), que el catálogo lee como los otros. Un evento que ya trae el mod no se instala encima.
+M.ONLINE_DIR = '/settings/earthRaid/packs/online/'
+M.ONLINE_LIMIT = 60
+local function onlineEvent(d) guihooks.trigger('EarthRaidOnline', d) end
+local function onlineIdOk(id) return type(id) == 'string' and #id <= 80 and id:match('^[%w%-_%.]+$') ~= nil and not id:find('..', 1, true) end
+
+-- lo que hay en este PC de un rally: 'mod' (viene en el mod), 'online' (instalado desde el servidor) o nil
+local function onlineLocal(id)
+  local installed = jsonReadFile(M.ONLINE_DIR .. id .. '/index.json')
+  local upd = type(installed) == 'table' and type(installed.online) == 'table' and tonumber(installed.online.updated) or nil
+  for _, e in ipairs(S.index and S.index.events or {}) do
+    if e.id == id and e._base and e._base:sub(1, 11) == '/earthRaid/' then return 'mod', nil end
+  end
+  if installed then return 'online', upd end
+  return nil
+end
+
+local function onlineDecorate(r)
+  for _, x in ipairs(type(r) == 'table' and type(r.rallies) == 'table' and r.rallies or {}) do
+    if type(x) == 'table' and onlineIdOk(x.id) then x['local'], x.localUpdated = onlineLocal(x.id) end
+  end
+  return r
+end
+
+-- kind: 'search' | 'near' | 'facets'; args: JSON con los filtros (q, country, year, surface, type, playable, offset)
+function M.uiOnlineQuery(kind, args, tag)
+  local ok, a = pcall(jsonDecode, args or '{}')
+  a = ok and type(a) == 'table' and a or {}
+  local req, op = {}, nil
+  if kind == 'facets' then op = 'rallies.facets'
+  elseif kind == 'near' then
+    local lat, lon
+    local ap = api()
+    if S.earth and ap and ap.ready and ap.ready() then pcall(function() lat, lon = ap.position() end) end
+    if not lat then return onlineEvent({ phase = 'error', kind = kind, tag = tag, error = spanish() and 'sin posición en el mapa' or 'no map position' }) end
+    op = 'rallies.near'
+    req = { lat = lat, lon = lon, km = math.min(2000, math.max(1, tonumber(a.km) or 300)), limit = M.ONLINE_LIMIT }
+  else
+    op = 'rallies.search'
+    for _, k in ipairs({ 'q', 'country', 'surface', 'type' }) do
+      if type(a[k]) == 'string' and a[k] ~= '' then req[k] = a[k]:sub(1, 64) end
+    end
+    if tonumber(a.year) then req.year = math.floor(tonumber(a.year)) end
+    if a.playable then req.playable = 1 end
+    req.limit, req.offset = M.ONLINE_LIMIT, math.max(0, math.floor(tonumber(a.offset) or 0))
+  end
+  local sent = online.request(op, req, function(r, err)
+    if not r or not r.ok then
+      return onlineEvent({ phase = 'error', kind = kind, tag = tag, error = tostring(err or (r and r.error) or '?') })
+    end
+    r.id, r.phase, r.kind, r.tag = nil, kind == 'facets' and 'facets' or 'list', kind, tag
+    onlineEvent(onlineDecorate(r))
+  end)
+  if not sent then onlineEvent({ phase = 'error', kind = kind, tag = tag, error = spanish() and 'sin conexión con el companion' or 'companion not connected' }) end
+end
+
+-- instala (o actualiza) un rally del servidor como paquete del jugador
+function M.uiOnlineInstall(id)
+  if not onlineIdOk(id) then return end
+  if onlineLocal(id) == 'mod' then return onlineEvent({ phase = 'error', kind = 'install', id = id, error = spanish() and 'ya viene en el mod' or 'already in the mod' }) end
+  onlineEvent({ phase = 'busy', id = id })
+  local sent = online.request('rally.package', { rally = id }, function(r, err)
+    local function fail(why) onlineEvent({ phase = 'error', kind = 'install', id = id, error = tostring(why) }) end
+    if not r or not r.ok then return fail(err or (r and r.error) or '?') end
+    if type(r.event) ~= 'table' or type(r.rally) ~= 'table' then return fail('bad package') end
+    local dir = M.ONLINE_DIR .. id .. '/'
+    pcall(function() FS:directoryCreate(dir .. 'events/', true) end)
+    local entry = {}
+    for k, v in pairs(r.rally) do
+      if k ~= 'source' and k ~= 'hasPackage' and k ~= 'distanceKm' and k ~= 'edgeKm' and k ~= 'local' and k ~= 'localUpdated' then entry[k] = v end
+    end
+    entry.id, entry.file, entry.logo = id, 'events/' .. id .. '.json', nil
+    pcall(jsonWriteFile, dir .. entry.file, r.event, false)
+    if not FS:fileExists(dir .. entry.file) then return fail('write') end
+    local lg = type(r.logo) == 'table' and r.logo or nil
+    local lname = lg and type(lg.name) == 'string' and lg.name:match('([^/\\]+)$') or nil
+    if lname and type(lg.b64) == 'string' and M.LOGO_EXT[ext(lname)] and onlineIdOk(lname) then
+      if writeFile(dir .. lname, b64decode(lg.b64)) then entry.logo = lname end
+    end
+    jsonWriteFile(dir .. 'index.json', { format = 1, name = 'online',
+      online = { id = id, source = r.rally.source, updated = tonumber(r.updated), cached = r.cached == true },
+      events = { entry } }, true)
+    log('I', TAG, ('online: instalado %s en %s'):format(id, dir))
+    M.loadIndex()
+    M.publishState()
+    M.toast((spanish() and 'Instalado: ' or 'Installed: ') .. tostring(entry.name or id), 5)
+    onlineEvent({ phase = 'installed', id = id, updated = tonumber(r.updated), cached = r.cached == true })
+  end)
+  if not sent then onlineEvent({ phase = 'error', kind = 'install', id = id, error = spanish() and 'sin conexión con el companion' or 'companion not connected' }) end
+end
+
+-- quita un rally instalado desde el servidor (solo lo de M.ONLINE_DIR/<id>/)
+function M.uiOnlineRemove(id)
+  if not onlineIdOk(id) then return end
+  local dir = M.ONLINE_DIR .. id .. '/'
+  if not FS:directoryExists(dir) then return end
+  local ok, files = pcall(function() return FS:findFiles(dir, '*', -1, false, false) end)
+  for _, f in ipairs(ok and files or {}) do pcall(function() FS:removeFile(f) end) end
+  pcall(function() FS:directoryRemove(dir .. 'events/') end)
+  pcall(function() FS:directoryRemove(dir) end)
+  log('I', TAG, 'online: quitado ' .. id)
+  M.loadIndex()
+  M.publishState()
+  onlineEvent({ phase = 'removed', id = id })
 end
 
 -- Ir a la salida de un tramo: mode 'gps' | 'teleport'

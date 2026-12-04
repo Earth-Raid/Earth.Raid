@@ -13,6 +13,7 @@
                      @input="typed" @focus="typing(true)" @blur="typing(false)" />
             </form>
             <button class="xbtn imp" @click="call('uiImportOpen', true)" :title="t('importTitle')">⤓ {{ t("import") }}</button>
+            <button v-if="onlineOn" class="xbtn imp" @click="openOnline" :title="t('onlTitle')">🌐 {{ t("onlBtn") }}</button>
             <button class="xbtn" @click="call('uiReload')" :title="t('reload')">↻</button>
             <button class="xbtn" @click="close" :title="t('close')">✕</button>
           </header>
@@ -308,6 +309,67 @@
         </div>
       </section>
     </div>
+    <!-- ===================== (F2b, 4-dic) Earth.Raid Online: rallies del servidor ===================== -->
+    <div v-if="onl.open" class="impov" @keydown.esc.stop="onl.open = false">
+      <section class="panel impbox">
+        <header class="ttl">
+          <span class="slash"></span>
+          <h1>{{ t("onlTitle") }}</h1>
+          <span class="dim small">{{ t("on_" + onlState) }}</span>
+          <div class="grow"></div>
+          <form class="find" @submit.prevent="onlSearch(0)">
+            <input v-model="onl.q" type="text" maxlength="60" :placeholder="t('search')" @keydown.stop @keyup.esc.stop="onl.open = false"
+                   @input="onlTyped" @focus="typing(true)" @blur="typing(false)" />
+          </form>
+          <button class="xbtn" @click="onlSearch(0)" :title="t('reload')">↻</button>
+          <button class="xbtn" @click="onl.open = false">✕</button>
+        </header>
+        <div class="filters">
+          <div class="fgroup">
+            <button class="chip" :class="{ on: onl.mode === 'search' }" @click="onl.mode = 'search'; onlSearch(0)">{{ t("all") }}</button>
+            <button class="chip" :class="{ on: onl.mode === 'near' }" @click="onl.mode = 'near'; onlSearch(0)">📍 {{ t("onlNear") }}</button>
+            <button class="chip" :class="{ on: onl.playable }" @click="onl.playable = !onl.playable; onlSearch(0)">▶ {{ t("onlPlayable") }}</button>
+            <button class="chip" :class="{ on: onl.mine }" @click="onl.mine = !onl.mine">✓ {{ t("onlMine") }}</button>
+          </div>
+          <div class="fgroup" v-for="k in ['country', 'year', 'surface', 'type']" :key="k" v-show="onl.mode === 'search' && list(onl.facets[k]).length">
+            <span class="flabel">{{ t(k === 'year' ? 'onlYear' : k) }}</span>
+            <button class="chip" :class="{ on: !onl.f[k] }" @click="onlSetF(k, '')">{{ t("all") }}</button>
+            <button v-for="fv in list(onl.facets[k])" :key="fv[0]" class="chip" :class="{ on: String(onl.f[k]) === String(fv[0]) }" @click="onlSetF(k, fv[0])">
+              <img v-if="k === 'country'" :src="flag(fv[0])" class="flag" alt="" />{{ k === 'country' ? String(fv[0]).toUpperCase() : (k === 'year' ? fv[0] : t(fv[0])) }}<span class="dim">&nbsp;{{ fv[1] }}</span>
+            </button>
+          </div>
+        </div>
+        <div class="imphelp dim small" v-if="onlState !== 'ready'"><p>{{ t("onlineHelp") }}</p></div>
+        <div class="imphelp small" v-if="onl.msg"><p :class="{ red: onl.err }">{{ onl.msg }}</p></div>
+        <div v-if="!onl.busy && onlShown.length === 0" class="empty"><b>{{ t("onlNone") }}</b></div>
+        <div class="implist">
+          <div v-for="r in onlShown" :key="r.id" class="impitem">
+            <div class="imphead">
+              <img v-if="localLogo(r.id)" :src="localLogo(r.id)" class="implogo" alt="" />
+              <div v-else class="implogo nologo">{{ (r.short || r.name || r.id).slice(0, 24) }}</div>
+              <div class="grow">
+                <b><img v-if="r.country" :src="flag(r.country)" class="flag" alt="" />{{ r.name || r.id }}</b>
+                <div class="dim small">{{ [r.city, r.region, dates(r.dates), r.championship].filter(Boolean).join(" · ") }}</div>
+                <div class="small">{{ t(r.type || 'rally') }} · {{ t(r.surface || 'asphalt') }}<template v-if="r.stageCount"> · {{ r.stageCount }} {{ t("stagesShort") }}</template><template v-if="r.stageKm"> · {{ km(r.stageKm) }}</template><template v-if="r.edgeKm != null"> · 📍 {{ r.edgeKm > 0 ? r.edgeKm + ' km' : t('here') }}</template></div>
+              </div>
+              <template v-if="r.local === 'mod'"><span class="tagx">{{ t("onlInMod") }}</span><button class="btn ghost" @click="onlOpen(r.id)">{{ t("seeEvent") }} ›</button></template>
+              <template v-else-if="onl.working[r.id]"><span class="tagx">{{ t("upSending") }}</span></template>
+              <template v-else-if="r.local === 'online'">
+                <span class="tagx">✓ {{ t("onlInstalled") }}</span>
+                <button v-if="r.hasPackage" class="btn ghost" @click="onlInstall(r.id)" :title="t('onlUpdateTip')">↻ {{ t("onlUpdate") }}</button>
+                <button class="btn ghost" @click="onlRemove(r.id)">✕ {{ t("onlRemove") }}</button>
+                <button class="btn" @click="onlOpen(r.id)">{{ t("seeEvent") }} ›</button>
+              </template>
+              <button v-else-if="r.hasPackage" class="btn" :disabled="onlState !== 'ready'" @click="onlInstall(r.id)">⤓ {{ t("onlInstall") }}</button>
+              <span v-else class="tagx">{{ t("onlNoPack") }}</span>
+            </div>
+          </div>
+          <div class="frow btns" v-if="onl.mode === 'search' && onl.total > onl.list.length">
+            <button class="btn ghost" :disabled="onl.busy" @click="onlSearch(onl.list.length)">{{ t("onlMore", { n: onl.total - onl.list.length }) }}</button>
+          </div>
+        </div>
+      </section>
+    </div>
   </div>
 </template>
 
@@ -334,7 +396,7 @@ const radii = [10, 25, 50, 100, 250, 1000]
 let timer = null
 
 onMounted(() => { if (rootEl.value) rootEl.value.focus(); call("uiState") })
-onBeforeUnmount(() => { typing(false); if (timer) clearTimeout(timer) })
+onBeforeUnmount(() => { typing(false); if (timer) clearTimeout(timer); if (onlTimer) clearTimeout(onlTimer) })
 
 const events = computed(() => list(s.value && s.value.events))
 const f = computed(() => (s.value && s.value.filters) || {})
@@ -453,8 +515,57 @@ function pickImport(i) {
 }
 function saveMeta(i) { typing(false); call("uiImportMeta", i.key, JSON.stringify(form.value)) }
 function openImported(i) { call("uiImportOpen", false); open(i.id) }
+// ---- (F2b) Earth.Raid Online: buscar e instalar rallies del servidor (las respuestas llegan por 'EarthRaidOnline')
+const onlineOn = computed(() => !!(s.value && s.value.settings && s.value.settings.online))
+const onlState = computed(() => (s.value && s.value.online && s.value.online.state) || "off")
+const onl = ref({ open: false, mode: "search", q: "", f: {}, playable: false, mine: false, facets: {}, list: [], total: 0,
+  busy: false, msg: "", err: false, working: {}, tag: 0 })
+let onlTimer = null
+const onlShown = computed(() => onl.value.list.filter(r => !onl.value.mine || r.local))
+events_.on("EarthRaidOnline", d => {
+  if (!d) return
+  const o = onl.value
+  if (d.phase === "facets") { o.facets = d.facets || {}; return }
+  if (d.phase === "list") {
+    if (d.tag !== o.tag) return            // (una respuesta vieja: ya se pidió otra cosa)
+    const rows = list(d.rallies)
+    o.list = d.offset ? o.list.concat(rows) : rows
+    o.total = d.total != null ? d.total : rows.length
+    o.busy = false; o.err = false; o.msg = d.cached ? t("onlCached") : ""
+    return
+  }
+  if (d.phase === "busy") { o.working = { ...o.working, [d.id]: true }; return }
+  if (d.phase === "installed" || d.phase === "removed") {
+    const w = { ...o.working }; delete w[d.id]; o.working = w
+    const r = o.list.find(x => x.id === d.id)
+    if (r) r.local = d.phase === "installed" ? "online" : null
+    o.err = false; o.msg = d.phase === "installed" ? "✓ " + t("onlInstalled") + (d.cached ? " · " + t("onlCached") : "") : ""
+    return
+  }
+  if (d.phase === "error") {
+    if (d.id) { const w = { ...o.working }; delete w[d.id]; o.working = w }
+    if (d.tag != null && d.tag !== o.tag) return
+    o.busy = false; o.err = true; o.msg = "⚠ " + (d.error || "?")
+  }
+})
+function onlSearch(offset) {
+  const o = onl.value
+  o.tag++; o.busy = true; o.msg = offset ? o.msg : ""
+  if (!offset) { o.list = []; o.total = 0 }
+  const args = { q: o.q, offset: offset || 0, playable: o.playable }
+  for (const k of ["country", "year", "surface", "type"]) if (o.f[k]) args[k] = String(o.f[k])
+  call("uiOnlineQuery", o.mode === "near" ? "near" : "search", JSON.stringify(args), o.tag)
+}
+function onlTyped() { if (onlTimer) clearTimeout(onlTimer); onlTimer = setTimeout(() => { onl.value.mode = "search"; onlSearch(0) }, 350) }
+function onlSetF(k, v) { onl.value.f = { ...onl.value.f, [k]: v }; onlSearch(0) }
+function openOnline() { onl.value.open = true; call("uiOnlineQuery", "facets", "{}", 0); onlSearch(0) }
+function onlInstall(id) { call("uiOnlineInstall", id) }
+function onlRemove(id) { call("uiOnlineRemove", id) }
+function onlOpen(id) { onl.value.open = false; open(id) }
+function localLogo(id) { const e = events.value.find(x => x.id === id); return (e && e.logo) || null }
+watch(onlState, (v, old) => { if (onl.value.open && v === "ready" && old !== "ready") { call("uiOnlineQuery", "facets", "{}", 0); onlSearch(0) } })
 function close() { call("uiClose") }
-function escape() { if (s.value && s.value.importOpen) call("uiImportOpen", false); else if (sel.value) back(); else close() }
+function escape() { if (onl.value.open) onl.value.open = false; else if (s.value && s.value.importOpen) call("uiImportOpen", false); else if (sel.value) back(); else close() }
 // la sigla de un tramo: SS + sus pasadas en el rally; fuera del rally, por su clase (superespecial SSS, especial ES / SP,
 // shakedown SD)
 function plate(st) {

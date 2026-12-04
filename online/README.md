@@ -27,7 +27,13 @@ Esta carpeta NO entra en el zip del mod (`tools/package.sh` solo empaqueta las c
 - Fuentes: solo `SOURCES` de `wrangler.toml` (ahora `earthraid`). **rally-maps (`rallymaps`) no se activa hasta tener su
   permiso por escrito**: aunque se subieran datos suyos, el Worker no los sirve.
 - `tools/upload_packs.py`: sube los paquetes de `earthRaid/packs/` (token en `EARTH_RAID_ADMIN_TOKEN`).
-- Mod: ajuste **Online** en Ajustes (F1). El menú de rallies online (F2b) y «Actividades cercanas» (F2c) van después.
+- Mod: ajuste **Online** en Ajustes (F1).
+- **F2b (mod, 4-dic-2026):** botón **🌐 Online** en la cabecera del catálogo (solo con Online activado). Ventana «Rallies
+  online»: búsqueda, filtros del servidor (país, año, superficie, tipo), «Cerca de ti» (posición del mapa → `rallies.near`),
+  «Solo instalables» y «En este PC». **Instalar / Actualizar / Quitar**: el paquete se escribe en
+  `settings/earthRaid/packs/online/<id>/` (`index.json` + `events/<id>.json` + logo) y el catálogo lo lee como un paquete
+  más; un evento que ya trae el mod no se instala encima. Lua: `uiOnlineQuery`, `uiOnlineInstall`, `uiOnlineRemove`
+  (`main.lua`), respuestas a la página por `EarthRaidOnline`. «Actividades cercanas» (F2c) va después.
 
 ## Probar en local (sin Cloudflare)
 ```

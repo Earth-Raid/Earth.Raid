@@ -10,7 +10,7 @@ M.HOST, M.PORT = '127.0.0.1', 47830
 M.PROTO = 1
 M.RECONNECT_S = 5          -- reintento de conexión con el companion
 M.CONNECT_TIMEOUT_S = 2
-M.REQUEST_TIMEOUT_S = 20
+M.REQUEST_TIMEOUT_S = 45   -- (F2b) un paquete puede tardar más que una consulta
 M.HELLO_EVERY_S = 10       -- el estado del companion (y del servidor) se pide de nuevo cada tanto
 M.MOD_VERSION = nil        -- lo pone main.lua
 M.onChange = nil           -- function(): el estado visible cambió (main.lua republica el menú)
@@ -122,13 +122,16 @@ local function pump()
     if n > 0 then outbuf = outbuf:sub(n + 1) end
     if not i and err ~= 'timeout' then return close(err) end
   end
+  -- (F2b) los trozos se juntan una vez por tick: un paquete con su logo son cientos de KB en una sola línea
+  local parts = {}
   while true do
-    local data, err, partial = sock:receive(8192)
+    local data, err, partial = sock:receive(65536)
     local chunk = data or partial
-    if chunk and #chunk > 0 then inbuf = inbuf .. chunk end
+    if chunk and #chunk > 0 then parts[#parts + 1] = chunk end
     if err == 'closed' then return close('companion closed') end
     if not data then break end
   end
+  if #parts > 0 then inbuf = inbuf .. table.concat(parts) end
   while true do
     local nl = inbuf:find('\n', 1, true)
     if not nl then break end
