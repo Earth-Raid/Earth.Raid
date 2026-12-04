@@ -404,7 +404,8 @@ local function deckAt(p, top, minUp, near, aroundC)
 end
 
 -- vaguadas y puentes: en una vaguada se busca el tablero a los lados del eje
-local function bridges(S)
+-- (4-dic) se llamaba «bridges» y tapaba al módulo earthRaid/bridges: barrelPair fallaba al llamar a bridges.pushOut
+local function markBridges(S)
   local N = #S
   local w = math.floor(30 / M.STEP_M)
   for i, p in ipairs(S) do
@@ -1211,7 +1212,7 @@ local function build(t, tb, sec)
     end
     sec.mat = ((cnt[6] or 0) > (cnt[2] or 0)) and 6 or 2
   end
-  bridges(S)
+  markBridges(S)
   do
     local hasB = false
     for _, p in ipairs(S) do if p.bridge then hasB = true break end end
