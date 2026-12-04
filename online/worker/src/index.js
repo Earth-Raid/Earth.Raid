@@ -179,6 +179,28 @@ async function adminUpsert(req, env) {
   return json({ ok: true, upserted: done })
 }
 
+// lo que hay en la base por fuente (también las apagadas, p. ej. rallymaps) y un listado para revisarlas
+async function adminStats(env) {
+  const { results } = await env.DB.prepare(
+    "SELECT source, COUNT(*) AS n, SUM(has_package) AS packages, MAX(updated) AS updated FROM rallies GROUP BY source"
+  ).all()
+  return json({ ok: true, served: sources(env), sources: results })
+}
+
+async function adminList(env, q) {
+  const where = [], args = []
+  const src = (q.get("source") || "").trim()
+  if (src) { where.push("source = ?"); args.push(src) }
+  const text = (q.get("q") || "").trim().slice(0, 64)
+  if (text) { where.push("name LIKE ? ESCAPE '\\'"); args.push("%" + text.replace(/[\\%_]/g, "\\$&") + "%") }
+  const limit = clamp(Math.floor(num(q.get("limit"), PAGE_DEFAULT)), 1, PAGE_MAX)
+  const offset = clamp(Math.floor(num(q.get("offset"), 0)), 0, 1000000)
+  const { results } = await env.DB.prepare(
+    `SELECT * FROM rallies ${where.length ? "WHERE " + where.join(" AND ") : ""} ORDER BY updated DESC LIMIT ? OFFSET ?`
+  ).bind(...args, limit, offset).all()
+  return json({ ok: true, rallies: results.map((r) => summary(r)) })
+}
+
 async function adminDelete(env, id) {
   if (!ID_RE.test(id)) return fail(400, "id")
   await env.DB.batch([
@@ -212,6 +234,8 @@ export default {
       if (path.startsWith("/v1/admin/")) {
         if (!authorized(req, env)) return fail(401, "unauthorized")
         if (m === "POST" && path === "/v1/admin/rallies") return await adminUpsert(req, env)
+        if (m === "GET" && path === "/v1/admin/rallies") return await adminList(env, url.searchParams)
+        if (m === "GET" && path === "/v1/admin/stats") return await adminStats(env)
         const d = path.match(/^\/v1\/admin\/rally\/([^/]+)$/)
         if (m === "DELETE" && d) return await adminDelete(env, decodeURIComponent(d[1]))
       }

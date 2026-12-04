@@ -13,4 +13,4 @@ SOURCES = "earthraid"
 [[d1_databases]]
 binding = "DB"
 database_name = "earth-raid-online"
-database_id = "PEGAR_AQUI"
+database_id = "80f06f28-7fa7-4e60-a24c-6fb2d9c50ada"
