@@ -23,7 +23,7 @@ Esta carpeta NO entra en el zip del mod (`tools/package.sh` solo empaqueta las c
 
 ## Publicar el Worker (cuenta de Cloudflare del dueño)
 Desde `online/worker/`:
-Para desplegar desde aquí:
+Desplegado en la cuenta de Cloudflare del mod: `https://earth-raid-online.beamng-earth-raid.workers.dev` (es el `DEFAULT_SERVER`). Para redesplegar desde aquí:
 1. `npm install` y `npx wrangler login`
 2. `npx wrangler deploy` → imprime `https://earth-raid-online.<cuenta>.workers.dev`
 3. Comprobar: abrir `<dirección>/v1/health` → `{"ok":true,...}`

@@ -29,7 +29,7 @@ import urllib.request
 VERSION = "0.1.0"
 PROTO = 1
 PORT = 47830
-DEFAULT_SERVER = os.environ.get("EARTH_RAID_ONLINE", "")   # (pendiente: subdominio anónimo de workers.dev)
+DEFAULT_SERVER = os.environ.get("EARTH_RAID_ONLINE", "https://earth-raid-online.beamng-earth-raid.workers.dev")
 LINE_MAX = 4 * 1024 * 1024
 HEALTH_EVERY_S = 60
 HTTP_TIMEOUT_S = 15
