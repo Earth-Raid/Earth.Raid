@@ -26,7 +26,7 @@ import time
 import urllib.error
 import urllib.request
 
-VERSION = "0.1.0"
+VERSION = "0.1.1"
 PROTO = 1
 PORT = 47830
 DEFAULT_SERVER = os.environ.get("EARTH_RAID_ONLINE", "https://earth-raid-online.beamng-earth-raid.workers.dev")
