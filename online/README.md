@@ -74,3 +74,10 @@ El `jsonDecode` del juego no entiende los escapes `\uXXXX` (deja «u2013», «Um
 antes de decodificar (`M.unescapeU`), así que funciona con el companion 0.2.0 publicado; el companion 0.2.1 (en el repo,
 sin publicar) ya manda UTF-8 directo (`ensure_ascii=False`). Probado en el juego con el servidor real: búsqueda, cerca de
 ti, instalar y quitar un rally de prueba (subido y borrado del servidor), logo idéntico.
+
+## F2c: «Actividades cercanas» y mapa grande (4-dic-2026)
+`main.lua` responde al hook del juego `onGetRawPoiListForLevel`: cada rally del catálogo a menos de `POI_RADIUS_KM`
+(300 km) es un punto solo del mapa grande (`bigmapMarker`, sin marcador en la carretera) en la salida de su primer tramo,
+con su logo, el icono `rally` y «Earth.Raid · N tramos · km · fecha». El panel «Actividades cercanas» del menú de pausa
+lo enseña con sus botones (Ver, Establecer ruta). `poiTick` mira cada 10 s si cambian los rallies cercanos y entonces
+vacía `gameplay_rawPois` y la caché de `freeroam_vueBigMap` (con el mapa cerrado). No necesita el companion.

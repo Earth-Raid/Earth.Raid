@@ -314,6 +314,7 @@ function M.loadIndex()
     if dropped then ev.stages, ev.stageCount, ev.stageKm = kept, n, math.floor(km * 10 + 0.5) / 10 end
   end
   S.index = { events = events }
+  if M.refreshPois then M.refreshPois() end   -- (F2c) el mapa grande y las actividades cercanas, al día
   log('I', TAG, ('catalogue: %d event(s), %d imported'):format(#events, imported))
   return #events
 end
@@ -1051,6 +1052,91 @@ function M.uiOnlineRemove(id)
   M.loadIndex()
   M.publishState()
   onlineEvent({ phase = 'removed', id = id })
+end
+
+-- ---- F2c (4-dic-2026): los rallies del catálogo en el mapa grande y en «Actividades cercanas» del menú de pausa -------
+-- El juego monta las dos cosas con los puntos de interés de gameplay_rawPois (hook onGetRawPoiListForLevel). Cada rally
+-- cercano es un punto solo del mapa (bigmapMarker, sin marcador en la carretera) en la salida de su primer tramo, con
+-- su logo; «Actividades cercanas» le pone sus botones (ver en el mapa, fijar ruta). La lista se rehace cada vez que el
+-- juego la pide (rawPois.clear), así que la posición sigue a BeamNG.Earth aunque el mundo se recoloque.
+M.POI_RADIUS_KM = 300
+M.POI_MAX = 40
+M.POI_PREFIX = 'earthRaid##'
+
+local function poiPoint(ev)
+  for _, st in ipairs(type(ev.stages) == 'table' and ev.stages or {}) do
+    if (st.kind == nil or st.kind == 'ss') and type(st.start) == 'table' and tonumber(st.start[1]) then return st.start end
+  end
+  return type(ev.centre) == 'table' and tonumber(ev.centre[1]) and ev.centre or nil
+end
+
+function M.onGetRawPoiListForLevel(levelId, elements)
+  if type(elements) ~= 'table' then return end
+  local a = api()
+  if not (S.earth and a and a.ready and a.ready() and a.toGame) then return end
+  if a.rebasing and a.rebasing() then return end
+  local lat, lon = a.position()
+  if not (lat and lon) then return end
+  if not S.index then pcall(M.loadIndex) end
+  local es = spanish()
+  local list = {}
+  for _, ev in ipairs(S.index and S.index.events or {}) do
+    local p = poiPoint(ev)
+    local d = p and (type(ev.bbox) == 'table' and catalog.distToBox(lat, lon, ev.bbox) or catalog.dist(lat, lon, p[1], p[2]))
+    if d and d <= M.POI_RADIUS_KM * 1000 then list[#list + 1] = { ev = ev, p = p, d = d } end
+  end
+  table.sort(list, function(x, y) return x.d < y.d end)
+  for i = 1, math.min(#list, M.POI_MAX) do
+    local ev, p = list[i].ev, list[i].p
+    local ok, x, y, z = pcall(a.toGame, p[1], p[2])
+    if ok and tonumber(x) and tonumber(y) then
+      local logo = ev.logo and ((ev._base or '/earthRaid/') .. ev.logo) or nil
+      local n, km = tonumber(ev.stageCount) or 0, tonumber(ev.stageKm) or 0
+      local kmTxt = (('%.1f'):format(km):gsub('%.', es and ',' or '.'))
+      local desc = 'Earth.Raid · ' .. (n > 0 and ('%d %s · %s km'):format(n, es and 'tramos' or 'stages', kmTxt) or 'rally')
+      if ev.dates then desc = desc .. ' · ' .. tostring(ev.dates):sub(1, 10) end
+      local id = M.POI_PREFIX .. ev.id
+      elements[#elements + 1] = {
+        id = id,
+        data = { id = id, type = 'Earth.Raid', eventId = ev.id },
+        markerInfo = { bigmapMarker = { pos = vec3(x, y, (tonumber(z) or 0) + 2), name = ev.name, description = desc,
+          icon = 'poi_exclamationmark_round', cardIcon = 'rally', thumbnail = logo, previews = logo and { logo } or nil,
+          cluster = true } },
+      }
+    end
+  end
+end
+
+-- Tras cambiar el catálogo o los rallies que hay cerca, el mapa y las actividades se rehacen la próxima vez. La caché
+-- del mapa grande (freeroam_vueBigMap) solo se vacía al salir de él; con el mapa cerrado, su exitBigMap no toca la
+-- cámara (bigMapMode.exitBigMap sale si no hay mapa) y solo vacía la caché.
+local function refreshPois()
+  if gameplay_rawPois and gameplay_rawPois.clear then pcall(gameplay_rawPois.clear) end
+  local open = freeroam_bigMapMode and freeroam_bigMapMode.bigMapActive and freeroam_bigMapMode.bigMapActive()
+  if not open and freeroam_vueBigMap and freeroam_vueBigMap.exitBigMap then pcall(freeroam_vueBigMap.exitBigMap) end
+end
+M.refreshPois = refreshPois
+
+-- cada POI_CHECK_S: ¿han cambiado los rallies cercanos? (entrar o salir del radio de uno)
+M.POI_CHECK_S = 10
+local poiTimer, poiSig = 0, nil
+function M.poiTick(dt)
+  poiTimer = poiTimer + (dt or 0)
+  if poiTimer < M.POI_CHECK_S then return end
+  poiTimer = 0
+  local a = api()
+  if not (S.earth and S.index and a and a.ready and a.ready()) then return end
+  local lat, lon = a.position()
+  if not lat then return end
+  local ids = {}
+  for _, ev in ipairs(S.index.events) do
+    local p = poiPoint(ev)
+    local d = p and (type(ev.bbox) == 'table' and catalog.distToBox(lat, lon, ev.bbox) or catalog.dist(lat, lon, p[1], p[2]))
+    if d and d <= M.POI_RADIUS_KM * 1000 then ids[#ids + 1] = ev.id end
+  end
+  table.sort(ids)
+  local sig = table.concat(ids, '|')
+  if sig ~= poiSig then poiSig = sig refreshPois() end
 end
 
 -- Ir a la salida de un tramo: mode 'gps' | 'teleport'
@@ -2165,6 +2251,7 @@ M.loadMute = loadMute
 
 function M.onUpdate(dtReal, dtSim)
   pcall(online.tick, dtReal)   -- (antes del corte por repetición: el enlace con el companion sigue vivo)
+  pcall(M.poiTick, dtReal)    -- (F2c) rallies cercanos en el mapa grande y en «Actividades cercanas»
   if S.earthLevel == nil then S.earthLevel = M.isEarthLevel() end
   if servicepark.tick then pcall(servicepark.tick, dtReal) end
   pcall(function() require('earthRaid/phys').parkTick(dtReal) end)
