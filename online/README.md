@@ -14,12 +14,30 @@ Esta carpeta NO entra en el zip del mod (`tools/package.sh` solo empaqueta las c
 |---|---|
 | `companion/` | `earth_raid_online.py`: un archivo, solo biblioteca estándar. Lo ejecuta BeamNG.Earth como add-on `companion`. |
 | `addon/` | Lo que va en el repo de release `Earth-Raid/Earth.Raid-Online` (con el `.py` como único asset de cada release). |
-| `worker/` | El servidor: Cloudflare Worker (+ D1 y R2 más adelante). |
+| `worker/` | El servidor: Cloudflare Worker + D1 (`schema.sql`). |
+| `tools/` | `upload_packs.py`: sube nuestros paquetes al servidor. |
 
-## Estado (F1, 4-dic-2026)
-- Companion: `hello` (versión, servidor y si responde) y `ping`.
-- Mod: ajuste **Online** (apagado por defecto) en la pestaña Ajustes de Earth.Raid del menú de pausa, con el estado.
-- Worker: `GET /v1/health`.
+## Estado (F2a, 4-dic-2026)
+- Companion 0.2.0: `hello`, `ping` y, para el menú, `rallies.near` {lat, lon, km, limit}, `rallies.search` {q, country,
+  year, surface, type, playable, limit, offset}, `rallies.facets`, `rally.get` {rally} y `rally.package` {rally} (evento
+  completo + logo en base64; copia en disco para reinstalar sin conexión). Ojo: el rally va en `rally`, porque `id` es el
+  número de la petición. La posición de «cercanos» sale redondeada a 0,1°.
+- Worker 0.2.0 con D1 (`schema.sql`): `GET /v1/rallies/near|search|facets`, `/v1/rally/<id>`, `/v1/rally/<id>/package`;
+  administración con token: `POST /v1/admin/rallies`, `DELETE /v1/admin/rally/<id>`.
+- Fuentes: solo `SOURCES` de `wrangler.toml` (ahora `earthraid`). **rally-maps (`rallymaps`) no se activa hasta tener su
+  permiso por escrito**: aunque se subieran datos suyos, el Worker no los sirve.
+- `tools/upload_packs.py`: sube los paquetes de `earthRaid/packs/` (token en `EARTH_RAID_ADMIN_TOKEN`).
+- Mod: ajuste **Online** en Ajustes (F1). El menú de rallies online (F2b) y «Actividades cercanas» (F2c) van después.
+
+## Probar en local (sin Cloudflare)
+```
+cd online/worker && npm install
+echo 'ADMIN_TOKEN="pruebas-local-0123456789abcdef"' > .dev.vars
+npx wrangler d1 execute earth-raid-online --local --file=schema.sql
+npx wrangler dev --local --port 8787
+EARTH_RAID_ADMIN_TOKEN=pruebas-local-0123456789abcdef python ../tools/upload_packs.py --server http://localhost:8787
+python ../companion/earth_raid_online.py --server http://localhost:8787
+```
 
 ## Publicar el Worker (cuenta de Cloudflare del dueño)
 Desde `online/worker/`:
@@ -29,7 +47,8 @@ Desplegado en la cuenta de Cloudflare del mod: `https://earth-raid-online.beamng
 3. Comprobar: abrir `<dirección>/v1/health` → `{"ok":true,...}`
 4. Poner esa dirección en `DEFAULT_SERVER` de `earth_raid_online.py` (o `--server`).
 
-D1 y R2 se activan en `wrangler.toml` cuando lleguen F2/F3.
+Antes del primer despliegue de F2: crear la D1, pegar su `database_id` en `wrangler.toml`, aplicar `schema.sql` con
+`--remote`, guardar `ADMIN_TOKEN` con `npx wrangler secret put ADMIN_TOKEN` y subir los paquetes con `tools/upload_packs.py`.
 
 ## Probar el companion en el PC (sin release)
 - A mano: `python earth_raid_online.py --server https://earth-raid-online.<cuenta>.workers.dev` y dejarlo abierto.

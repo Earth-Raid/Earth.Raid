@@ -6,3 +6,6 @@ tools/catalog/out/
 __pycache__/
 .DS_Store
 Thumbs.db
+online/worker/node_modules/
+online/worker/.wrangler/
+online/worker/.dev.vars

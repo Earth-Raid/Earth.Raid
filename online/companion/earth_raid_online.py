@@ -8,7 +8,10 @@ con este programa en 127.0.0.1:PORT y este programa habla con el servidor (Cloud
 Protocolo con el mod: una línea JSON por petición y otra por respuesta, {"id": n, "op": "...", ...} -> {"id": n, "ok":
 true|false, ...}. Cada petición se atiende en su hilo, así una respuesta lenta del servidor no frena a las demás.
 
-Fase F1 (4-dic-2026): hello y ping. Las operaciones de rally-maps, KMZ y leaderboard (F2, F3) se añadirán aquí.
+Fase F1 (4-dic-2026): hello y ping.
+Fase F2 (4-dic-2026): rallies.near, rallies.search, rallies.facets, rally.get y rally.package (el evento completo para
+instalarlo como paquete en el juego). Las consultas se guardan 5 minutos en memoria y los paquetes en disco (--data), así
+un paquete ya bajado se puede reinstalar sin conexión. F3 (leaderboard) se añadirá aquí.
 
 Solo biblioteca estándar: lo ejecuta el Python de BeamNG.Earth como add-on de tipo "companion".
 Idea del companion basada en Earth Rally de DeRamp (MIT): https://github.com/DeRamp/BeamNG.Earth.Rally
@@ -24,15 +27,18 @@ import sys
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 
-VERSION = "0.1.1"
+VERSION = "0.2.0"
 PROTO = 1
 PORT = 47830
 DEFAULT_SERVER = os.environ.get("EARTH_RAID_ONLINE", "https://earth-raid-online.beamng-earth-raid.workers.dev")
 LINE_MAX = 4 * 1024 * 1024
 HEALTH_EVERY_S = 60
 HTTP_TIMEOUT_S = 15
+QUERY_CACHE_S = 300
+ID_OK = set("abcdefghijklmnopqrstuvwxyz0123456789._-")
 
 log = logging.getLogger("earth_raid_online")
 
@@ -53,6 +59,24 @@ class Server:
         req = urllib.request.Request(self.url + path, headers={"User-Agent": "EarthRaidOnline/" + VERSION})
         with urllib.request.urlopen(req, timeout=HTTP_TIMEOUT_S, context=self.ctx) as r:
             return json.loads(r.read().decode("utf-8"))
+
+    def api(self, path, params=None):
+        """GET al servidor. Devuelve su JSON (también en 4xx, que traen {"ok": false, "error"}); errores de red como
+        {"ok": false, "error", "offline": true}."""
+        if not self.url:
+            return {"ok": False, "error": "no server address", "offline": True}
+        q = {k: v for k, v in (params or {}).items() if v not in (None, "", False)}
+        if q:
+            path += "?" + urllib.parse.urlencode({k: (1 if v is True else v) for k, v in q.items()})
+        try:
+            return self.get(path)
+        except urllib.error.HTTPError as e:
+            try:
+                return json.loads(e.read().decode("utf-8"))
+            except (OSError, ValueError):
+                return {"ok": False, "error": "HTTP %d" % e.code}
+        except (urllib.error.URLError, OSError, ValueError) as e:
+            return {"ok": False, "error": str(getattr(e, "reason", e)), "offline": True}
 
     def check(self):
         if not self.url:
@@ -88,12 +112,73 @@ class Server:
 
 
 class Companion:
-    OPS = ("hello", "ping")
+    OPS = {"hello": "hello", "ping": "ping", "rallies.near": "near", "rallies.search": "search",
+           "rallies.facets": "facets", "rally.get": "rally_get", "rally.package": "rally_package"}
 
     def __init__(self, server, data_dir):
         self.server = server
         self.data_dir = data_dir
+        self.pkg_dir = os.path.join(data_dir, "packages")
+        os.makedirs(self.pkg_dir, exist_ok=True)
         self.started = time.time()
+        self.cache = {}          # (path, params) -> (t, respuesta)
+        self.cache_lock = threading.Lock()
+
+    def query(self, path, params):
+        key = (path, json.dumps(params, sort_keys=True))
+        now = time.time()
+        with self.cache_lock:
+            hit = self.cache.get(key)
+            if hit and now - hit[0] < QUERY_CACHE_S:
+                return hit[1]
+        r = self.server.api(path, params)
+        if r.get("ok"):
+            with self.cache_lock:
+                if len(self.cache) > 200:
+                    self.cache.clear()
+                self.cache[key] = (now, r)
+        return r
+
+    @staticmethod
+    def rally_id(req):
+        i = str(req.get("rally") or "")          # ("id" es el número de la petición)
+        if not i or len(i) > 80 or not set(i) <= ID_OK:
+            raise ValueError("bad rally id")
+        return i
+
+    def near(self, req):
+        # la posición sale redondeada a 0,1° (~10 km): basta para «cercanos» y no dice dónde está el jugador
+        p = {k: req.get(k) for k in ("km", "limit")}
+        p["lat"], p["lon"] = round(float(req["lat"]), 1), round(float(req["lon"]), 1)
+        return self.query("/v1/rallies/near", p)
+
+    def search(self, req):
+        keys = ("q", "country", "year", "surface", "type", "playable", "limit", "offset")
+        return self.query("/v1/rallies/search", {k: req.get(k) for k in keys})
+
+    def facets(self, req):
+        return self.query("/v1/rallies/facets", {})
+
+    def rally_get(self, req):
+        return self.query("/v1/rally/" + self.rally_id(req), {})
+
+    def rally_package(self, req):
+        """El evento completo. Del servidor si responde (y se guarda); si no, la última copia guardada."""
+        rid = self.rally_id(req)
+        path = os.path.join(self.pkg_dir, rid + ".json")
+        r = self.server.api("/v1/rally/" + rid + "/package")
+        if r.get("ok"):
+            tmp = path + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump(r, f, ensure_ascii=False)
+            os.replace(tmp, path)
+            return r
+        if r.get("offline") and os.path.isfile(path):
+            with open(path, encoding="utf-8") as f:
+                cached = json.load(f)
+            cached["cached"] = True
+            return cached
+        return r
 
     def hello(self, req):
         out = {"ok": True, "version": VERSION, "proto": PROTO, "uptime": int(time.time() - self.started)}
@@ -110,7 +195,7 @@ class Companion:
         if op not in self.OPS:
             return {"ok": False, "error": "unknown op %r" % (op,)}
         try:
-            return getattr(self, op)(req)
+            return dict(getattr(self, self.OPS[op])(req))   # (copia: la caché no debe recibir el id)
         except Exception as e:  # (una operación rota no tumba el companion)
             log.exception("op %s failed", op)
             return {"ok": False, "error": str(e)}

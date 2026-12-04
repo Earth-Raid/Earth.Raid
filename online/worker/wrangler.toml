@@ -2,14 +2,15 @@ name = "earth-raid-online"
 main = "src/index.js"
 compatibility_date = "2026-12-01"
 
-# D1 (leaderboard, índice de rallies). Crear con: npx wrangler d1 create earth-raid-online
-# y pegar aquí el database_id que imprime. Hasta entonces /v1/health responde con db: null.
-# [[d1_databases]]
-# binding = "DB"
-# database_name = "earth-raid-online"
-# database_id = "PEGAR_AQUI"
+# Fuentes que se sirven. 'rallymaps' NO se añade hasta tener permiso escrito de rally-maps.
+[vars]
+SOURCES = "earthraid"
 
-# R2 (KMZ en caché, fase F2). Crear con: npx wrangler r2 bucket create earth-raid-kmz
-# [[r2_buckets]]
-# binding = "KMZ"
-# bucket_name = "earth-raid-kmz"
+# D1: índice de rallies y paquetes (F2), leaderboard (F3).
+# Crear una vez:  npx wrangler d1 create earth-raid-online   → pegar aquí el database_id
+# Tablas:         npx wrangler d1 execute earth-raid-online --remote --file=schema.sql
+# Token admin:    npx wrangler secret put ADMIN_TOKEN        (≥ 24 caracteres; lo usa online/tools/upload_packs.py)
+[[d1_databases]]
+binding = "DB"
+database_name = "earth-raid-online"
+database_id = "PEGAR_AQUI"
