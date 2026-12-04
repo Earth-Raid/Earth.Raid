@@ -10,4 +10,4 @@
 El mod de voz independiente (mismos archivos, mismas rutas) no entra en conflicto con Earth.Raid.
 The standalone voice mod (same files, same paths) does not conflict with Earth.Raid.
 
-Descarga / Download: https://github.com/RamiS-RP/Earth.Raid/releases/latest
+Descarga / Download: https://github.com/Earth-Raid/Earth.Raid/releases/latest

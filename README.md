@@ -90,7 +90,7 @@ En el tramo: control horario con parada, colocación en la línea de salida, cue
 
 ## Instalar
 
-**Desde BeamNG.Earth (recomendado):** menú de pausa → BeamNG.Earth → **Add-ons** → *Add from GitHub* → `RamiS-RP/Earth.Raid` → **Add**. Se instala el `earth_raid.zip` de la última release.
+**Desde BeamNG.Earth (recomendado):** menú de pausa → BeamNG.Earth → **Add-ons** → *Add from GitHub* → `Earth-Raid/Earth.Raid` → **Add**. Se instala el `earth_raid.zip` de la última release.
 
 **Versiones:** la **estable** (rama `main`, release normal) es la que instala Add-ons y la que se recomienda a los jugadores. La **beta** (rama `beta`, *pre-release* `vX.Y.Z-beta.N`) es para desarrolladores y probadores: descárgala a mano desde Releases.
 
@@ -108,7 +108,7 @@ En el tramo: control horario con parada, colocación en la línea de salida, cue
 Puedes añadir más desde el menú (⤓ Importar).
 
 **A mano:**
-1. Descarga `earth_raid.zip` de [Releases](https://github.com/RamiS-RP/Earth.Raid/releases) (o créalo con `tools/package.sh`).
+1. Descarga `earth_raid.zip` de [Releases](https://github.com/Earth-Raid/Earth.Raid/releases) (o créalo con `tools/package.sh`).
 2. Cópialo **tal cual, sin descomprimir**, a `<carpeta de usuario de BeamNG>/current/mods/`.
    - El zip debe tener `lua/`, `ui/`, `scripts/`… en su raíz. Un zip con una carpeta dentro (p. ej. `raid-earth/lua/…`, el que da *Code → Download ZIP* de GitHub) **no funciona**: el mod sale en la lista pero no aparece el menú.
 3. Entra en BeamNG.Earth y abre **Esc → Earth.Raid**. Si quieres un atajo, asígnalo en Opciones → Controles → «Earth.Raid: open the events menu».

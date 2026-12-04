@@ -90,7 +90,7 @@ On the stage: time control with a stop, staging at the start line, countdown on 
 
 ## Install
 
-**From BeamNG.Earth (recommended):** pause menu → BeamNG.Earth → **Add-ons** → *Add from GitHub* → `RamiS-RP/Earth.Raid` → **Add**. It installs `earth_raid.zip` from the latest release.
+**From BeamNG.Earth (recommended):** pause menu → BeamNG.Earth → **Add-ons** → *Add from GitHub* → `Earth-Raid/Earth.Raid` → **Add**. It installs `earth_raid.zip` from the latest release.
 
 **Channels:** **stable** (branch `main`, normal release) is what Add-ons installs and what players should use. **Beta** (branch `beta`, pre-release `vX.Y.Z-beta.N`) is for developers and testers: download it by hand from Releases.
 
@@ -108,7 +108,7 @@ On the stage: time control with a stop, staging at the start line, countdown on 
 Add more from the menu (⤓ Import).
 
 **By hand:**
-1. Download `earth_raid.zip` from [Releases](https://github.com/RamiS-RP/Earth.Raid/releases) (or build it with `tools/package.sh`).
+1. Download `earth_raid.zip` from [Releases](https://github.com/Earth-Raid/Earth.Raid/releases) (or build it with `tools/package.sh`).
 2. Copy it **as it is, without unzipping**, into `<BeamNG user folder>/current/mods/`.
    - The zip must have `lua/`, `ui/`, `scripts/`… at its root. A zip with a folder inside (e.g. `raid-earth/lua/…`, the one GitHub's *Code → Download ZIP* gives you) **does not work**: the mod is listed but the menu never shows up.
 3. Enter BeamNG.Earth and open **Esc → Earth.Raid**. For a shortcut, bind it in Options → Controls → "Earth.Raid: open the events menu".
