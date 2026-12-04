@@ -1057,7 +1057,7 @@ end
 -- ---- F2c (4-dic-2026): los rallies del catálogo en el mapa grande y en «Actividades cercanas» del menú de pausa -------
 -- El juego monta las dos cosas con los puntos de interés de gameplay_rawPois (hook onGetRawPoiListForLevel). Cada rally
 -- cercano es un punto solo del mapa (bigmapMarker, sin marcador en la carretera) en la salida de su primer tramo, con
--- su logo; «Actividades cercanas» le pone sus botones (ver en el mapa, fijar ruta). La lista se rehace cada vez que el
+-- su logo y los iconos del rally del juego (casco); «Actividades cercanas» le pone sus botones (ver en el mapa, fijar ruta). La lista se rehace cada vez que el
 -- juego la pide (rawPois.clear), así que la posición sigue a BeamNG.Earth aunque el mundo se recoloque.
 M.POI_RADIUS_KM = 300
 M.POI_MAX = 40
@@ -1100,7 +1100,7 @@ function M.onGetRawPoiListForLevel(levelId, elements)
         id = id,
         data = { id = id, type = 'Earth.Raid', eventId = ev.id },
         markerInfo = { bigmapMarker = { pos = vec3(x, y, (tonumber(z) or 0) + 2), name = ev.name, description = desc,
-          icon = 'poi_exclamationmark_round', cardIcon = 'rally', thumbnail = logo, previews = logo and { logo } or nil,
+          icon = 'mission_rally_helmet_front', cardIcon = 'rallyHelmet', thumbnail = logo, previews = logo and { logo } or nil,
           cluster = true } },
       }
     end
