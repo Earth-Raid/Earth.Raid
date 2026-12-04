@@ -9,3 +9,6 @@ Thumbs.db
 online/worker/node_modules/
 online/worker/.wrangler/
 online/worker/.dev.vars
+tools/rallymaps/rallymaps.db
+tools/rallymaps/kmz_cache/
+tools/rallymaps/config.bat
