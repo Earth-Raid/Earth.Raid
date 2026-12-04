@@ -25,6 +25,7 @@ local geo = require('earthRaid/geo')
 local stage = require('earthRaid/stage')
 local rally = require('earthRaid/rally')
 local importer = require('earthRaid/importer')
+local online = require('earthRaid/online')   -- (4-dic) Earth.Raid Online: el companion (F1)
 M.HUD_APP = 'EarthRaidHud'
 
 local S = { index = nil, earth = false, reason = 'not checked', timer = 0, opts = {},
@@ -605,7 +606,7 @@ local function buildModel()
     pos = lat and { lat = lat, lon = lon } or nil, proposalId = S.proposal and S.proposal.event.id or nil,
     target = S.target, events = {}, total = #S.index.events,
     facets = { country = {}, type = {}, category = {}, surface = {}, status = {} },
-    settings = settings.get(), voicepacks = settings.voicepacks(), today = os.date('%Y-%m-%d'),
+    settings = settings.get(), voicepacks = settings.voicepacks(), today = os.date('%Y-%m-%d'), online = online.model(),
     racingLineMod = guide.racingLineAvailable(), hotwMod = M.hasHotw(), recMods = M.recommendedState(),
     importDir = M.IMPORT_DIR, packDirs = M.PACK_DIRS, imports = U.importOpen and M.importsModel() or nil,
     importOpen = U.importOpen or false, pre = S.pre and { kind = S.pre.kind, eventId = S.pre.eventId, stageId = S.pre.stageId, reverse = S.pre.reverse,
@@ -767,6 +768,7 @@ function M.uiBack() U.sel = nil M.publishState() end
 function M.uiSetSetting(key, value)
   settings.set(key, value)
   if key == 'radiusKm' then S.seen = {} end
+  if key == 'online' then online.setEnabled(settings.get().online == true) end
   M.publishState()
 end
 -- ---- importar (menú) ----
@@ -782,6 +784,7 @@ function M.importsModel()
   end
   return out
 end
+function M.uiOnlineRetry() online.retry() end
 function M.uiImportOpen(on)
   U.importOpen = on ~= false
   if U.importOpen then pcall(M.importAll, false) end
@@ -1521,6 +1524,9 @@ function M.onExtensionLoaded()
   refresh()
   if settings.get().recModsAuto ~= false then pcall(M.enableRecommended) pcall(M.enableVoiceMods) end
   S.earthLevel = M.isEarthLevel()
+  online.MOD_VERSION = M.VERSION
+  online.onChange = function() M.publishState() end
+  pcall(online.setEnabled, settings.get().online == true)
   log('I', TAG, 'Earth.Raid ' .. M.VERSION .. ' loaded (' .. S.reason .. ')')
 end
 
@@ -2046,6 +2052,7 @@ end
 M.loadMute = loadMute
 
 function M.onUpdate(dtReal, dtSim)
+  pcall(online.tick, dtReal)   -- (antes del corte por repetición: el enlace con el companion sigue vivo)
   if S.earthLevel == nil then S.earthLevel = M.isEarthLevel() end
   if servicepark.tick then pcall(servicepark.tick, dtReal) end
   pcall(function() require('earthRaid/phys').parkTick(dtReal) end)
@@ -2166,7 +2173,7 @@ function M.onBeamNGEarthTeleported()
 end
 function M.onBeamNGEarthAddonOptions() readOptions() end
 function M.onBeamNGEarthRebased() stage.onRebased() end
-function M.onExtensionUnloaded() pcall(loadMute, false) pcall(guard.release) pcall(regiontraffic.uninstall) rally.stop() stage.stop() end
+function M.onExtensionUnloaded() pcall(online.setEnabled, false) pcall(loadMute, false) pcall(guard.release) pcall(regiontraffic.uninstall) rally.stop() stage.stop() end
 -- el menú de recuperación del juego: «poner de pie» es un volcado (flip), lo demás una recuperación
 local flipAt = -10
 function M.onRecoveryPromptButtonPressed(id)

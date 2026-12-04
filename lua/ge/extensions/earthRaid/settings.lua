@@ -26,6 +26,7 @@ M.DEFAULTS = {
   notesLeadS = 4.5,              -- segundos de antelación con que se canta cada nota
   notesSafe = false,             -- notas prudentes: cada curva un grado más cerrada
   startHour = -1,                -- (26-nov) hora del rally al empezar: -1 la del juego; 0..23 esa hora (no obligar a correr de noche)
+  online = false,                -- (4-dic) Earth.Raid Online: conectar con el companion (opt-in; nada se envía si está apagado)
   performance = 'auto',          -- objetos con física (phys.lua): auto (según la calidad de BeamNG.Earth), low, medium, high
 }
 M.ENUMS = { performance = { auto = true, low = true, medium = true, high = true } }

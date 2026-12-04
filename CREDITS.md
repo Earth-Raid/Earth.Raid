@@ -11,3 +11,6 @@ El mod de voz independiente (mismos archivos, mismas rutas) no entra en conflict
 The standalone voice mod (same files, same paths) does not conflict with Earth.Raid.
 
 Descarga / Download: https://github.com/RamiS-RP/Earth.Raid/releases/latest
+
+## Earth.Raid Online
+- La idea del companion local (programa junto al juego que hace de puente a internet) y su protocolo de una línea JSON vienen de [Earth Rally](https://github.com/DeRamp/BeamNG.Earth.Rally) de DeRamp (licencia MIT).

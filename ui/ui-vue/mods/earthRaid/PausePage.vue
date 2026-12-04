@@ -68,6 +68,18 @@
         </span>
       </div>
       <p class="dim small">{{ t("perfHelp") }}</p>
+      <!-- (4-dic) Earth.Raid Online: el enlace con el companion -->
+      <div class="erp-toggle" @click="toggle('online')">
+        <span>{{ t("online") }}</span>
+        <span class="tg" :class="{ on: set.online }"><span class="knob"></span></span>
+      </div>
+      <div class="erp-online" v-if="set.online">
+        <span class="dot" :class="'st-' + onl.state"></span>
+        <span class="small">{{ t("on_" + onl.state) }}<template v-if="onl.companion"> · v{{ onl.companion }}</template></span>
+        <button v-if="onl.state !== 'ready'" class="erp-chip" @click="call('uiOnlineRetry')">{{ t("onlineRetry") }}</button>
+      </div>
+      <p class="dim small" v-if="set.online && onl.error">{{ onl.error }}</p>
+      <p class="dim small">{{ t("onlineHelp") }}</p>
       <p class="dim small">{{ t("pauseMore") }}</p>
     </template>
   </div>
@@ -95,6 +107,7 @@ const toggles = computed(() => {
   return k
 })
 
+const onl = computed(() => (s.value && s.value.online) || { state: "off" })
 const perfLevels = ["auto", "low", "medium", "high"]
 function refresh() { call("uiPeek") }
 function open(id) { call("uiOpen"); if (id) call("uiSelect", id) }
@@ -120,6 +133,9 @@ onMounted(refresh)
 }
 .erp-evinfo { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .erp-toggle { display: flex; justify-content: space-between; align-items: center; padding: 6px 2px; cursor: pointer; border-bottom: 1px solid rgba(255, 255, 255, 0.06); }
+.erp-online { display: flex; align-items: center; gap: 8px; padding: 2px 2px 4px;
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: #777; flex: 0 0 9px; }
+  .st-ready { background: #3fbf5f; } .st-noserver, .st-connecting { background: #e0a020; } .st-nocompanion { background: #d04040; } }
 .erp-perf { display: flex; justify-content: space-between; align-items: center; padding: 6px 2px; }
 .erp-chips { display: flex; gap: 4px; }
 .erp-chip { color: inherit; cursor: pointer; background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.14); border-radius: 4px; padding: 3px 10px;
