@@ -623,5 +623,5 @@ Los zips de esas versiones se pueden reconstruir desde el historial de git (las 
 
 **BeamNG.Earth Add-ons**
 
-Desde ese momento cualquiera puede instalarlo desde BeamNG.Earth → Add-ons → Add from GitHub → RamiS-RP/earth.raid.
+Desde ese momento cualquiera puede instalarlo desde BeamNG.Earth → Add-ons → Add from GitHub → Earth-Raid/Earth.Raid.
 

@@ -13,7 +13,7 @@ Esta carpeta NO entra en el zip del mod (`tools/package.sh` solo empaqueta las c
 | Carpeta | Qué es |
 |---|---|
 | `companion/` | `earth_raid_online.py`: un archivo, solo biblioteca estándar. Lo ejecuta BeamNG.Earth como add-on `companion`. |
-| `addon/` | Lo que va en el repo de release `RamiS-RP/Earth.Raid-Online` (con el `.py` como único asset de cada release). |
+| `addon/` | Lo que va en el repo de release `Earth-Raid/Earth.Raid-Online` (con el `.py` como único asset de cada release). |
 | `worker/` | El servidor: Cloudflare Worker (+ D1 y R2 más adelante). |
 
 ## Estado (F1, 4-dic-2026)
@@ -37,9 +37,9 @@ D1 y R2 se activan en `wrangler.toml` cuando lleguen F2/F3.
   con la ruta local del `.py` y `run: { "port": 47830 }`, reiniciar BeamNG.Earth y pulsar **Start** en Add-ons.
 - En el juego: Esc → Earth.Raid → Ajustes → **Online**. Estado esperado: «Conectado».
 
-## Release del companion (cuando exista el repo `RamiS-RP/Earth.Raid-Online`)
+## Release del companion (cuando exista el repo `Earth-Raid/Earth.Raid-Online`)
 Repo con `addon/README`, `addon/beamngEarth_addon.json` y LICENSE; cada release completa (no pre-release) lleva un único
-asset: `earth_raid_online.py`. Los jugadores: Add-ons → Add from GitHub → `RamiS-RP/Earth.Raid-Online` → Install → Start
+asset: `earth_raid_online.py`. Los jugadores: Add-ons → Add from GitHub → `Earth-Raid/Earth.Raid-Online` → Install → Start
 (+ «Start with BeamNG.Earth»).
 
 Créditos: la idea del companion viene de Earth Rally de DeRamp (MIT).
