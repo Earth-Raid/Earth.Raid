@@ -68,3 +68,9 @@ asset: `earth_raid_online.py`. Los jugadores: Add-ons → Add from GitHub → `E
 (+ «Start with BeamNG.Earth»).
 
 Créditos: la idea del companion viene de Earth Rally de DeRamp (MIT).
+
+## Texto no ASCII (4-dic-2026)
+El `jsonDecode` del juego no entiende los escapes `\uXXXX` (deja «u2013», «Ume\u00e5»…). `online.lua` los pasa a UTF-8
+antes de decodificar (`M.unescapeU`), así que funciona con el companion 0.2.0 publicado; el companion 0.2.1 (en el repo,
+sin publicar) ya manda UTF-8 directo (`ensure_ascii=False`). Probado en el juego con el servidor real: búsqueda, cerca de
+ti, instalar y quitar un rally de prueba (subido y borrado del servidor), logo idéntico.

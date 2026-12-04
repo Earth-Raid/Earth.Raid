@@ -30,7 +30,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-VERSION = "0.2.0"
+VERSION = "0.2.1"
 PROTO = 1
 PORT = 47830
 DEFAULT_SERVER = os.environ.get("EARTH_RAID_ONLINE", "https://earth-raid-online.beamng-earth-raid.workers.dev")
@@ -209,7 +209,8 @@ class Handler(socketserver.StreamRequestHandler):
         def answer(req):
             out = comp.handle(req)
             out["id"] = req.get("id") if isinstance(req, dict) else None
-            line = (json.dumps(out) + "\n").encode("utf-8")
+            # ensure_ascii=False: el jsonDecode del juego no entiende los escapes \\uXXXX (tildes, ñ, å, –)
+            line = (json.dumps(out, ensure_ascii=False) + "\n").encode("utf-8")
             with wlock:
                 try:
                     self.wfile.write(line)

@@ -29,9 +29,50 @@ local lastSig = nil
 
 local function logW(msg) local lg = rawget(_G, 'log') if lg then lg('W', 'earthRaid', 'online: ' .. msg) end end
 local function enc(v) return (rawget(_G, 'jsonEncode') or M._jsonEncode)(v) end
+
+-- (4-dic) El jsonDecode del juego no entiende los escapes \uXXXX (deja «u2013» en el texto) y el companion 0.2.0 los usa
+-- para todo lo que no es ASCII (tildes, ñ, å, guiones largos). Se pasan a UTF-8 antes de decodificar; las comillas y la
+-- barra invertida siguen escapadas y los controles pasan a su escape corto (\\t, \\n), para no romper el JSON.
+local function utf8char(cp)
+  local c = string.char
+  if cp < 0x80 then return c(cp)
+  elseif cp < 0x800 then return c(0xC0 + math.floor(cp / 0x40), 0x80 + cp % 0x40)
+  elseif cp < 0x10000 then return c(0xE0 + math.floor(cp / 0x1000), 0x80 + math.floor(cp / 0x40) % 0x40, 0x80 + cp % 0x40)
+  end
+  return c(0xF0 + math.floor(cp / 0x40000), 0x80 + math.floor(cp / 0x1000) % 0x40, 0x80 + math.floor(cp / 0x40) % 0x40, 0x80 + cp % 0x40)
+end
+local SHORT_ESC = { [8] = '\\b', [9] = '\\t', [10] = '\\n', [12] = '\\f', [13] = '\\r' }
+function M.unescapeU(s)
+  if not s:find('\\u', 1, true) then return s end
+  local out, i = {}, 1
+  while true do
+    local j = s:find('\\', i, true)
+    if not j then out[#out + 1] = s:sub(i) break end
+    out[#out + 1] = s:sub(i, j - 1)
+    local hex = s:sub(j + 1, j + 1) == 'u' and s:sub(j + 2, j + 5) or ''
+    if hex:match('^%x%x%x%x$') then
+      local cp, nexti = tonumber(hex, 16), j + 6
+      if cp >= 0xD800 and cp <= 0xDBFF and s:sub(nexti, nexti + 1) == '\\u' then
+        local lo = tonumber(s:sub(nexti + 2, nexti + 5), 16)
+        if lo and lo >= 0xDC00 and lo <= 0xDFFF then cp, nexti = 0x10000 + (cp - 0xD800) * 0x400 + (lo - 0xDC00), nexti + 6 end
+      end
+      if cp == 0x22 then out[#out + 1] = '\\"'
+      elseif cp == 0x5C then out[#out + 1] = '\\\\'
+      elseif cp < 0x20 then out[#out + 1] = SHORT_ESC[cp] or ' '
+      elseif cp >= 0xD800 and cp <= 0xDFFF then out[#out + 1] = '?'
+      else out[#out + 1] = utf8char(cp) end
+      i = nexti
+    else
+      out[#out + 1] = s:sub(j, j + 1)   -- otro escape (\" \\ \n ...): tal cual
+      i = j + 2
+    end
+  end
+  return table.concat(out)
+end
+
 local function dec(s)
   local f = rawget(_G, 'jsonDecode') or M._jsonDecode
-  local ok, v = pcall(f, s)
+  local ok, v = pcall(f, M.unescapeU(s))
   return ok and v or nil
 end
 
