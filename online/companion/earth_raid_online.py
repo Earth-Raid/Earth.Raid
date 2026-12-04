@@ -11,7 +11,10 @@ true|false, ...}. Cada petición se atiende en su hilo, así una respuesta lenta
 Fase F1 (4-dic-2026): hello y ping.
 Fase F2 (4-dic-2026): rallies.near, rallies.search, rallies.facets, rally.get y rally.package (el evento completo para
 instalarlo como paquete en el juego). Las consultas se guardan 5 minutos en memoria y los paquetes en disco (--data), así
-un paquete ya bajado se puede reinstalar sin conexión. F3 (leaderboard) se añadirá aquí.
+un paquete ya bajado se puede reinstalar sin conexión.
+Fase F3 (4-dic-2026): clasificaciones. player.get, player.nick, player.delete, run.submit y board.get. La identidad del
+piloto (id público + clave secreta) vive solo en --data/player.json; el mod nunca la ve. Las pasadas que no se pueden
+enviar (sin conexión) esperan en --data/pending.json y se reenvían cuando el servidor vuelve. Qué se envía: PRIVACY.md.
 
 Solo biblioteca estándar: lo ejecuta el Python de BeamNG.Earth como add-on de tipo "companion".
 Idea del companion basada en Earth Rally de DeRamp (MIT): https://github.com/DeRamp/BeamNG.Earth.Rally
@@ -30,7 +33,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-VERSION = "0.2.1"
+VERSION = "0.3.0"
 PROTO = 1
 PORT = 47830
 DEFAULT_SERVER = os.environ.get("EARTH_RAID_ONLINE", "https://earth-raid-online.beamng-earth-raid.workers.dev")
@@ -59,6 +62,26 @@ class Server:
         req = urllib.request.Request(self.url + path, headers={"User-Agent": "EarthRaidOnline/" + VERSION})
         with urllib.request.urlopen(req, timeout=HTTP_TIMEOUT_S, context=self.ctx) as r:
             return json.loads(r.read().decode("utf-8"))
+
+    def post(self, path, payload):
+        """POST JSON. Devuelve su JSON (también en 4xx); errores de red como {"ok": false, "offline": true}."""
+        if not self.url:
+            return {"ok": False, "error": "no server address", "offline": True}
+        data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        req = urllib.request.Request(self.url + path, data=data, method="POST", headers={
+            "User-Agent": "EarthRaidOnline/" + VERSION, "content-type": "application/json"})
+        try:
+            with urllib.request.urlopen(req, timeout=HTTP_TIMEOUT_S, context=self.ctx) as r:
+                return json.loads(r.read().decode("utf-8"))
+        except urllib.error.HTTPError as e:
+            try:
+                out = json.loads(e.read().decode("utf-8"))
+            except (OSError, ValueError):
+                out = {"ok": False, "error": "HTTP %d" % e.code}
+            out["http"] = e.code
+            return out
+        except (urllib.error.URLError, OSError, ValueError) as e:
+            return {"ok": False, "error": str(getattr(e, "reason", e)), "offline": True}
 
     def api(self, path, params=None):
         """GET al servidor. Devuelve su JSON (también en 4xx, que traen {"ok": false, "error"}); errores de red como
@@ -113,7 +136,9 @@ class Server:
 
 class Companion:
     OPS = {"hello": "hello", "ping": "ping", "rallies.near": "near", "rallies.search": "search",
-           "rallies.facets": "facets", "rally.get": "rally_get", "rally.package": "rally_package"}
+           "rallies.facets": "facets", "rally.get": "rally_get", "rally.package": "rally_package",
+           "player.get": "player_get", "player.nick": "player_nick", "player.delete": "player_delete",
+           "run.submit": "run_submit", "board.get": "board_get"}
 
     def __init__(self, server, data_dir):
         self.server = server
@@ -123,13 +148,16 @@ class Companion:
         self.started = time.time()
         self.cache = {}          # (path, params) -> (t, respuesta)
         self.cache_lock = threading.Lock()
+        self.me_file = os.path.join(data_dir, "player.json")
+        self.pending_file = os.path.join(data_dir, "pending.json")
+        self.me_lock = threading.Lock()
 
-    def query(self, path, params):
+    def query(self, path, params, ttl=QUERY_CACHE_S):
         key = (path, json.dumps(params, sort_keys=True))
         now = time.time()
         with self.cache_lock:
             hit = self.cache.get(key)
-            if hit and now - hit[0] < QUERY_CACHE_S:
+            if hit and now - hit[0] < ttl:
                 return hit[1]
         r = self.server.api(path, params)
         if r.get("ok"):
@@ -189,6 +217,105 @@ class Companion:
 
     def ping(self, req):
         return {"ok": True, "t": time.time()}
+
+    # ---- F3: clasificaciones ----------------------------------------------------------------------------------------
+    def _read(self, path, default):
+        try:
+            with open(path, encoding="utf-8") as f:
+                return json.load(f)
+        except (OSError, ValueError):
+            return default
+
+    def _write(self, path, data):
+        tmp = path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(data, f, ensure_ascii=False)
+        os.replace(tmp, path)
+
+    def me(self):
+        m = self._read(self.me_file, None)
+        return m if isinstance(m, dict) and m.get("playerId") and m.get("key") else None
+
+    def player_get(self, req):
+        m = self.me()
+        return {"ok": True, "registered": bool(m), "nick": m and m.get("nick"), "playerId": m and m.get("playerId"),
+                "pending": len(self._read(self.pending_file, []))}
+
+    def player_nick(self, req):
+        nick = str(req.get("nick") or "").strip()
+        with self.me_lock:
+            m = self.me()
+            if m:
+                r = self.server.post("/v1/player/nick", {"playerId": m["playerId"], "key": m["key"], "nick": nick})
+                if r.get("ok"):
+                    m["nick"] = r.get("nick", nick)
+                    self._write(self.me_file, m)
+            else:
+                r = self.server.post("/v1/player/register", {"nick": nick})
+                if r.get("ok"):
+                    self._write(self.me_file, {"playerId": r["playerId"], "key": r["key"], "nick": r["nick"]})
+        out = {k: v for k, v in r.items() if k != "key"}      # la clave no sale del companion
+        if r.get("ok"):
+            self.flush_pending()
+        return out
+
+    def player_delete(self, req):
+        with self.me_lock:
+            m = self.me()
+            if not m:
+                return {"ok": True, "deleted": None}
+            r = self.server.post("/v1/player/delete", {"playerId": m["playerId"], "key": m["key"]})
+            if r.get("ok") or r.get("http") == 401:
+                for f in (self.me_file, self.pending_file):
+                    try:
+                        os.remove(f)
+                    except OSError:
+                        pass
+                return {"ok": True, "deleted": m["playerId"]}
+            return r
+
+    def run_submit(self, req):
+        run = req.get("run")
+        if not isinstance(run, dict):
+            return {"ok": False, "error": "no run"}
+        m = self.me()
+        if not m:
+            return {"ok": False, "error": "no nick"}
+        r = self.server.post("/v1/run", {"playerId": m["playerId"], "key": m["key"], "run": run})
+        if r.get("offline"):
+            with self.me_lock:
+                pend = self._read(self.pending_file, [])
+                pend.append(run)
+                self._write(self.pending_file, pend[-50:])
+            return {"ok": False, "offline": True, "queued": True, "error": r.get("error")}
+        with self.cache_lock:
+            self.cache = {k: v for k, v in self.cache.items() if k[0] != "/v1/board"}
+        return r
+
+    def flush_pending(self):
+        """Reenvía las pasadas guardadas sin conexión (se llama al volver el servidor)."""
+        m = self.me()
+        with self.me_lock:
+            pend = self._read(self.pending_file, [])
+            if not m or not pend:
+                return 0
+            left = []
+            for run in pend:
+                r = self.server.post("/v1/run", {"playerId": m["playerId"], "key": m["key"], "run": run})
+                if r.get("offline"):
+                    left.append(run)
+            self._write(self.pending_file, left)
+        return len(pend) - len(left)
+
+    def board_get(self, req):
+        params = {k: req.get(k) for k in ("event", "stage", "class", "limit")}
+        r = self.query("/v1/board", params, ttl=30)
+        m = self.me()
+        if r.get("ok") and m:
+            r = dict(r)
+            r["rows"] = [dict(x, me=(x.get("playerId") == m["playerId"])) for x in r.get("rows", [])]
+            r["meId"] = m["playerId"]
+        return r
 
     def handle(self, req):
         op = req.get("op") if isinstance(req, dict) else None
@@ -259,6 +386,18 @@ def main(argv=None):
         log.error("port %d busy (is Earth.Raid Online already running?): %s", a.port, e)
         return 2
     tcp.companion = Companion(server, a.data)
+
+    def resend():  # (F3) pasadas guardadas sin conexión: se reenvían cuando el servidor vuelve a responder
+        while True:
+            time.sleep(HEALTH_EVERY_S)
+            if server.ok:
+                try:
+                    n = tcp.companion.flush_pending()
+                    if n:
+                        log.info("resent %d run(s)", n)
+                except Exception:
+                    log.exception("resend")
+    threading.Thread(target=resend, daemon=True).start()
     log.info("Earth.Raid Online %s on 127.0.0.1:%d, server %s", VERSION, a.port, server.url or "(none)")
     try:
         tcp.serve_forever(poll_interval=0.5)

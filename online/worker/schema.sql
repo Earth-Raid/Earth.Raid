@@ -33,3 +33,47 @@ CREATE TABLE IF NOT EXISTS packages (
   bytes     INTEGER NOT NULL,
   updated   INTEGER NOT NULL
 );
+
+-- ===== F3: clasificaciones (4-dic-2026). Ver PRIVACY.md del companion. =====
+-- Los tramos de cada evento del servidor, para validar las pasadas sin leer el paquete entero.
+CREATE TABLE IF NOT EXISTS stages (
+  event_id   TEXT NOT NULL,
+  stage_id   TEXT NOT NULL,          -- id del tramo en el sentido del archivo (el inverso es stage_id + 'R')
+  start_lat  REAL NOT NULL, start_lon REAL NOT NULL,
+  finish_lat REAL NOT NULL, finish_lon REAL NOT NULL,
+  length_m   REAL NOT NULL,
+  PRIMARY KEY (event_id, stage_id)
+);
+
+-- Pilotos: un apodo y la huella (sha-256) de una clave al azar que solo guarda el companion del jugador.
+CREATE TABLE IF NOT EXISTS players (
+  id         TEXT PRIMARY KEY,       -- público, al azar
+  nick       TEXT NOT NULL,
+  nick_lower TEXT NOT NULL UNIQUE,
+  key_hash   TEXT NOT NULL,
+  banned     INTEGER NOT NULL DEFAULT 0,
+  created    INTEGER NOT NULL
+);
+
+-- Pasadas. status: ok (cuenta) | suspect (no sale en la tabla hasta revisarla) | hidden (retirada a mano)
+CREATE TABLE IF NOT EXISTS runs (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  player_id   TEXT NOT NULL,
+  event_id    TEXT NOT NULL,
+  stage_id    TEXT NOT NULL,         -- tal cual lo guarda el mod: ss01, ss01R, ss05@3L
+  class       TEXT NOT NULL,         -- stock | open
+  vehicle     TEXT,
+  config      TEXT,
+  time        REAL NOT NULL,
+  penalty     REAL NOT NULL,
+  total       REAL NOT NULL,
+  split       REAL,
+  hardcore    INTEGER NOT NULL DEFAULT 0,
+  mod_version TEXT,
+  status      TEXT NOT NULL,
+  reasons     TEXT,
+  trace       TEXT,                  -- JSON [[lat, lon, t], ...] cada ~50 m, solo dentro del tramo
+  created     INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS runs_board ON runs (event_id, stage_id, class, status, total);
+CREATE INDEX IF NOT EXISTS runs_player ON runs (player_id, created);

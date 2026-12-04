@@ -81,3 +81,19 @@ ti, instalar y quitar un rally de prueba (subido y borrado del servidor), logo i
 con su logo, el icono `rally` y «Earth.Raid · N tramos · km · fecha». El panel «Actividades cercanas» del menú de pausa
 lo enseña con sus botones (Ver, Establecer ruta). `poiTick` mira cada 10 s si cambian los rallies cercanos y entonces
 vacía `gameplay_rawPois` y la caché de `freeroam_vueBigMap` (con el mapa cerrado). No necesita el companion.
+
+## F3a: clasificaciones (4-dic-2026, en el repo; falta desplegar)
+- D1 (`schema.sql`): `stages` (salida, meta y longitud de cada tramo, se rellena al subir los paquetes), `players` (id
+  público, apodo único, hash de la clave) y `runs` (pasadas con estado ok / suspect / hidden y la traza).
+- Worker 0.3.0: `POST /v1/player/register {nick}` → id + clave; `POST /v1/player/nick`, `POST /v1/player/delete`;
+  `POST /v1/run` (valida total, media ≤ 60 m/s, parcial, y la traza: salida y meta a ≤ 120 m, saltos ≤ 400 m, ≤ 90 m/s,
+  longitud 85–140 % del tramo y duración ≈ tiempo; si algo falla queda `suspect` y no sale en la tabla);
+  `GET /v1/board?event&stage&class=stock|open` (mejor pasada por piloto); admin `GET /v1/admin/runs?status`,
+  `POST /v1/admin/run/<id> {status}`. El tramo inverso es `<id>R` (salida y meta cambiadas); circuitos `<id>@NL`.
+- Companion 0.3.0: `player.get`, `player.nick` (registra la primera vez), `player.delete`, `run.submit` (sin conexión
+  queda en `pending.json` y se reenvía), `board.get` (marca tus filas con `me`). La clave solo vive en `player.json`.
+- Privacidad: `PRIVACY.md` (también en Earth.Raid-Online).
+- Probado en local (wrangler dev + D1): pasada buena, clave falsa, media imposible, atajo, inverso, tramo inexistente,
+  apodo repetido, Stock/Open, borrar datos, cola sin conexión.
+- Desplegar: aplicar las tablas nuevas de `schema.sql` en la D1, pegar el Worker 0.3.0, volver a subir los paquetes
+  (rellena `stages`) y publicar el companion v0.3.0.

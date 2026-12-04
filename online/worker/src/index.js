@@ -1,10 +1,10 @@
 // Earth.Raid Online: el servidor (Cloudflare Worker + D1). Ver claude/plan-earth-raid-online.md (Proyecto).
 // F1: /v1/health. F2: índice de rallies (cercanos, buscador, facetas) y paquetes para instalar en el juego.
-// F3 (leaderboard) irá en este mismo Worker.
+// F3: clasificaciones (pilotos con apodo y clave, pasadas validadas con su traza, tablas Stock/Open).
 //
 // Fuentes: solo se sirven las de env.SOURCES (por defecto "earthraid", los paquetes propios del mod). rally-maps
 // ('rallymaps') queda fuera hasta tener su permiso: aunque se suban datos suyos, no salen.
-const VERSION = "0.2.0"
+const VERSION = "0.3.0"
 
 const ID_RE = /^[a-z0-9][a-z0-9._-]{0,79}$/
 const MAX_BODY = 8 * 1024 * 1024
@@ -167,6 +167,15 @@ async function adminUpsert(req, env) {
       (e.surface || "").toLowerCase() || null, (e.type || "").toLowerCase() || null, e.centre[0], e.centre[1],
       num(e.radiusKm, null), num(e.stageCount, null), num(e.stageKm, null), JSON.stringify(e), now))
     if (eventText) {
+      // (F3) los tramos, para validar las pasadas sin leer el paquete
+      stmts.push(env.DB.prepare("DELETE FROM stages WHERE event_id = ?").bind(it.id))
+      for (const st of Array.isArray(it.event.stages) ? it.event.stages : []) {
+        const a = st && st.start, b = st && st.finish
+        if (!st || typeof st.id !== "string" || !Array.isArray(a) || !Array.isArray(b) || !(Number(st.lengthM) > 0)) continue
+        stmts.push(env.DB.prepare(
+          "INSERT OR REPLACE INTO stages (event_id, stage_id, start_lat, start_lon, finish_lat, finish_lon, length_m) VALUES (?, ?, ?, ?, ?, ?, ?)"
+        ).bind(it.id, st.id.slice(0, 40), +a[0], +a[1], +b[0], +b[1], +st.lengthM))
+      }
       stmts.push(env.DB.prepare(
         `INSERT INTO packages (id, event, logo_name, logo_b64, bytes, updated) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
          ON CONFLICT (id) DO UPDATE SET event = ?2, logo_name = ?3, logo_b64 = ?4, bytes = ?5, updated = ?6`
@@ -210,6 +219,160 @@ async function adminDelete(env, id) {
   return json({ ok: true, deleted: id })
 }
 
+// ---- F3: clasificaciones --------------------------------------------------------------------------------------------
+const NICK_RE = /^[\p{L}\p{N} _.\-]{3,20}$/u
+const STAGE_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,39}(@\d{1,2}L)?$/
+const CHECK = { maxAvgMs: 60, maxStepMs: 90, maxStepM: 400, endM: 120, minCover: 0.85, maxCover: 1.4, maxTrace: 3000 }
+
+async function sha256(text) {
+  const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text))
+  return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, "0")).join("")
+}
+const randomHex = (n) => [...crypto.getRandomValues(new Uint8Array(n))].map((b) => b.toString(16).padStart(2, "0")).join("")
+async function body(req, max = 1024 * 1024) {
+  if (Number(req.headers.get("content-length") || 0) > max) return null
+  try { const b = await req.json(); return b && typeof b === "object" ? b : null } catch { return null }
+}
+function cleanNick(n) { return typeof n === "string" ? n.trim().replace(/\s+/g, " ") : "" }
+
+async function player(env, b) {
+  if (!b || typeof b.playerId !== "string" || typeof b.key !== "string" || b.key.length < 32) return null
+  const p = await env.DB.prepare("SELECT * FROM players WHERE id = ?").bind(b.playerId).first()
+  if (!p || p.banned) return null
+  return p.key_hash === await sha256(b.key) ? p : null
+}
+
+async function register(req, env) {
+  const b = await body(req, 4096)
+  const nick = cleanNick(b && b.nick)
+  if (!NICK_RE.test(nick)) return fail(400, "nick")
+  const taken = await env.DB.prepare("SELECT 1 FROM players WHERE nick_lower = ?").bind(nick.toLowerCase()).first()
+  if (taken) return fail(409, "nick taken")
+  const id = "p_" + randomHex(8), key = randomHex(32)
+  await env.DB.prepare("INSERT INTO players (id, nick, nick_lower, key_hash, created) VALUES (?, ?, ?, ?, ?)")
+    .bind(id, nick, nick.toLowerCase(), await sha256(key), Math.floor(Date.now() / 1000)).run()
+  return json({ ok: true, playerId: id, key, nick })
+}
+
+async function setNick(req, env) {
+  const b = await body(req, 4096)
+  const p = await player(env, b)
+  if (!p) return fail(401, "unauthorized")
+  const nick = cleanNick(b.nick)
+  if (!NICK_RE.test(nick)) return fail(400, "nick")
+  const other = await env.DB.prepare("SELECT id FROM players WHERE nick_lower = ?").bind(nick.toLowerCase()).first()
+  if (other && other.id !== p.id) return fail(409, "nick taken")
+  await env.DB.prepare("UPDATE players SET nick = ?, nick_lower = ? WHERE id = ?").bind(nick, nick.toLowerCase(), p.id).run()
+  return json({ ok: true, nick })
+}
+
+// borrar al piloto y todas sus pasadas (lo pide el propio jugador desde el juego)
+async function deletePlayer(req, env) {
+  const p = await player(env, await body(req, 4096))
+  if (!p) return fail(401, "unauthorized")
+  await env.DB.batch([env.DB.prepare("DELETE FROM runs WHERE player_id = ?").bind(p.id),
+    env.DB.prepare("DELETE FROM players WHERE id = ?").bind(p.id)])
+  return json({ ok: true, deleted: p.id })
+}
+
+// comprobaciones de una pasada: devuelve la lista de motivos (vacía = ok)
+function checkRun(r, st) {
+  const why = []
+  const laps = Number((r.stageId.match(/@(\d+)L$/) || [])[1] || 1)
+  const reverse = /R(@\d+L)?$/.test(r.stageId) && !st.exact
+  const start = reverse ? [st.finish_lat, st.finish_lon] : [st.start_lat, st.start_lon]
+  const finish = reverse ? [st.start_lat, st.start_lon] : [st.finish_lat, st.finish_lon]
+  const len = st.length_m * laps
+  if (Math.abs(r.time + r.penalty - r.total) > 0.05) why.push("total")
+  if (len / r.time > CHECK.maxAvgMs) why.push("avg speed")
+  if (r.split != null && !(r.split > 0 && r.split < r.time)) why.push("split")
+  const t = r.trace
+  if (!Array.isArray(t) || t.length < 2) { why.push("no trace"); return why }
+  const m = (a, b) => haversineKm(a[0], a[1], b[0], b[1]) * 1000
+  if (m(t[0], start) > CHECK.endM) why.push("trace start")
+  if (laps === 1 && m(t[t.length - 1], finish) > CHECK.endM) why.push("trace finish")
+  let dist = 0
+  for (let i = 1; i < t.length; i++) {
+    const d = m(t[i - 1], t[i]), dt = t[i][2] - t[i - 1][2]
+    dist += d
+    if (!(dt >= 0)) { why.push("trace time"); break }
+    if (d > CHECK.maxStepM) { why.push("trace jump"); break }
+    if (dt > 0 && d / dt > CHECK.maxStepMs) { why.push("trace speed"); break }
+  }
+  if (dist < len * CHECK.minCover || dist > len * CHECK.maxCover) why.push("trace length")
+  const span = t[t.length - 1][2] - t[0][2]
+  if (Math.abs(span - r.time) > Math.max(5, r.time * 0.05)) why.push("trace duration")
+  return why
+}
+
+async function submitRun(req, env) {
+  const b = await body(req, 512 * 1024)
+  const p = await player(env, b)
+  if (!p) return fail(401, "unauthorized")
+  const r = b.run || {}
+  const num = (v) => (typeof v === "number" && Number.isFinite(v) ? v : NaN)
+  const run = { eventId: String(r.eventId || ""), stageId: String(r.stageId || ""), cls: r.class === "stock" ? "stock" : "open",
+    time: num(r.time), penalty: num(r.penalty ?? 0), total: num(r.total), split: r.split == null ? null : num(r.split),
+    trace: Array.isArray(r.trace) ? r.trace.slice(0, CHECK.maxTrace) : null }
+  if (!ID_RE.test(run.eventId) || !STAGE_RE.test(run.stageId)) return fail(400, "ids")
+  if (!(run.time > 5 && run.time < 6 * 3600) || !(run.penalty >= 0 && run.penalty < 3600) || !(run.total > 0)) return fail(400, "times")
+  if (run.trace && !run.trace.every((x) => Array.isArray(x) && x.length >= 3 && x.every((v) => typeof v === "number" && Number.isFinite(v))))
+    return fail(400, "trace")
+  const base = run.stageId.replace(/@\d+L$/, "")
+  let st = await env.DB.prepare("SELECT * FROM stages WHERE event_id = ? AND stage_id = ?").bind(run.eventId, base).first()
+  if (st) st.exact = true
+  else if (base.endsWith("R")) st = await env.DB.prepare("SELECT * FROM stages WHERE event_id = ? AND stage_id = ?").bind(run.eventId, base.slice(0, -1)).first()
+  if (!st) return fail(404, "unknown stage")
+  const reasons = checkRun(run, st)
+  const status = reasons.length ? "suspect" : "ok"
+  const res = await env.DB.prepare(
+    `INSERT INTO runs (player_id, event_id, stage_id, class, vehicle, config, time, penalty, total, split, hardcore, mod_version,
+       status, reasons, trace, created) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+  ).bind(p.id, run.eventId, run.stageId, run.cls, String(r.vehicle || "").slice(0, 80), String(r.config || "").slice(0, 120),
+    run.time, run.penalty, run.total, run.split, r.hardcore ? 1 : 0, String(r.modVersion || "").slice(0, 20), status,
+    reasons.join(",") || null, run.trace ? JSON.stringify(run.trace) : null, Math.floor(Date.now() / 1000)).run()
+  let rank = null
+  if (status === "ok") {
+    rank = 1 + (await env.DB.prepare(
+      `SELECT COUNT(*) AS n FROM (SELECT player_id, MIN(total) AS best FROM runs WHERE event_id = ? AND stage_id = ? AND class = ?
+         AND status = 'ok' GROUP BY player_id) WHERE best < ? AND player_id != ?`
+    ).bind(run.eventId, run.stageId, run.cls, run.total, p.id).first("n"))
+  }
+  return json({ ok: true, runId: res.meta && res.meta.last_row_id, status, reasons, rank })
+}
+
+async function board(env, q) {
+  const ev = q.get("event") || "", stage = q.get("stage") || "", cls = q.get("class") === "stock" ? "stock" : "open"
+  if (!ID_RE.test(ev) || !STAGE_RE.test(stage)) return fail(400, "ids")
+  const limit = clamp(Math.floor(num(q.get("limit"), 50)), 1, 200)
+  const { results } = await env.DB.prepare(
+    `SELECT p.id AS playerId, p.nick, r.total, r.time, r.penalty, r.vehicle, r.hardcore, r.created
+       FROM runs r JOIN players p ON p.id = r.player_id
+      WHERE r.id IN (SELECT (SELECT id FROM runs r2 WHERE r2.player_id = b.player_id AND r2.event_id = ?1 AND r2.stage_id = ?2
+                             AND r2.class = ?3 AND r2.status = 'ok' ORDER BY r2.total, r2.created LIMIT 1)
+                       FROM (SELECT DISTINCT player_id FROM runs WHERE event_id = ?1 AND stage_id = ?2 AND class = ?3 AND status = 'ok') b)
+        AND p.banned = 0
+      ORDER BY r.total, r.created LIMIT ?4`
+  ).bind(ev, stage, cls, limit).all()
+  return json({ ok: true, event: ev, stage, class: cls, rows: results.map((x, i) => ({ rank: i + 1, ...x })) }, 200, 30)
+}
+
+async function adminRuns(env, q) {
+  const status = q.get("status") || "suspect"
+  const { results } = await env.DB.prepare(
+    `SELECT r.id, r.player_id, p.nick, r.event_id, r.stage_id, r.class, r.vehicle, r.total, r.status, r.reasons, r.created
+       FROM runs r LEFT JOIN players p ON p.id = r.player_id WHERE r.status = ? ORDER BY r.created DESC LIMIT 200`
+  ).bind(status).all()
+  return json({ ok: true, runs: results })
+}
+
+async function adminRunStatus(req, env, id) {
+  const b = await body(req, 4096)
+  if (!b || !["ok", "suspect", "hidden"].includes(b.status)) return fail(400, "status")
+  await env.DB.prepare("UPDATE runs SET status = ? WHERE id = ?").bind(b.status, Number(id)).run()
+  return json({ ok: true, id: Number(id), status: b.status })
+}
+
 // ---- rutas ------------------------------------------------------------------------------------------------------------
 
 export default {
@@ -230,12 +393,22 @@ export default {
         if (path === "/v1/rallies/facets") return await facets(env)
         const r = path.match(/^\/v1\/rally\/([^/]+)(\/package)?$/)
         if (r) return await getRally(env, decodeURIComponent(r[1]), !!r[2])
+        if (path === "/v1/board") return await board(env, url.searchParams)
+      }
+      if (m === "POST") {
+        if (path === "/v1/player/register") return await register(req, env)
+        if (path === "/v1/player/nick") return await setNick(req, env)
+        if (path === "/v1/player/delete") return await deletePlayer(req, env)
+        if (path === "/v1/run") return await submitRun(req, env)
       }
       if (path.startsWith("/v1/admin/")) {
         if (!authorized(req, env)) return fail(401, "unauthorized")
         if (m === "POST" && path === "/v1/admin/rallies") return await adminUpsert(req, env)
         if (m === "GET" && path === "/v1/admin/rallies") return await adminList(env, url.searchParams)
         if (m === "GET" && path === "/v1/admin/stats") return await adminStats(env)
+        if (m === "GET" && path === "/v1/admin/runs") return await adminRuns(env, url.searchParams)
+        const rs = path.match(/^\/v1\/admin\/run\/(\d+)$/)
+        if (m === "POST" && rs) return await adminRunStatus(req, env, rs[1])
         const d = path.match(/^\/v1\/admin\/rally\/([^/]+)$/)
         if (m === "DELETE" && d) return await adminDelete(env, decodeURIComponent(d[1]))
       }
