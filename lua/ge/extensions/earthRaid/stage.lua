@@ -23,6 +23,7 @@ local clean = require('earthRaid/clean')
 local winter = require('earthRaid/winter')
 local bridges = require('earthRaid/bridges')
 local roadmesh = require('earthRaid/roadmesh')
+local board = require('earthRaid/board')     -- (F3b) clasificaciones online: clase del coche y traza
 local M = {}
 -- metas adelantadas a mano (evento/tramo -> metros), para paquetes importados que se regeneran (MARK:finish-back-v1)
 M.FINISH_BACK = {
@@ -915,7 +916,8 @@ function M.start(ev, st, info)
     surface = st.surface or ev.surface, stageNumber = info and info.number, stageCount = info and info.count,
     phase = 'approach', time = 0, penalty = 0, penalties = {}, hint = 1, along = 0, splitAt = splitAt, splitTime = nil,
     stagingLeft = M.STAGING_S, countdown = M.COUNTDOWN_S, distM = nil, staged = false, best = M.best(ev.id, st.id),
-    opt = opt, reliefTimer = 0, reliefSeen = {}, saidWarn = {}, saidCount = {}, wall = 0, vehicle = vehicleName() }
+    opt = opt, reliefTimer = 0, reliefSeen = {}, saidWarn = {}, saidCount = {}, wall = 0, vehicle = vehicleName(),
+    reverse = st.reverse == true }
   pacenotes.safe = opt.notesSafe == true
   local okN, notes = pcall(pacenotes.generate, t, hazards)
   S.notes = okN and notes or {}
@@ -1916,6 +1918,10 @@ function M.update(dtSim, dtReal)
     elseif S.opt.voice and c >= 1 and c <= 5 and not S.saidCount[c] then S.saidCount[c] = true audio.say({ 'system_countdown' .. c }, true) end
     local function go(falseStart)
       S.phase, S.time, S.hint = 'running', 0, 1
+      -- (F3b) clasificaciones: la clase del coche al salir y el primer punto de la traza
+      local okC, cls = pcall(board.classify)
+      S.cls = okC and cls or nil
+      pcall(board.traceStart, p.lat, p.lon, t.total * math.max(1, S.laps or 1))
       pcall(props.releasePark)   -- el tramo empieza: el parque de asistencia fuera (memoria)
       if falseStart and S.opt.falseStart then
         penalise('falseStart', M.FALSE_START_S)
@@ -1936,6 +1942,7 @@ function M.update(dtSim, dtReal)
     elseif S.countdown <= 0 then go(false) end
   elseif S.phase == 'running' then
     S.time = S.time + dtSim
+    board.traceSample(p.lat, p.lon, S.time)
     local along, lateral, i = geo.project(t, x, y, S.hint)
     if along >= S.along - 30 then S.along, S.hint = math.max(S.along, along), i end
     -- entre la meta y la salida de un circuito (vuelta nueva): sin notas hasta volver al trazado
@@ -1975,6 +1982,17 @@ function M.update(dtSim, dtReal)
       guide.clear()
       S.newBest = saveResult()
       S.best = M.best(S.eventId, resultId())
+      -- (F3b) la pasada para la clasificación online (main.lua la envía si Online está listo)
+      do
+        local trace = board.traceEnd(p.lat, p.lon, S.time)
+        local okF, fin = pcall(board.classify)
+        if M.onFinished then
+          local sid = S.stageId .. (S.reverse and 'R' or '') .. ((S.laps or 1) > 1 and ('@' .. S.laps .. 'L') or '')
+          local okR, run = pcall(board.run, { eventId = S.eventId, stageId = sid, time = S.time, penalty = S.penalty,
+            split = S.splitTime, trace = trace, hardcore = S.opt.hardcore == true }, S.cls, okF and fin or nil)
+          if okR then pcall(M.onFinished, run) end
+        end
+      end
       if S.session and S.session.onFinish then
         pcall(S.session.onFinish, { time = S.time, penalty = S.penalty, penalties = S.penalties, split = S.splitTime })
       end

@@ -79,6 +79,18 @@
         <button v-if="onl.state !== 'ready'" class="erp-chip" @click="call('uiOnlineRetry')">{{ t("onlineRetry") }}</button>
       </div>
       <p class="dim small" v-if="set.online && onl.error">{{ onl.error }}</p>
+      <!-- (5-dic, F3b) clasificaciones online: el apodo (sin él no se envía nada) y borrar mis datos -->
+      <template v-if="set.online && onl.state === 'ready'">
+        <div class="erp-nick">
+          <span class="small">{{ t("onNick") }}</span>
+          <input v-model="nick" :placeholder="onl.nick || t('onNickPh')" maxlength="20" @focus="typing(true)" @blur="typing(false)" @keyup.enter="saveNick" />
+          <button class="erp-chip" @click="saveNick">{{ t("onNickSave") }}</button>
+        </div>
+        <p class="dim small">{{ onl.nick ? t("onNickOn", { n: onl.nick }) : t("onNickHelp") }}</p>
+        <p class="small" v-if="onl.msg" :class="{ red: onl.msgErr }">{{ onl.msg }}</p>
+        <p class="small" v-if="onl.last">{{ lastRun }}</p>
+        <button v-if="onl.nick" class="erp-chip erp-del" :class="{ armed: onl.delArm }" @click="call('uiOnlineDelete')">{{ t("onDelete") }}</button>
+      </template>
       <p class="dim small">{{ t("onlineHelp") }}</p>
       <p class="dim small">{{ t("pauseMore") }}</p>
     </template>
@@ -86,10 +98,11 @@
 </template>
 
 <script setup>
-import { computed, onMounted } from "vue"
+import { computed, onMounted, ref } from "vue"
 import { BngButton, ACCENTS } from "@/common/components/base"
 import { useEvents } from "@/services/events"
-import { state, call, onState, list, t, km, dist } from "./store.js"
+
+import { state, call, onState, list, t, km, dist, typing } from "./store.js"
 
 const props = defineProps({ page: { type: String, default: "events" } })
 useEvents().on("EarthRaidState", m => onState(m))
@@ -109,6 +122,18 @@ const toggles = computed(() => {
 
 const onl = computed(() => (s.value && s.value.online) || { state: "off" })
 const perfLevels = ["auto", "low", "medium", "high"]
+const nick = ref("")
+function saveNick() { const n = nick.value.trim(); if (n) { call("uiOnlineNick", n); nick.value = "" } }
+function clock(sec) { const m = Math.floor(sec / 60), r = (sec - m * 60).toFixed(2).padStart(5, "0"); return m + ":" + r }
+const lastRun = computed(() => {
+  const l = onl.value.last
+  if (!l) return ""
+  const head = (l.class === "stock" ? "Stock" : "Open") + " · " + clock(l.total || 0) + " · "
+  if (l.queued) return head + t("onRunQueued")
+  if (!l.ok) return head + t("onRunError") + (l.error ? ": " + l.error : "")
+  if (l.status === "suspect") return head + t("onRunSuspect")
+  return head + t("onRunOk", { n: l.rank || "?" })
+})
 function refresh() { call("uiPeek") }
 function open(id) { call("uiOpen"); if (id) call("uiSelect", id) }
 function openImport() { call("uiOpen"); call("uiImportOpen", true) }
@@ -138,6 +163,10 @@ onMounted(refresh)
   .st-ready { background: #3fbf5f; } .st-noserver, .st-connecting { background: #e0a020; } .st-nocompanion { background: #d04040; } }
 .erp-perf { display: flex; justify-content: space-between; align-items: center; padding: 6px 2px; }
 .erp-chips { display: flex; gap: 4px; }
+.erp-nick { display: flex; align-items: center; gap: 8px; padding: 2px;
+  input { flex: 1; min-width: 0; color: #fff; background: rgba(0, 0, 0, 0.35); border: 1px solid rgba(255, 255, 255, 0.2); border-radius: 4px; padding: 3px 8px; } }
+.erp-del { align-self: flex-start; &.armed { border-color: #d04040; background: rgba(208, 64, 64, 0.25); } }
+.red { color: #ff7a6a; }
 .erp-chip { color: inherit; cursor: pointer; background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.14); border-radius: 4px; padding: 3px 10px;
   &.on { background: #ff6600; border-color: #ff6600; color: #111; font-weight: 700; } }
 .tg { position: relative; width: 36px; height: 18px; border-radius: 9px; background: #555; flex: 0 0 36px;

@@ -608,7 +608,7 @@ local function buildModel()
     pos = lat and { lat = lat, lon = lon } or nil, proposalId = S.proposal and S.proposal.event.id or nil,
     target = S.target, events = {}, total = #S.index.events,
     facets = { country = {}, type = {}, category = {}, surface = {}, status = {} },
-    settings = settings.get(), voicepacks = settings.voicepacks(), today = os.date('%Y-%m-%d'), online = online.model(),
+    settings = settings.get(), voicepacks = settings.voicepacks(), today = os.date('%Y-%m-%d'), online = M.onlineModel(),
     racingLineMod = guide.racingLineAvailable(), hotwMod = M.hasHotw(), recMods = M.recommendedState(),
     importDir = M.IMPORT_DIR, packDirs = M.PACK_DIRS, imports = U.importOpen and M.importsModel() or nil,
     importOpen = U.importOpen or false, pre = S.pre and { kind = S.pre.kind, eventId = S.pre.eventId, stageId = S.pre.stageId, reverse = S.pre.reverse,
@@ -787,6 +787,75 @@ function M.importsModel()
   return out
 end
 function M.uiOnlineRetry() online.retry() end
+
+-- ---- (F3b) clasificaciones online: apodo, borrar mis datos y envío de las pasadas --------------------------------------
+-- El apodo y la clave viven en el companion (player.json); aquí solo el apodo para mostrarlo y la última pasada enviada.
+local OP = { player = nil, asked = false, msg = nil, err = false, last = nil, delArm = 0 }
+
+function M.onlineModel()
+  local m = online.model()
+  m.nick = OP.player and OP.player.nick or nil
+  m.msg, m.msgErr, m.last, m.delArm = OP.msg, OP.err, OP.last, OP.delArm > os.clock()
+  return m
+end
+
+local function playerAsk()
+  OP.asked = true
+  online.request('player.get', {}, function(r)
+    OP.player = r and r.ok and r.nick and { nick = r.nick } or nil
+    M.publishState()
+  end)
+end
+
+local function onlineMsg(text, err) OP.msg, OP.err = text, err == true M.publishState() end
+
+function M.uiOnlineNick(nick)
+  nick = type(nick) == 'string' and nick:gsub('^%s+', ''):gsub('%s+$', '') or ''
+  if #nick < 3 or #nick > 20 then return onlineMsg(spanish() and 'El apodo: de 3 a 20 caracteres' or 'Nickname: 3 to 20 characters', true) end
+  local sent = online.request('player.nick', { nick = nick }, function(r)
+    if r and r.ok then
+      OP.player = { nick = r.nick or nick }
+      onlineMsg((spanish() and '✓ Apodo guardado: ' or '✓ Nickname saved: ') .. (r.nick or nick))
+    elseif r and (r.http == 409 or tostring(r.error):find('taken')) then
+      onlineMsg(spanish() and 'Ese apodo ya lo usa otro piloto' or 'That nickname is taken', true)
+    else
+      onlineMsg((spanish() and 'No se pudo guardar: ' or 'Could not save: ') .. tostring(r and r.error or '?'), true)
+    end
+  end)
+  if not sent then onlineMsg(spanish() and 'Sin conexión con el companion' or 'Companion not connected', true) end
+end
+
+-- borrar mis datos online: hace falta pulsar dos veces (en 5 s), sin ventanas del navegador
+function M.uiOnlineDelete()
+  if OP.delArm <= os.clock() then
+    OP.delArm = os.clock() + 5
+    return onlineMsg(spanish() and 'Pulsa otra vez para borrar tu apodo y todos tus tiempos online' or 'Press again to delete your nickname and all your online times', true)
+  end
+  OP.delArm = 0
+  local sent = online.request('player.delete', {}, function(r)
+    if r and r.ok then
+      OP.player, OP.last = nil, nil
+      onlineMsg(spanish() and '✓ Tus datos online se han borrado' or '✓ Your online data has been deleted')
+    else
+      onlineMsg((spanish() and 'No se pudo borrar: ' or 'Could not delete: ') .. tostring(r and r.error or '?'), true)
+    end
+  end)
+  if not sent then onlineMsg(spanish() and 'Sin conexión con el companion' or 'Companion not connected', true) end
+end
+
+-- stage.lua, al cruzar la meta: la pasada (board.run). Solo con Online listo y apodo puesto.
+local function submitRun(run)
+  if not (settings.get().online == true and online.model().state == 'ready' and OP.player) then return end
+  run.modVersion = M.VERSION
+  online.request('run.submit', { run = run }, function(r)
+    OP.last = { eventId = run.eventId, stageId = run.stageId, class = run.class, total = run.total,
+      ok = r and r.ok == true, status = r and r.status, rank = r and r.rank, queued = r and r.queued == true,
+      error = r and not r.ok and not r.queued and tostring(r.error or '?') or nil }
+    log('I', 'earthRaid', ('online: run %s/%s %s %.2f -> %s'):format(run.eventId, run.stageId, run.class, run.total,
+      r and r.ok and tostring(r.status) .. ' #' .. tostring(r.rank) or tostring(r and (r.queued and 'queued' or r.error))))
+    M.publishState()
+  end)
+end
 function M.uiImportOpen(on)
   U.importOpen = on ~= false
   if U.importOpen then pcall(M.importAll, false) end
@@ -1723,7 +1792,13 @@ function M.onExtensionLoaded()
   if settings.get().recModsAuto ~= false then pcall(M.enableRecommended) pcall(M.enableVoiceMods) end
   S.earthLevel = M.isEarthLevel()
   online.MOD_VERSION = M.VERSION
-  online.onChange = function() M.publishState() end
+  online.onChange = function()
+    -- (F3b) al conectar, el apodo guardado en el companion; al desconectar se vuelve a pedir la próxima vez
+    local st = online.model().state
+    if st == 'ready' and not OP.asked then playerAsk() elseif st ~= 'ready' then OP.asked = false end
+    M.publishState()
+  end
+  stage.onFinished = submitRun
   pcall(online.setEnabled, settings.get().online == true)
   log('I', TAG, 'Earth.Raid ' .. M.VERSION .. ' loaded (' .. S.reason .. ')')
 end
