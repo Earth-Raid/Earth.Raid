@@ -131,7 +131,8 @@ const lastRun = computed(() => {
   const head = (l.class === "stock" ? "Stock" : "Open") + " · " + clock(l.total || 0) + " · "
   if (l.queued) return head + t("onRunQueued")
   if (!l.ok) return head + t("onRunError") + (l.error ? ": " + l.error : "")
-  if (l.status === "suspect") return head + t("onRunSuspect")
+  if (l.status === "provisional" || l.status === "suspect") return head + t("onRunSuspect")
+  if (l.status === "rejected") return head + t("onRunRejected")
   return head + t("onRunOk", { n: l.rank || "?" })
 })
 function refresh() { call("uiPeek") }

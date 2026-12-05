@@ -82,14 +82,19 @@ con su logo, el icono `rally` y «Earth.Raid · N tramos · km · fecha». El pa
 lo enseña con sus botones (Ver, Establecer ruta). `poiTick` mira cada 10 s si cambian los rallies cercanos y entonces
 vacía `gameplay_rawPois` y la caché de `freeroam_vueBigMap` (con el mapa cerrado). No necesita el companion.
 
-## F3a: clasificaciones (4-dic-2026, en el repo; falta desplegar)
+## F3: clasificaciones (desplegado 5-dic-2026)
 - D1 (`schema.sql`): `stages` (salida, meta y longitud de cada tramo, se rellena al subir los paquetes), `players` (id
-  público, apodo único, hash de la clave) y `runs` (pasadas con estado ok / suspect / hidden y la traza).
-- Worker 0.3.0: `POST /v1/player/register {nick}` → id + clave; `POST /v1/player/nick`, `POST /v1/player/delete`;
-  `POST /v1/run` (valida total, media ≤ 60 m/s, parcial, y la traza: salida y meta a ≤ 120 m, saltos ≤ 400 m, ≤ 90 m/s,
-  longitud 85–140 % del tramo y duración ≈ tiempo; si algo falla queda `suspect` y no sale en la tabla);
-  `GET /v1/board?event&stage&class=stock|open` (mejor pasada por piloto); admin `GET /v1/admin/runs?status`,
-  `POST /v1/admin/run/<id> {status}`. El tramo inverso es `<id>R` (salida y meta cambiadas); circuitos `<id>@NL`.
+  público, apodo único, hash de la clave, `banned`) y `runs` (pasadas con estado ok / provisional / rejected / hidden y la traza).
+- Worker 0.4.0: `POST /v1/player/register {nick}` → id + clave; `POST /v1/player/nick`, `POST /v1/player/delete`;
+  `GET /v1/board?event&stage&class=stock|open` (mejor pasada por piloto; las provisionales salen marcadas y sin puesto);
+  admin `GET /v1/admin/runs?status`, `POST /v1/admin/run/<id> {status}`, `POST /v1/admin/player/<id> {banned}`.
+  El tramo inverso es `<id>R` (salida y meta cambiadas); circuitos `<id>@NL`.
+- `POST /v1/run`, **validación automática sin revisión manual** (0.4.0):
+  - `rejected` (imposible, no se publica): total ≠ tiempo + penalización, media > 60 m/s, sin traza, saltos > 400 m o
+    > 90 m/s, salida o meta a > 600 m, recorrido < 60 % o > 200 % del tramo, duración de la traza ≠ tiempo.
+  - `provisional` (en la tabla marcada, sin puesto): más de un 15 % mejor que el récord confirmado con ≥ 3 pilotos.
+    Se confirma sola si el mismo piloto repite un tiempo a ±3 % o si otro piloto confirmado anda a ≤ 5 %.
+  - `ok`: el resto. Salida de emergencia: bloquear un piloto (`banned`) oculta todas sus pasadas.
 - Companion 0.3.0: `player.get`, `player.nick` (registra la primera vez), `player.delete`, `run.submit` (sin conexión
   queda en `pending.json` y se reenvía), `board.get` (marca tus filas con `me`). La clave solo vive en `player.json`.
 - Privacidad: `PRIVACY.md` (también en Earth.Raid-Online).

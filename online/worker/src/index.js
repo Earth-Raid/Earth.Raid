@@ -4,7 +4,7 @@
 //
 // Fuentes: solo se sirven las de env.SOURCES (por defecto "earthraid", los paquetes propios del mod). rally-maps
 // ('rallymaps') queda fuera hasta tener su permiso: aunque se suban datos suyos, no salen.
-const VERSION = "0.3.0"
+const VERSION = "0.4.0"
 
 const ID_RE = /^[a-z0-9][a-z0-9._-]{0,79}$/
 const MAX_BODY = 8 * 1024 * 1024
@@ -222,7 +222,13 @@ async function adminDelete(env, id) {
 // ---- F3: clasificaciones --------------------------------------------------------------------------------------------
 const NICK_RE = /^[\p{L}\p{N} _.\-]{3,20}$/u
 const STAGE_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,39}(@\d{1,2}L)?$/
-const CHECK = { maxAvgMs: 60, maxStepMs: 90, maxStepM: 400, endM: 120, minCover: 0.85, maxCover: 1.4, maxTrace: 3000 }
+const CHECK = { maxAvgMs: 60, maxStepMs: 90, maxStepM: 400, endM: 600, minCover: 0.6, maxCover: 2.0, maxTrace: 3000 }
+// (0.4.0, 5-dic) Validación automática, sin revisión manual: 'ok' (a la tabla), 'provisional' (en la tabla marcada, sin
+// puesto, hasta que algo la respalde) y 'rejected' (imposible: no se publica). Una provisional se confirma sola si el mismo
+// piloto repite un tiempo parecido (CONFIRM.self) o si otro piloto confirmado anda cerca (CONFIRM.others).
+// Provisional por ahora: un tiempo mucho mejor que el récord confirmado cuando ya hay pilotos (OUTLIER).
+const OUTLIER = { minPlayers: 3, faster: 0.15 }
+const CONFIRM = { self: 0.03, others: 0.05 }
 
 async function sha256(text) {
   const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text))
@@ -324,13 +330,29 @@ async function submitRun(req, env) {
   else if (base.endsWith("R")) st = await env.DB.prepare("SELECT * FROM stages WHERE event_id = ? AND stage_id = ?").bind(run.eventId, base.slice(0, -1)).first()
   if (!st) return fail(404, "unknown stage")
   const reasons = checkRun(run, st)
-  const status = reasons.length ? "suspect" : "ok"
+  let status = reasons.length ? "rejected" : "ok"
+  if (status === "ok") {
+    // ¿mucho mejor que el récord confirmado, con pilotos suficientes? provisional hasta que algo lo respalde
+    const rec = await env.DB.prepare(
+      `SELECT MIN(total) AS best, COUNT(DISTINCT player_id) AS n FROM runs WHERE event_id = ? AND stage_id = ? AND class = ?
+         AND status = 'ok' AND player_id != ?`
+    ).bind(run.eventId, run.stageId, run.cls, p.id).first()
+    if (rec && rec.n >= OUTLIER.minPlayers && rec.best && run.total < rec.best * (1 - OUTLIER.faster)) {
+      status = "provisional"; reasons.push("outlier")
+    }
+  }
   const res = await env.DB.prepare(
     `INSERT INTO runs (player_id, event_id, stage_id, class, vehicle, config, time, penalty, total, split, hardcore, mod_version,
        status, reasons, trace, created) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
   ).bind(p.id, run.eventId, run.stageId, run.cls, String(r.vehicle || "").slice(0, 80), String(r.config || "").slice(0, 120),
     run.time, run.penalty, run.total, run.split, r.hardcore ? 1 : 0, String(r.modVersion || "").slice(0, 20), status,
     reasons.join(",") || null, run.trace ? JSON.stringify(run.trace) : null, Math.floor(Date.now() / 1000)).run()
+  // con un tiempo nuevo, las provisionales de ese tramo pueden quedar respaldadas
+  await confirmProvisional(env, run.eventId, run.stageId, run.cls)
+  if (status === "provisional") {
+    const now = await env.DB.prepare("SELECT status FROM runs WHERE id = ?").bind(res.meta && res.meta.last_row_id).first("status")
+    if (now) status = now
+  }
   let rank = null
   if (status === "ok") {
     rank = 1 + (await env.DB.prepare(
@@ -341,24 +363,51 @@ async function submitRun(req, env) {
   return json({ ok: true, runId: res.meta && res.meta.last_row_id, status, reasons, rank })
 }
 
+// las provisionales de un tramo y clase que ya tienen respaldo pasan a 'ok'
+async function confirmProvisional(env, ev, stage, cls) {
+  const { results: prov } = await env.DB.prepare(
+    "SELECT id, player_id, total FROM runs WHERE event_id = ? AND stage_id = ? AND class = ? AND status = 'provisional'"
+  ).bind(ev, stage, cls).all()
+  for (const r of prov || []) {
+    const self = await env.DB.prepare(
+      `SELECT COUNT(*) AS n FROM runs WHERE player_id = ? AND event_id = ? AND stage_id = ? AND class = ? AND id != ?
+         AND status IN ('ok', 'provisional') AND ABS(total - ?) <= ? * ?`
+    ).bind(r.player_id, ev, stage, cls, r.id, r.total, r.total, CONFIRM.self).first("n")
+    const others = await env.DB.prepare(
+      `SELECT COUNT(*) AS n FROM runs WHERE player_id != ? AND event_id = ? AND stage_id = ? AND class = ? AND status = 'ok'
+         AND total <= ? * (1 + ?)`
+    ).bind(r.player_id, ev, stage, cls, r.total, CONFIRM.others).first("n")
+    if (self > 0 || others > 0) await env.DB.prepare("UPDATE runs SET status = 'ok' WHERE id = ?").bind(r.id).run()
+  }
+}
+
 async function board(env, q) {
   const ev = q.get("event") || "", stage = q.get("stage") || "", cls = q.get("class") === "stock" ? "stock" : "open"
   if (!ID_RE.test(ev) || !STAGE_RE.test(stage)) return fail(400, "ids")
   const limit = clamp(Math.floor(num(q.get("limit"), 50)), 1, 200)
   const { results } = await env.DB.prepare(
-    `SELECT p.id AS playerId, p.nick, r.total, r.time, r.penalty, r.vehicle, r.hardcore, r.created
+    `SELECT p.id AS playerId, p.nick, r.total, r.time, r.penalty, r.vehicle, r.hardcore, r.created, r.status
        FROM runs r JOIN players p ON p.id = r.player_id
       WHERE r.id IN (SELECT (SELECT id FROM runs r2 WHERE r2.player_id = b.player_id AND r2.event_id = ?1 AND r2.stage_id = ?2
-                             AND r2.class = ?3 AND r2.status = 'ok' ORDER BY r2.total, r2.created LIMIT 1)
-                       FROM (SELECT DISTINCT player_id FROM runs WHERE event_id = ?1 AND stage_id = ?2 AND class = ?3 AND status = 'ok') b)
+                             AND r2.class = ?3 AND r2.status IN ('ok', 'provisional') ORDER BY r2.total, r2.created LIMIT 1)
+                       FROM (SELECT DISTINCT player_id FROM runs WHERE event_id = ?1 AND stage_id = ?2 AND class = ?3
+                               AND status IN ('ok', 'provisional')) b)
         AND p.banned = 0
       ORDER BY r.total, r.created LIMIT ?4`
   ).bind(ev, stage, cls, limit).all()
-  return json({ ok: true, event: ev, stage, class: cls, rows: results.map((x, i) => ({ rank: i + 1, ...x })) }, 200, 30)
+  // (0.4.0) las provisionales salen en su sitio, marcadas y sin puesto: los puestos son solo de las confirmadas
+  let n = 0
+  const rows = results.map((x) => {
+    const prov = x.status === "provisional"
+    if (!prov) n++
+    const { status, ...rest } = x
+    return { rank: prov ? null : n, provisional: prov, ...rest }
+  })
+  return json({ ok: true, event: ev, stage, class: cls, rows }, 200, 30)
 }
 
 async function adminRuns(env, q) {
-  const status = q.get("status") || "suspect"
+  const status = q.get("status") || "provisional"
   const { results } = await env.DB.prepare(
     `SELECT r.id, r.player_id, p.nick, r.event_id, r.stage_id, r.class, r.vehicle, r.total, r.status, r.reasons, r.created
        FROM runs r LEFT JOIN players p ON p.id = r.player_id WHERE r.status = ? ORDER BY r.created DESC LIMIT 200`
@@ -368,9 +417,17 @@ async function adminRuns(env, q) {
 
 async function adminRunStatus(req, env, id) {
   const b = await body(req, 4096)
-  if (!b || !["ok", "suspect", "hidden"].includes(b.status)) return fail(400, "status")
+  if (!b || !["ok", "provisional", "rejected", "hidden"].includes(b.status)) return fail(400, "status")
   await env.DB.prepare("UPDATE runs SET status = ? WHERE id = ?").bind(b.status, Number(id)).run()
   return json({ ok: true, id: Number(id), status: b.status })
+}
+
+// salida de emergencia (trampas descaradas): bloquear o desbloquear un piloto; sus pasadas dejan de salir en las tablas
+async function adminPlayer(req, env, id) {
+  const b = await body(req, 4096)
+  if (!b || typeof b.banned !== "boolean") return fail(400, "banned")
+  const r = await env.DB.prepare("UPDATE players SET banned = ? WHERE id = ?").bind(b.banned ? 1 : 0, id).run()
+  return json({ ok: true, id, banned: b.banned, changed: r.meta && r.meta.changes })
 }
 
 // ---- rutas ------------------------------------------------------------------------------------------------------------
@@ -407,6 +464,8 @@ export default {
         if (m === "GET" && path === "/v1/admin/rallies") return await adminList(env, url.searchParams)
         if (m === "GET" && path === "/v1/admin/stats") return await adminStats(env)
         if (m === "GET" && path === "/v1/admin/runs") return await adminRuns(env, url.searchParams)
+        const ap = path.match(/^\/v1\/admin\/player\/(p_[0-9a-f]{8,32})$/)
+        if (m === "POST" && ap) return await adminPlayer(req, env, ap[1])
         const rs = path.match(/^\/v1\/admin\/run\/(\d+)$/)
         if (m === "POST" && rs) return await adminRunStatus(req, env, rs[1])
         const d = path.match(/^\/v1\/admin\/rally\/([^/]+)$/)

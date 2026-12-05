@@ -870,7 +870,8 @@ function M.uiOnlineBoard(eventId, stageId, cls, tag)
     local rows = {}
     for _, x in ipairs(type(r.rows) == 'table' and r.rows or {}) do
       rows[#rows + 1] = { rank = x.rank, nick = x.nick, total = x.total, time = x.time, penalty = x.penalty,
-        vehicle = x.vehicle, vehicleName = vehLabel(x.vehicle), hardcore = x.hardcore == 1 or x.hardcore == true, me = x.me == true }
+        vehicle = x.vehicle, vehicleName = vehLabel(x.vehicle), hardcore = x.hardcore == 1 or x.hardcore == true, me = x.me == true,
+        provisional = x.provisional == true }
     end
     base.rows = rows
     boardEvent(base)

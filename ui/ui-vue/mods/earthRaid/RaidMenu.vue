@@ -197,13 +197,13 @@
                 <p class="small" v-if="onlState !== 'ready'">{{ t("onlineHelp") }}</p>
                 <p class="small red" v-else-if="brd.error">⚠ {{ brd.error }}</p>
                 <p class="small" v-else-if="!brd.busy && brdRows.length === 0">{{ t("brdEmpty") }}</p>
-                <p class="small" v-if="brdMe">{{ t("brdYou", { n: brdMe.rank }) }}</p>
+                <p class="small" v-if="brdMe">{{ brdMe.rank ? t("brdYou", { n: brdMe.rank }) : t("brdYouProv") }}</p>
                 <table class="rtable" v-if="brdRows.length">
                   <thead><tr><th>#</th><th>{{ t("brdDriver") }}</th><th>{{ t("brdTime") }}</th><th>{{ t("brdPen") }}</th><th>{{ t("brdCar") }}</th></tr></thead>
                   <tbody>
-                    <tr v-for="r in brdRows" :key="r.rank + r.nick" :class="{ me: r.me }">
-                      <td class="mono">{{ r.rank }}</td>
-                      <td><b>{{ r.nick }}</b><span v-if="r.hardcore" class="dim small" :title="t('hardcore')"> · HC</span></td>
+                    <tr v-for="r in brdRows" :key="r.nick" :class="{ me: r.me, prov: r.provisional }">
+                      <td class="mono">{{ r.rank || '—' }}</td>
+                      <td><b>{{ r.nick }}</b><span v-if="r.hardcore" class="dim small" :title="t('hardcore')"> · HC</span><span v-if="r.provisional" class="dim small" :title="t('brdProvTip')"> · ⏳ {{ t("brdProv") }}</span></td>
                       <td class="mono gold">{{ clock(r.total) }}</td>
                       <td class="mono small">{{ r.penalty ? '+' + r.penalty + 's' : '—' }}</td>
                       <td class="small">{{ r.vehicleName || r.vehicle }}</td>
@@ -591,7 +591,9 @@ const brdCars = computed(() => {
 const brdRows = computed(() => {
   const all = brd.value.rows.filter(r => brd.value.cls !== "open" || !brd.value.car || r.vehicle === brd.value.car)
   // (con filtro de coche, la posición dentro de ese coche)
-  return brd.value.car && brd.value.cls === "open" ? all.map((r, i) => ({ ...r, rank: i + 1 })) : all
+  if (!(brd.value.car && brd.value.cls === "open")) return all
+  let n = 0
+  return all.map(r => ({ ...r, rank: r.provisional ? null : ++n }))
 })
 const brdMe = computed(() => brdRows.value.find(r => r.me) || null)
 function brdLoad() {
@@ -796,6 +798,7 @@ h1 { margin: 0; font-size: 34px; font-style: italic; font-weight: 800; }
 .rtable th { text-align: left; font-style: italic; color: var(--dim); padding: 6px 8px; border-bottom: 1px solid var(--hair); }
 .rtable td { padding: 9px 8px; border-bottom: 1px solid var(--hair); }
 .rtable tr.me td { background: rgba(255, 102, 0, 0.14); }
+.rtable tr.prov td { opacity: 0.7; }
 .brd-sel { background: var(--panel2); color: var(--ink); border: 1px solid var(--hair); border-radius: 3px; padding: 4px 8px; font: inherit; max-width: 320px; }
 .rcol .go-btn.bottom { margin: 12px 16px 0; width: calc(100% - 32px); flex: none; }
 .scol { display: flex; flex-direction: column; min-height: 0; padding: 4px 14px 14px; }

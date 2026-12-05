@@ -22,7 +22,7 @@ ese archivo no puede enviar tiempos en tu nombre. El juego nunca ve la clave.
 
 ## Qué se guarda y quién lo ve
 - **Público:** tu apodo, tus mejores tiempos por tramo, el coche y la fecha, en la tabla del tramo.
-- **Solo para el administrador:** la traza de cada pasada y los motivos si una pasada se marca como sospechosa.
+- **Solo para el administrador:** la traza de cada pasada y los motivos si una pasada queda provisional o no válida.
 - El servidor funciona en Cloudflare. Cloudflare procesa tu dirección IP para entregar las respuestas; Earth.Raid no la
   guarda.
 
