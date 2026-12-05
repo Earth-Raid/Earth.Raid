@@ -611,6 +611,7 @@ local function buildModel()
     facets = { country = {}, type = {}, category = {}, surface = {}, status = {} },
     settings = settings.get(), voicepacks = settings.voicepacks(), today = os.date('%Y-%m-%d'), online = M.onlineModel(),
     racingLineMod = guide.racingLineAvailable(), hotwMod = M.hasHotw(), recMods = M.recommendedState(),
+    earthMap3d = rawget(_G, 'beamngEarth_map3d') ~= nil and type(beamngEarth_map3d.flyTo) == 'function',
     importDir = M.IMPORT_DIR, packDirs = M.PACK_DIRS, imports = U.importOpen and M.importsModel() or nil,
     importOpen = U.importOpen or false, pre = S.pre and { kind = S.pre.kind, eventId = S.pre.eventId, stageId = S.pre.stageId, reverse = S.pre.reverse,
       circuit = S.pre.circuit, laps = S.pre.laps, lapKm = S.pre.lapKm, maxLaps = stage.MAX_LAPS } or nil }
@@ -789,6 +790,50 @@ function M.importsModel()
 end
 function M.uiOnlineRetry() online.retry() end
 function M.isSpanish() return spanish() end
+
+-- ---- (5-dic) «Ver en el mapa de BeamNG.Earth»: su mapa 3D, volando a la zona del rally --------------------------------
+-- beamngEarth_map3d: enter() abre el mapa (vuela desde el coche y pausa, como el mapa grande del juego); cuando está
+-- activo, flyTo(lat, lon, dist) lleva la vista al centro del rally, a una distancia en la que caben todos los tramos, y
+-- setMarker marca la salida del primer tramo. Al cerrarlo, BeamNG.Earth vuelve al coche él solo. No con un tramo en marcha.
+local earthMapPending = nil
+function M.uiEarthMap(eventId)
+  local m3 = rawget(_G, 'beamngEarth_map3d')
+  local full = M.event(eventId)
+  if not (m3 and m3.enter and m3.flyTo and full) then return end
+  if stage.active() or (rally.active and rally.active()) then
+    return M.toast(spanish() and 'Termina o cancela el tramo antes de abrir el mapa' or 'Finish or cancel the stage before opening the map', 5)
+  end
+  local la1, lo1, la2, lo2 = 90, 180, -90, -180
+  local first = nil
+  for _, s0 in ipairs(full.stages or {}) do
+    for _, p in ipairs(type(s0.path) == 'table' and s0.path or {}) do
+      local la, lo = tonumber(p[1]), tonumber(p[2])
+      if la and lo then
+        la1, lo1, la2, lo2 = math.min(la1, la), math.min(lo1, lo), math.max(la2, la), math.max(lo2, lo)
+        first = first or { la, lo }
+      end
+    end
+  end
+  if not first then return end
+  local cla, clo = (la1 + la2) / 2, (lo1 + lo2) / 2
+  local ns = (la2 - la1) * 111195
+  local ew = (lo2 - lo1) * 111195 * math.cos(math.rad(cla))
+  local dist = math.max(3000, math.min(150000, math.sqrt(ns * ns + ew * ew) * 1.1))
+  earthMapPending = { lat = cla, lon = clo, dist = dist, mlat = first[1], mlon = first[2], until_ = os.clock() + 20 }
+  M.uiClose()
+  if not (m3.isActive and m3.isActive()) then pcall(m3.enter) end
+end
+local function earthMapTick()
+  if not earthMapPending then return end
+  local m3 = rawget(_G, 'beamngEarth_map3d')
+  if not m3 or os.clock() > earthMapPending.until_ then earthMapPending = nil return end
+  if m3.isActive and m3.isActive() and not (m3.isTransitioning and m3.isTransitioning()) then
+    local p = earthMapPending
+    earthMapPending = nil
+    pcall(m3.setMarker, p.mlat, p.mlon)
+    pcall(m3.flyTo, p.lat, p.lon, p.dist)
+  end
+end
 
 -- ---- (F3b) clasificaciones online: apodo, borrar mis datos y envío de las pasadas --------------------------------------
 -- El apodo y la clave viven en el companion (player.json); aquí solo el apodo para mostrarlo y la última pasada enviada.
@@ -2372,6 +2417,7 @@ M.loadMute = loadMute
 function M.onUpdate(dtReal, dtSim)
   pcall(online.tick, dtReal)   -- (antes del corte por repetición: el enlace con el companion sigue vivo)
   pcall(mpevent.tick, dtReal)  -- (5-dic) BeamMP: registra los mensajes del plugin de eventos en cuanto existen
+  pcall(earthMapTick)          -- (5-dic) el mapa 3D de BeamNG.Earth, volando al rally cuando termina de abrirse
   pcall(M.poiTick, dtReal)    -- (F2c) rallies cercanos en el mapa grande y en «Actividades cercanas»
   if S.earthLevel == nil then S.earthLevel = M.isEarthLevel() end
   if servicepark.tick then pcall(servicepark.tick, dtReal) end

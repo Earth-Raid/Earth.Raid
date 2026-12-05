@@ -157,6 +157,8 @@
                 <StageMap :stages="stages" :liaisons="list(sel.liaisons)" :pick-id="mapPick" :run-id="runningId" :plate="plate" :lang="s.lang" :mode="mode" :from-run="fromRun" @pick="id => { mode = 'stage'; pickId = id }" />
               </div>
               <p class="dim small maphelp">{{ t("mapHelp") }}</p>
+              <!-- (5-dic) el mapa 3D de BeamNG.Earth en la zona del rally -->
+              <button v-if="s.earthMap3d" class="chip earthmap" :disabled="anyActive" :title="anyActive ? t('earthMapBusy') : ''" @click="call('uiEarthMap', sel.id)">🌍 {{ t("earthMap") }}</button>
             </div>
           </div>
 
@@ -742,6 +744,8 @@ h1 { margin: 0; font-size: 34px; font-style: italic; font-weight: 800; }
 .chip { display: inline-flex; align-items: center; padding: 4px 10px; border-radius: 3px; border: 1px solid var(--hair); background: var(--panel2);
   color: var(--ink); font: inherit; font-size: 13px; cursor: pointer; }
 .chip.on { background: var(--or); border-color: var(--or); color: #fff; }
+.chip.earthmap { margin-top: 8px; cursor: pointer; }
+.chip.earthmap:disabled { opacity: 0.5; cursor: default; }
 .scroll { flex: 1; overflow-y: auto; padding: 4px 16px 16px; }
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 10px; }
 .card { padding: 0; border: 2px solid transparent; background: #15161a; color: var(--ink); text-align: left; cursor: pointer; border-radius: 3px; overflow: hidden; font: inherit; }
