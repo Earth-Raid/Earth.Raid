@@ -843,6 +843,39 @@ function M.uiOnlineDelete()
   if not sent then onlineMsg(spanish() and 'Sin conexión con el companion' or 'Companion not connected', true) end
 end
 
+-- (F3c) la tabla online de un tramo: rows del servidor con el nombre del coche ("Hirochi Sunburst")
+local vehNames = {}
+local function vehLabel(model)
+  if type(model) ~= 'string' or model == '' then return '' end
+  if vehNames[model] == nil then
+    local ok, info = pcall(function() return core_vehicles.getModel(model) end)
+    local m = ok and type(info) == 'table' and info.model or nil
+    vehNames[model] = m and ((m.Brand and (m.Brand .. ' ') or '') .. tostring(m.Name or model)) or model
+  end
+  return vehNames[model]
+end
+
+function M.uiOnlineBoard(eventId, stageId, cls, tag)
+  local okId = function(v) return type(v) == 'string' and #v <= 100 and v:match('^[%w%-_%.@]+$') ~= nil end
+  if not onlineIdOk(eventId) or not okId(stageId) then return end
+  cls = cls == 'stock' and 'stock' or 'open'
+  local base = { phase = 'board', tag = tag, eventId = eventId, stageId = stageId, class = cls }
+  local sent = online.request('board.get', { event = eventId, stage = stageId, class = cls, limit = 100 }, function(r, err)
+    if not r or not r.ok then
+      base.error = (r and r.offline) and (spanish() and 'el servidor no responde' or 'server not answering') or tostring(err or (r and r.error) or '?')
+      return onlineEvent(base)
+    end
+    local rows = {}
+    for _, x in ipairs(type(r.rows) == 'table' and r.rows or {}) do
+      rows[#rows + 1] = { rank = x.rank, nick = x.nick, total = x.total, time = x.time, penalty = x.penalty,
+        vehicle = x.vehicle, vehicleName = vehLabel(x.vehicle), hardcore = x.hardcore == 1 or x.hardcore == true, me = x.me == true }
+    end
+    base.rows = rows
+    onlineEvent(base)
+  end)
+  if not sent then base.error = spanish() and 'sin conexión con el companion' or 'companion not connected' onlineEvent(base) end
+end
+
 -- stage.lua, al cruzar la meta: la pasada (board.run). Solo con Online listo y apodo puesto.
 local function submitRun(run)
   if not (settings.get().online == true and online.model().state == 'ready' and OP.player) then return end

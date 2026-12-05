@@ -178,6 +178,39 @@
                   </tr>
                 </tbody>
               </table>
+              <!-- (5-dic, F3c) clasificación online del tramo: Stock (coches de rally del juego sin tocar) / Open -->
+              <template v-if="onlineOn">
+                <h2 class="sect"><span class="slash small"></span>{{ t("brdTitle") }}</h2>
+                <div class="chips-row">
+                  <select class="brd-sel" v-model="brd.stage" @change="brdLoad">
+                    <option v-for="st in stages" :key="st.id" :value="st.id">{{ plate(st) }} {{ st.title }}</option>
+                  </select>
+                  <button class="chip" :class="{ on: brd.cls === 'stock' }" @click="brd.cls = 'stock'; brdLoad()">Stock</button>
+                  <button class="chip" :class="{ on: brd.cls === 'open' }" @click="brd.cls = 'open'; brdLoad()">Open</button>
+                  <select v-if="brd.cls === 'open' && brdCars.length > 1" class="brd-sel" v-model="brd.car">
+                    <option value="">{{ t("brdAllCars") }}</option>
+                    <option v-for="c in brdCars" :key="c[0]" :value="c[0]">{{ c[1] }}</option>
+                  </select>
+                  <button class="chip" @click="brdLoad" :title="t('brdRefresh')">↻</button>
+                </div>
+                <p class="dim small">{{ brd.cls === 'stock' ? t("brdStockHelp") : t("brdOpenHelp") }}</p>
+                <p class="small" v-if="onlState !== 'ready'">{{ t("onlineHelp") }}</p>
+                <p class="small red" v-else-if="brd.error">⚠ {{ brd.error }}</p>
+                <p class="small" v-else-if="!brd.busy && brdRows.length === 0">{{ t("brdEmpty") }}</p>
+                <p class="small" v-if="brdMe">{{ t("brdYou", { n: brdMe.rank }) }}</p>
+                <table class="rtable" v-if="brdRows.length">
+                  <thead><tr><th>#</th><th>{{ t("brdDriver") }}</th><th>{{ t("brdTime") }}</th><th>{{ t("brdPen") }}</th><th>{{ t("brdCar") }}</th></tr></thead>
+                  <tbody>
+                    <tr v-for="r in brdRows" :key="r.rank + r.nick" :class="{ me: r.me }">
+                      <td class="mono">{{ r.rank }}</td>
+                      <td><b>{{ r.nick }}</b><span v-if="r.hardcore" class="dim small" :title="t('hardcore')"> · HC</span></td>
+                      <td class="mono gold">{{ clock(r.total) }}</td>
+                      <td class="mono small">{{ r.penalty ? '+' + r.penalty + 's' : '—' }}</td>
+                      <td class="small">{{ r.vehicleName || r.vehicle }}</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </template>
             </div>
           </div>
           <!-- con un tramo en marcha, en el sitio de Iniciar está Cancelar (no se puede iniciar otro a la vez) -->
@@ -548,6 +581,37 @@ events_.on("EarthRaidOnline", d => {
     o.busy = false; o.err = true; o.msg = "⚠ " + (d.error || "?")
   }
 })
+// ---- (F3c) clasificación online del tramo elegido (las respuestas llegan por 'EarthRaidOnline', phase 'board')
+const brd = ref({ stage: "", cls: "stock", car: "", rows: [], busy: false, error: "", tag: 0 })
+const brdCars = computed(() => {
+  const m = new Map()
+  for (const r of brd.value.rows) if (r.vehicle) m.set(r.vehicle, r.vehicleName || r.vehicle)
+  return [...m.entries()].sort((a, b) => a[1].localeCompare(b[1]))
+})
+const brdRows = computed(() => {
+  const all = brd.value.rows.filter(r => brd.value.cls !== "open" || !brd.value.car || r.vehicle === brd.value.car)
+  // (con filtro de coche, la posición dentro de ese coche)
+  return brd.value.car && brd.value.cls === "open" ? all.map((r, i) => ({ ...r, rank: i + 1 })) : all
+})
+const brdMe = computed(() => brdRows.value.find(r => r.me) || null)
+function brdLoad() {
+  const b = brd.value
+  if (!sel.value || !b.stage || onlState.value !== "ready") return
+  b.tag++; b.busy = true; b.error = ""
+  call("uiOnlineBoard", sel.value.id, b.stage, b.cls, b.tag)
+}
+events_.on("EarthRaidOnline", d => {
+  if (!d || d.phase !== "board") return
+  const b = brd.value
+  if (d.tag !== b.tag) return
+  b.busy = false; b.error = d.error || ""; b.rows = list(d.rows)
+  if (b.car && !b.rows.some(r => r.vehicle === b.car)) b.car = ""
+})
+watch(() => [tab.value, sel.value && sel.value.id, onlState.value], () => {
+  if (tab.value !== "ratings" || !sel.value) return
+  if (!stages.value.some(x => x.id === brd.value.stage)) { brd.value.stage = stages.value.length ? stages.value[0].id : ""; brd.value.rows = []; brd.value.car = "" }
+  brdLoad()
+})
 function onlSearch(offset) {
   const o = onl.value
   o.tag++; o.busy = true; o.msg = offset ? o.msg : ""
@@ -731,6 +795,8 @@ h1 { margin: 0; font-size: 34px; font-style: italic; font-weight: 800; }
 .rtable { width: 100%; border-collapse: collapse; }
 .rtable th { text-align: left; font-style: italic; color: var(--dim); padding: 6px 8px; border-bottom: 1px solid var(--hair); }
 .rtable td { padding: 9px 8px; border-bottom: 1px solid var(--hair); }
+.rtable tr.me td { background: rgba(255, 102, 0, 0.14); }
+.brd-sel { background: var(--panel2); color: var(--ink); border: 1px solid var(--hair); border-radius: 3px; padding: 4px 8px; font: inherit; max-width: 320px; }
 .rcol .go-btn.bottom { margin: 12px 16px 0; width: calc(100% - 32px); flex: none; }
 .scol { display: flex; flex-direction: column; min-height: 0; padding: 4px 14px 14px; }
 .slist { flex: 1; overflow-y: auto; display: grid; gap: 8px; align-content: start; }
