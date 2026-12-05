@@ -856,14 +856,16 @@ local function vehLabel(model)
 end
 
 function M.uiOnlineBoard(eventId, stageId, cls, tag)
+  local function boardEvent(d) guihooks.trigger('EarthRaidOnline', d) end   -- (onlineEvent está más abajo)
   local okId = function(v) return type(v) == 'string' and #v <= 100 and v:match('^[%w%-_%.@]+$') ~= nil end
-  if not onlineIdOk(eventId) or not okId(stageId) then return end
+  -- (onlineIdOk se define más abajo en este archivo: aquí no existe todavía; el 5-dic dio «attempt to call global»)
+  if not okId(eventId) or eventId:find('..', 1, true) or not okId(stageId) then return end
   cls = cls == 'stock' and 'stock' or 'open'
   local base = { phase = 'board', tag = tag, eventId = eventId, stageId = stageId, class = cls }
   local sent = online.request('board.get', { event = eventId, stage = stageId, class = cls, limit = 100 }, function(r, err)
     if not r or not r.ok then
       base.error = (r and r.offline) and (spanish() and 'el servidor no responde' or 'server not answering') or tostring(err or (r and r.error) or '?')
-      return onlineEvent(base)
+      return boardEvent(base)
     end
     local rows = {}
     for _, x in ipairs(type(r.rows) == 'table' and r.rows or {}) do
@@ -871,9 +873,9 @@ function M.uiOnlineBoard(eventId, stageId, cls, tag)
         vehicle = x.vehicle, vehicleName = vehLabel(x.vehicle), hardcore = x.hardcore == 1 or x.hardcore == true, me = x.me == true }
     end
     base.rows = rows
-    onlineEvent(base)
+    boardEvent(base)
   end)
-  if not sent then base.error = spanish() and 'sin conexión con el companion' or 'companion not connected' onlineEvent(base) end
+  if not sent then base.error = spanish() and 'sin conexión con el companion' or 'companion not connected' boardEvent(base) end
 end
 
 -- stage.lua, al cruzar la meta: la pasada (board.run). Solo con Online listo y apodo puesto.
