@@ -10,7 +10,7 @@
         <!-- (v-if, no v-show: una imagen creada antes de que exista su archivo se queda rota en la caché del navegador) -->
         <template v-for="t in tiles" :key="L + ':' + t.key">
           <img v-if="ready[L] && ready[L].has(t.key)" class="tile" :class="{ overlay: L === 'labels' }"
-               :src="`/temp/beamngEarth/maptiles/${L}/${t.key}.${L === 'labels' ? 'png' : 'jpg'}`"
+               :src="tileSrc(L, t.key)"
                :style="{ left: t.left + 'px', top: t.top + 'px' }" draggable="false" @error="retry" />
         </template>
       </template>
@@ -67,6 +67,12 @@ const w = ref(0), h = ref(0)
 const view = ref(null)            // { lat, lon, z }
 const layers = ["map", "labels"]
 const ready = ref({})             // capa -> Set de "z/x/y" que ya están en /temp
+// (5-dic) dónde guarda BeamNG.Earth cada tesela: se lo pregunta a él (beamngEarth_settings.mapTilePath) en vez de
+// suponerlo. Una actualización suya movió la carpeta de maptiles/ a maptiles2/ y el mapa se quedó sin fondo.
+const paths = ref({})             // "capa/z/x/y" -> ruta del archivo
+function tileSrc(L, key) {
+  return paths.value[L + "/" + key] || `/temp/beamngEarth/maptiles/${L}/${key}.${L === "labels" ? "png" : "jpg"}`
+}
 const credit = "© EOX IT Services (maps.eox.at) · © OpenStreetMap contributors"
 const waitText = computed(() => (props.lang === "es" ? "Cargando el mapa…" : "Loading the map…"))
 
@@ -149,16 +155,26 @@ function ask() {
   for (const L of layers) for (const t of tiles.value) if (!(ready.value[L] && ready.value[L].has(t.key))) missing.push([t.z, t.x, t.y, L])
   if (!missing.length) return
   const lst = JSON.stringify(missing.slice(0, 64))
-  engineLua(`beamngEarth_settings and beamngEarth_settings.mapTiles and beamngEarth_settings.mapTiles(jsonDecode('${lst}')) or {}`, r => {
+  // las listas: las teselas ya hechas y la ruta de cada una según BeamNG.Earth (si su versión no tiene mapTilePath,
+  // la carpeta de siempre)
+  engineLua(`(function() local s = beamngEarth_settings if not (s and s.mapTiles) then return {} end
+    local out = {} for _, k in ipairs(s.mapTiles(jsonDecode('${lst}')) or {}) do
+      local L, z, x, y = tostring(k):match('^(%a+)/(%d+)/(%d+)/(%d+)$')
+      local p = nil if L and s.mapTilePath then local ok, r = pcall(s.mapTilePath, L, tonumber(z), tonumber(x), tonumber(y)) if ok then p = r end end
+      out[#out + 1] = { k = k, p = p } end return out end)()`, r => {
     if (gone) return
     const next = { ...ready.value }
-    for (const k of list(r)) {
-      const i = String(k).indexOf("/")
-      const L = String(k).slice(0, i), zxy = String(k).slice(i + 1)
+    const np = { ...paths.value }
+    for (const it of list(r)) {
+      const k = String(it && it.k)
+      const i = k.indexOf("/")
+      const L = k.slice(0, i), zxy = k.slice(i + 1)
       if (!layers.includes(L)) continue
+      if (it.p) np[k] = String(it.p)
       if (!next[L] || next[L] === ready.value[L]) next[L] = new Set(next[L] || [])
       next[L].add(zxy)
     }
+    paths.value = np
     ready.value = next
   })
   timer = setTimeout(ask, 600)
