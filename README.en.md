@@ -82,6 +82,11 @@ On the stage: time control with a stop, staging at the start line, countdown on 
 - **A living service park**: a couple of rally cars parked in the bays next to yours, tarmac or gravel spec to match the rally.
 - **Regional traffic**: on road sections and in free roam, the game's traffic has more cars from the part of the world you are in (in Europe, more German, French and Italian cars and EU-spec versions; in North America, more American ones; in Asia, more Japanese ones). It can be switched off in Settings.
 - **No cheating**: switching vehicle during a stage cancels it.
+- **Closed circuits** with a starting grid, configurable laps and per-lap results.
+- **Snow and ice** on winter rallies (Rally Sweden): snowfall, snow grip, a frozen river and a wooden bridge on the shakedown.
+- **Earth.Raid Online** *(beta, optional)*: with the [Earth.Raid-Online](https://github.com/Earth-Raid/Earth.Raid-Online) add-on the menu searches the mod's server for rallies (by country, year, surface or near you), installs them in one click and shows them under "Nearby activities" and on the game's big map.
+- **Online leaderboard** *(beta)*: your times are sent when you finish a stage, with no accounts or e-mail (just a nickname). **Stock** (the game's rally cars, unmodified) and **Open** (everything else, filterable by car) tables; runs are validated automatically.
+- **Show on map**: from an event sheet you can open the BeamNG.Earth 3D map over the rally area.
 
 ## Requirements
 
@@ -104,6 +109,7 @@ On the stage: time control with a stop, staging at the start line, countdown on 
 | Rallye Cristian López 2026 | 4 |
 | Trans Sierra Nevada | 16 sectors and routes |
 | Rally de Ourense (S-CER) | test stage only |
+| Rally Sweden 2027 (WRC), with snow and ice | 9, plus shakedown |
 
 Add more from the menu (⤓ Import).
 
@@ -191,8 +197,9 @@ Whatever you leave out is worked out from the file: the name, the stages and the
 - **Automatic discovery of rallies worldwide** from public information: calendars, routes published by organisers and open data. This is where help is needed most.
 - **Rally maps (rally-maps.com):** only with permission from its owner, which will be asked for first.
 - **More events:** raids and the Dakar, with roadbook navigation, and regularity at an imposed average speed.
-- **Online play:** persistent road closures on BeamMP.Earth ([plan](docs/plan-beammp.md), in Spanish).
-- **More content:** stars and a local leaderboard, icons on the BeamNG.Earth map, real crowd recordings.
+- **Online events with BeamMP** *(in testing)*: several drivers on the same server, starting in order one minute apart like a real rally, with an event leaderboard.
+- **Replays and trackside cameras** to watch your runs TV-style.
+- **More content:** more rallies from Europe and the rest of the world, real crowd recordings.
 
 ## Licence
 
