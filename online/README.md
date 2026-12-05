@@ -95,6 +95,10 @@ vacía `gameplay_rawPois` y la caché de `freeroam_vueBigMap` (con el mapa cerra
   - `provisional` (en la tabla marcada, sin puesto): más de un 15 % mejor que el récord confirmado con ≥ 3 pilotos.
     Se confirma sola si el mismo piloto repite un tiempo a ±3 % o si otro piloto confirmado anda a ≤ 5 %.
   - `ok`: el resto. Salida de emergencia: bloquear un piloto (`banned`) oculta todas sus pasadas.
+- Worker 0.5.0 (5-dic): **sesiones de evento** (`run.session`, `[a-z0-9._-]{3,64}`; columna `runs.session`, índice
+  `runs_session`). `GET /v1/board?...&session=<id>` da la tabla de esa sesión; sin `session`, la general (incluye todas).
+  La respuesta trae `stages`: los tramos del evento con tiempos en esa clase (también `R` y `@NL`) para el selector.
+  El companion pasa `session` a `board.get` desde la 0.4.0 (en el repo; la 0.3.0 ya envía la sesión de cada pasada).
 - Companion 0.3.0: `player.get`, `player.nick` (registra la primera vez), `player.delete`, `run.submit` (sin conexión
   queda en `pending.json` y se reenvía), `board.get` (marca tus filas con `me`). La clave solo vive en `player.json`.
 - Privacidad: `PRIVACY.md` (también en Earth.Raid-Online).

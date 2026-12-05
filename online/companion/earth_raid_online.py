@@ -308,7 +308,7 @@ class Companion:
         return len(pend) - len(left)
 
     def board_get(self, req):
-        params = {k: req.get(k) for k in ("event", "stage", "class", "limit")}
+        params = {k: req.get(k) for k in ("event", "stage", "class", "limit", "session") if req.get(k) is not None}
         r = self.query("/v1/board", params, ttl=30)
         m = self.me()
         if r.get("ok") and m:

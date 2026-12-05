@@ -874,6 +874,12 @@ function M.uiOnlineBoard(eventId, stageId, cls, tag)
         provisional = x.provisional == true }
     end
     base.rows = rows
+    -- (0.5.0) los tramos con tiempos en esta clase, también invertidos «R» y circuitos «@NL» (para el selector)
+    local sts = {}
+    for _, x in ipairs(type(r.stages) == 'table' and r.stages or {}) do
+      if type(x.stageId) == 'string' then sts[#sts + 1] = { stageId = x.stageId, players = tonumber(x.players) or 0 } end
+    end
+    base.stages = sts
     boardEvent(base)
   end)
   if not sent then base.error = spanish() and 'sin conexión con el companion' or 'companion not connected' boardEvent(base) end

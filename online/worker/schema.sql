@@ -73,7 +73,11 @@ CREATE TABLE IF NOT EXISTS runs (
   status      TEXT NOT NULL,
   reasons     TEXT,
   trace       TEXT,                  -- JSON [[lat, lon, t], ...] cada ~50 m, solo dentro del tramo
-  created     INTEGER NOT NULL
+  created     INTEGER NOT NULL,
+  session     TEXT                   -- (0.5.0) sesión de un evento online; NULL = pasada libre
 );
 CREATE INDEX IF NOT EXISTS runs_board ON runs (event_id, stage_id, class, status, total);
 CREATE INDEX IF NOT EXISTS runs_player ON runs (player_id, created);
+
+-- (0.5.0) en una base ya creada: ALTER TABLE runs ADD COLUMN session TEXT;
+CREATE INDEX IF NOT EXISTS runs_session ON runs (event_id, session, stage_id, class);

@@ -4,7 +4,7 @@
 //
 // Fuentes: solo se sirven las de env.SOURCES (por defecto "earthraid", los paquetes propios del mod). rally-maps
 // ('rallymaps') queda fuera hasta tener su permiso: aunque se suban datos suyos, no salen.
-const VERSION = "0.4.0"
+const VERSION = "0.5.0"
 
 const ID_RE = /^[a-z0-9][a-z0-9._-]{0,79}$/
 const MAX_BODY = 8 * 1024 * 1024
@@ -222,6 +222,8 @@ async function adminDelete(env, id) {
 // ---- F3: clasificaciones --------------------------------------------------------------------------------------------
 const NICK_RE = /^[\p{L}\p{N} _.\-]{3,20}$/u
 const STAGE_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,39}(@\d{1,2}L)?$/
+// (0.5.0) sesión de un evento online (BeamMP u organizado): las pasadas de la sesión, además de la tabla general
+const SESSION_RE = /^[a-z0-9][a-z0-9._-]{2,63}$/
 const CHECK = { maxAvgMs: 60, maxStepMs: 90, maxStepM: 400, endM: 600, minCover: 0.6, maxCover: 2.0, maxTrace: 3000 }
 // (0.4.0, 5-dic) Validación automática, sin revisión manual: 'ok' (a la tabla), 'provisional' (en la tabla marcada, sin
 // puesto, hasta que algo la respalde) y 'rejected' (imposible: no se publica). Una provisional se confirma sola si el mismo
@@ -319,7 +321,9 @@ async function submitRun(req, env) {
   const num = (v) => (typeof v === "number" && Number.isFinite(v) ? v : NaN)
   const run = { eventId: String(r.eventId || ""), stageId: String(r.stageId || ""), cls: r.class === "stock" ? "stock" : "open",
     time: num(r.time), penalty: num(r.penalty ?? 0), total: num(r.total), split: r.split == null ? null : num(r.split),
-    trace: Array.isArray(r.trace) ? r.trace.slice(0, CHECK.maxTrace) : null }
+    trace: Array.isArray(r.trace) ? r.trace.slice(0, CHECK.maxTrace) : null,
+    session: r.session == null || r.session === "" ? null : String(r.session) }
+  if (run.session !== null && !SESSION_RE.test(run.session)) return fail(400, "session")
   if (!ID_RE.test(run.eventId) || !STAGE_RE.test(run.stageId)) return fail(400, "ids")
   if (!(run.time > 5 && run.time < 6 * 3600) || !(run.penalty >= 0 && run.penalty < 3600) || !(run.total > 0)) return fail(400, "times")
   if (run.trace && !run.trace.every((x) => Array.isArray(x) && x.length >= 3 && x.every((v) => typeof v === "number" && Number.isFinite(v))))
@@ -343,10 +347,10 @@ async function submitRun(req, env) {
   }
   const res = await env.DB.prepare(
     `INSERT INTO runs (player_id, event_id, stage_id, class, vehicle, config, time, penalty, total, split, hardcore, mod_version,
-       status, reasons, trace, created) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+       status, reasons, trace, created, session) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
   ).bind(p.id, run.eventId, run.stageId, run.cls, String(r.vehicle || "").slice(0, 80), String(r.config || "").slice(0, 120),
     run.time, run.penalty, run.total, run.split, r.hardcore ? 1 : 0, String(r.modVersion || "").slice(0, 20), status,
-    reasons.join(",") || null, run.trace ? JSON.stringify(run.trace) : null, Math.floor(Date.now() / 1000)).run()
+    reasons.join(",") || null, run.trace ? JSON.stringify(run.trace) : null, Math.floor(Date.now() / 1000), run.session).run()
   // con un tiempo nuevo, las provisionales de ese tramo pueden quedar respaldadas
   await confirmProvisional(env, run.eventId, run.stageId, run.cls)
   if (status === "provisional") {
@@ -383,18 +387,23 @@ async function confirmProvisional(env, ev, stage, cls) {
 
 async function board(env, q) {
   const ev = q.get("event") || "", stage = q.get("stage") || "", cls = q.get("class") === "stock" ? "stock" : "open"
-  if (!ID_RE.test(ev) || !STAGE_RE.test(stage)) return fail(400, "ids")
+  const session = q.get("session") || ""
+  if (!ID_RE.test(ev) || !STAGE_RE.test(stage) || (session && !SESSION_RE.test(session))) return fail(400, "ids")
   const limit = clamp(Math.floor(num(q.get("limit"), 50)), 1, 200)
+  const sess = session ? "AND session = ?5" : ""
+  const sess2 = session ? "AND r2.session = ?5" : ""
+  const args = [ev, stage, cls, limit]
+  if (session) args.push(session)
   const { results } = await env.DB.prepare(
     `SELECT p.id AS playerId, p.nick, r.total, r.time, r.penalty, r.vehicle, r.hardcore, r.created, r.status
        FROM runs r JOIN players p ON p.id = r.player_id
       WHERE r.id IN (SELECT (SELECT id FROM runs r2 WHERE r2.player_id = b.player_id AND r2.event_id = ?1 AND r2.stage_id = ?2
-                             AND r2.class = ?3 AND r2.status IN ('ok', 'provisional') ORDER BY r2.total, r2.created LIMIT 1)
+                             AND r2.class = ?3 AND r2.status IN ('ok', 'provisional') ${sess2} ORDER BY r2.total, r2.created LIMIT 1)
                        FROM (SELECT DISTINCT player_id FROM runs WHERE event_id = ?1 AND stage_id = ?2 AND class = ?3
-                               AND status IN ('ok', 'provisional')) b)
+                               AND status IN ('ok', 'provisional') ${sess}) b)
         AND p.banned = 0
       ORDER BY r.total, r.created LIMIT ?4`
-  ).bind(ev, stage, cls, limit).all()
+  ).bind(...args).all()
   // (0.4.0) las provisionales salen en su sitio, marcadas y sin puesto: los puestos son solo de las confirmadas
   let n = 0
   const rows = results.map((x) => {
@@ -403,7 +412,14 @@ async function board(env, q) {
     const { status, ...rest } = x
     return { rank: prov ? null : n, provisional: prov, ...rest }
   })
-  return json({ ok: true, event: ev, stage, class: cls, rows }, 200, 30)
+  // (0.5.0) los tramos del evento con tiempos en esta clase (también invertidos «R» y circuitos «@NL»), para el selector
+  const vargs = [ev, cls]
+  if (session) vargs.push(session)
+  const { results: vr } = await env.DB.prepare(
+    `SELECT stage_id AS stageId, COUNT(DISTINCT player_id) AS players FROM runs WHERE event_id = ?1 AND class = ?2
+       AND status IN ('ok', 'provisional') ${session ? "AND session = ?3" : ""} GROUP BY stage_id ORDER BY stage_id`
+  ).bind(...vargs).all()
+  return json({ ok: true, event: ev, stage, class: cls, session: session || null, rows, stages: vr }, 200, 30)
 }
 
 async function adminRuns(env, q) {

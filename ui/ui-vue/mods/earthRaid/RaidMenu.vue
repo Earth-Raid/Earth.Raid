@@ -183,7 +183,7 @@
                 <h2 class="sect"><span class="slash small"></span>{{ t("brdTitle") }}</h2>
                 <div class="chips-row">
                   <select class="brd-sel" v-model="brd.stage" @change="brdLoad">
-                    <option v-for="st in stages" :key="st.id" :value="st.id">{{ plate(st) }} {{ st.title }}</option>
+                    <option v-for="o in brdOptions" :key="o.id" :value="o.id">{{ o.label }}</option>
                   </select>
                   <button class="chip" :class="{ on: brd.cls === 'stock' }" @click="brd.cls = 'stock'; brdLoad()">Stock</button>
                   <button class="chip" :class="{ on: brd.cls === 'open' }" @click="brd.cls = 'open'; brdLoad()">Open</button>
@@ -582,7 +582,22 @@ events_.on("EarthRaidOnline", d => {
   }
 })
 // ---- (F3c) clasificación online del tramo elegido (las respuestas llegan por 'EarthRaidOnline', phase 'board')
-const brd = ref({ stage: "", cls: "stock", car: "", rows: [], busy: false, error: "", tag: 0 })
+const brd = ref({ stage: "", cls: "stock", car: "", rows: [], busy: false, error: "", tag: 0, withTimes: [] })
+// los tramos del evento y, si tienen tiempos online, sus variantes: invertido («R») y circuito con vueltas («@NL»)
+const brdOptions = computed(() => {
+  const out = stages.value.map(st => ({ id: st.id, label: plate(st) + " " + st.title }))
+  const known = new Set(out.map(o => o.id))
+  for (const v of brd.value.withTimes) {
+    if (known.has(v.stageId)) continue
+    const m = /^(.*?)(R)?(?:@(\d+)L)?$/.exec(v.stageId)
+    const st = m && stages.value.find(x => x.id === m[1])
+    if (!st) continue
+    const extra = [m[2] ? t("brdReverse") : "", m[3] ? t("brdLaps", { n: m[3] }) : ""].filter(Boolean).join(" · ")
+    out.push({ id: v.stageId, label: plate(st) + " " + st.title + " · " + extra })
+    known.add(v.stageId)
+  }
+  return out
+})
 const brdCars = computed(() => {
   const m = new Map()
   for (const r of brd.value.rows) if (r.vehicle) m.set(r.vehicle, r.vehicleName || r.vehicle)
@@ -607,11 +622,12 @@ events_.on("EarthRaidOnline", d => {
   const b = brd.value
   if (d.tag !== b.tag) return
   b.busy = false; b.error = d.error || ""; b.rows = list(d.rows)
+  if (d.stages) b.withTimes = list(d.stages)
   if (b.car && !b.rows.some(r => r.vehicle === b.car)) b.car = ""
 })
 watch(() => [tab.value, sel.value && sel.value.id, onlState.value], () => {
   if (tab.value !== "ratings" || !sel.value) return
-  if (!stages.value.some(x => x.id === brd.value.stage)) { brd.value.stage = stages.value.length ? stages.value[0].id : ""; brd.value.rows = []; brd.value.car = "" }
+  if (!brdOptions.value.some(x => x.id === brd.value.stage)) { brd.value.stage = stages.value.length ? stages.value[0].id : ""; brd.value.rows = []; brd.value.car = ""; brd.value.withTimes = [] }
   brdLoad()
 })
 function onlSearch(offset) {

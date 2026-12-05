@@ -1989,7 +1989,8 @@ function M.update(dtSim, dtReal)
         if M.onFinished then
           local sid = S.stageId .. (S.reverse and 'R' or '') .. ((S.laps or 1) > 1 and ('@' .. S.laps .. 'L') or '')
           local okR, run = pcall(board.run, { eventId = S.eventId, stageId = sid, time = S.time, penalty = S.penalty,
-            split = S.splitTime, trace = trace, hardcore = S.opt.hardcore == true }, S.cls, okF and fin or nil)
+            split = S.splitTime, trace = trace, hardcore = S.opt.hardcore == true,
+            session = S.opt.session }, S.cls, okF and fin or nil)   -- (session: la de un evento online, si la hay)
           if okR then pcall(M.onFinished, run) end
         end
       end

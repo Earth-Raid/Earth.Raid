@@ -132,7 +132,7 @@ function M.traceStop() trace, last = nil, nil end
 
 -- ---- 3. la pasada para el servidor ----------------------------------------------------------------------------------
 
--- r: { eventId, stageId, time, penalty, split, trace, hardcore, modVersion }; cls: el resultado de classify() al salir
+-- r: { eventId, stageId, time, penalty, split, trace, hardcore, modVersion, session }; cls: el resultado de classify() al salir
 -- (y fin: el de la meta). Si el coche cambió por el camino, Open.
 function M.run(r, cls, fin)
   local same = cls and fin and cls.class == 'stock' and fin.class == 'stock' and cls.vehicle == fin.vehicle
@@ -142,6 +142,7 @@ function M.run(r, cls, fin)
     vehicle = (fin or cls or {}).vehicle, config = (fin or cls or {}).config,
     time = r2(r.time), penalty = r2(r.penalty or 0), total = r2(r.time) + r2(r.penalty or 0),
     split = r.split and r2(r.split) or nil, trace = r.trace, hardcore = r.hardcore == true, modVersion = r.modVersion,
+    session = r.session,   -- (sesión de un evento online; nil en pasadas libres)
   }
 end
 
