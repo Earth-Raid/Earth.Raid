@@ -3,8 +3,8 @@
 --
 -- El paquete marca cada cruce en el tramo con `woodBridges = { { la1, lo1, la2, lo2 }, ... }`: los dos puntos de la
 -- orilla, a la altura del camino. Se pone un tablero de madera (36 x 5 m, 4,4 m libres entre bordillos) entre los dos,
--- con la cara superior un poco por debajo de la orilla más baja: los extremos quedan enterrados en el talud y no hay
--- escalón. Material con groundType WOOD (suena y agarra como madera). Se quita al terminar el tramo.
+-- inclinado para empalmar con el terreno en sus dos extremos y vigilado mientras dura el tramo (ver deckLine, 5-dic).
+-- Material con groundType WOOD (suena y agarra como madera). Se quita al terminar el tramo.
 local M = {}
 local TAG = 'earthRaid.bridges'
 
@@ -14,7 +14,7 @@ M.LEN = 36          -- largo del tablero (m)
 M.MAX_SPAN = 33     -- distancia máxima entre orillas: los extremos tienen que entrar en el talud
 M.CLEAR_HALF = 2.2  -- media anchura libre (bordillos)
 M.APPROACH = 14     -- m antes y después del tablero en los que nada se pone dentro de la anchura del puente
-M.SINK = 0.08       -- el tablero, por debajo de la orilla más baja
+M.SINK = 0.08       -- (hasta el 5-dic: el tablero, por debajo de la orilla más baja; ya no se usa)
 M.UNLOADED_Z = -15.9
 
 -- Los cruces conocidos (evento/tramo), por si el paquete importado se vuelve a generar sin el campo
@@ -165,13 +165,67 @@ local function ramps(b)
   return made
 end
 
-local function place(b)
+-- ---- altura del tablero (5-dic, el usuario volcó a la salida del puente del shakedown de Umeå) MARK:bridge-deck-v2 ----
+-- Antes: tablero plano a la altura de la orilla más baja, calculada una sola vez. Pero BeamNG.Earth afina el relieve
+-- después (las orillas pasaron de 5,35 a 5,9 m) y en la salida quedó una rampa de 1 m, más alta por un lado: vuelco.
+-- Ahora: el tablero se inclina para empalmar con el terreno en sus dos extremos, ningún punto del terreno puede asomar
+-- por encima del tablero, y mientras el tramo está en marcha se vuelve a medir: si el relieve cambia, se recoloca.
+M.DECK_HALF_W = 2.6      -- ancho que se mide (tablero hasta los bordillos)
+M.MAX_SLOPE = 0.08       -- pendiente máxima del tablero
+M.STEP_WARN = 0.25       -- escalón en un extremo a partir del que se avisa (registro e informe del auditor)
+M.RECHECK_S = 2          -- cada cuánto se vuelve a medir el relieve
+M.MOVE_TOL = 0.05        -- diferencia de altura a partir de la que se recoloca el tablero
+M.MOVE_MIN_DIST = 40     -- nunca se recoloca con el coche más cerca de esto (los objetos no se mueven a la vista)
+
+local function deckLine(b)
   local th = core_terrain and core_terrain.getTerrainHeight
-  if not th then return false end
-  local za, zb = th(b.a), th(b.b)
-  if not za or not zb or za <= M.UNLOADED_Z or zb <= M.UNLOADED_Z then return false end   -- orillas aún sin cargar
+  if not th then return nil end
+  local side = vec3(-b.dir.y, b.dir.x, 0)
+  local function cut(s)
+    local hi, n, sum = -1e9, 0, 0
+    for _, l in ipairs({ -M.DECK_HALF_W, -M.DECK_HALF_W / 2, 0, M.DECK_HALF_W / 2, M.DECK_HALF_W }) do
+      local p = b.c + b.dir * s + side * l
+      local z = th(vec3(p.x, p.y, 0))
+      if not z or z <= M.UNLOADED_Z then return nil end
+      hi, sum, n = math.max(hi, z), sum + z, n + 1
+    end
+    return hi, sum / n
+  end
+  local half = M.LEN / 2
+  local hiA, midA = cut(-half + 0.5)
+  local hiB, midB = cut(half - 0.5)
+  if not hiA or not hiB then return nil end
+  -- los extremos, a la altura media del terreno donde empalman (lo que pisa la rueda al entrar y al salir)
+  local zA, zB = midA, midB
+  local slope = (zB - zA) / M.LEN
+  if math.abs(slope) > M.MAX_SLOPE then
+    local fix = (math.abs(slope) - M.MAX_SLOPE) * M.LEN / 2 * (slope > 0 and 1 or -1)
+    zA, zB = zA + fix, zB - fix
+  end
+  -- ningún punto del terreno por encima del tablero (salvo el último medio metro, que entra en el talud)
+  local lift = 0
+  for s = -half + 1, half - 1, 1 do
+    local hi = cut(s)
+    if not hi then return nil end
+    local zd = zA + (zB - zA) * (s + half) / M.LEN
+    lift = math.max(lift, hi - zd - 0.03)
+  end
+  zA, zB = zA + lift, zB + lift
+  return { zA = zA, zB = zB, stepA = zA - midA, stepB = zB - midB, lift = lift, slope = (zB - zA) / M.LEN }
+end
+
+local function deckTransform(b, d)
+  local fwd = vec3(b.dir.x * M.LEN, b.dir.y * M.LEN, d.zB - d.zA):normalized()
+  local q = quatFromDir(fwd, vec3(0, 0, 1))
+  local m = QuatF(q.x, q.y, q.z, q.w):getMatrix()
+  m:setPosition(vec3(b.c.x, b.c.y, (d.zA + d.zB) / 2))
+  return m
+end
+
+local function place(b)
+  local d = deckLine(b)
+  if not d then return false end   -- relieve aún sin cargar
   if not matsLoaded then matsLoaded = true pcall(loadJsonMaterialsFile, M.MATERIALS) end
-  local z = math.min(za, zb) - M.SINK
   local ok, o = pcall(function()
     local s = createObject('TSStatic')
     s:setField('shapeName', 0, M.SHAPE)
@@ -179,10 +233,7 @@ local function place(b)
     s:setField('decalType', 0, 'Visible Mesh')
     s:setField('canSave', 0, '0')
     s.canSave = false
-    local q = quatFromDir(b.dir, vec3(0, 0, 1))
-    local m = QuatF(q.x, q.y, q.z, q.w):getMatrix()
-    m:setPosition(vec3(b.c.x, b.c.y, z))
-    s:setTransform(m)
+    s:setTransform(deckTransform(b, d))
     s.scale = vec3(1, 1, 1)
     s:registerObject(('earthRaid_bridge_%d_%d'):format(b.i, os.time()))
     if scenetree.MissionGroup then scenetree.MissionGroup:addObject(s) end
@@ -190,11 +241,42 @@ local function place(b)
   end)
   if not ok or not o then log('W', TAG, 'bridge: ' .. tostring(o)) b.failed = true return false end
   objs[#objs + 1] = o
-  b.z, b.placed = z, true
-  -- (27-nov, noche) las rampas de placas no gustaron (sobresalían, rectas): el camino lo hace roadmesh.lua
+  b.obj, b.deck, b.z, b.placed = o, d, (d.zA + d.zB) / 2, true
   if M.RAMPS then pcall(ramps, b) end
-  log('I', TAG, ('wooden bridge %d: %.0f m between the banks, deck at %.2f'):format(b.i, b.span, z))
+  local warn = math.max(math.abs(d.stepA), math.abs(d.stepB)) > M.STEP_WARN
+  log(warn and 'W' or 'I', TAG, ('wooden bridge %d: %.0f m between the banks, deck %.2f -> %.2f (slope %.1f%%, steps %.2f / %.2f m%s)')
+    :format(b.i, b.span, d.zA, d.zB, d.slope * 100, d.stepA, d.stepB, warn and ', CHECK' or ''))
   return true
+end
+
+-- el relieve cambió (BeamNG.Earth lo afina después): el tablero a su nueva altura, si el coche no está cerca
+local function recheck(b)
+  local d = deckLine(b)
+  if not d or not b.deck then return false end
+  if math.abs(d.zA - b.deck.zA) <= M.MOVE_TOL and math.abs(d.zB - b.deck.zB) <= M.MOVE_TOL then return false end
+  local v = be and be:getPlayerVehicle(0)
+  if v then
+    local p = v:getPosition()
+    if math.sqrt((p.x - b.c.x) ^ 2 + (p.y - b.c.y) ^ 2) < M.MOVE_MIN_DIST then b.pending = true return false end
+  end
+  local ok = pcall(function() b.obj:setTransform(deckTransform(b, d)) end)
+  if not ok then return false end
+  log('I', TAG, ('wooden bridge %d: ground changed, deck moved %.2f -> %.2f (was %.2f -> %.2f)'):format(b.i, d.zA, d.zB, b.deck.zA, b.deck.zB))
+  b.deck, b.z, b.pending = d, (d.zA + d.zB) / 2, false
+  b.checked = {}   -- (con otra altura, las mallas de Earth se vuelven a mirar)
+  return true
+end
+
+M.deckLine = deckLine   -- (para el auditor y las pruebas)
+
+-- para el auditor de pistas: cómo han quedado los tableros
+function M.report()
+  local out = {}
+  for _, b in ipairs(list) do
+    out[#out + 1] = { i = b.i, placed = b.placed == true, span = b.span, deck = b.deck, pending = b.pending == true,
+      ok = b.deck and math.max(math.abs(b.deck.stepA), math.abs(b.deck.stepB)) <= M.STEP_WARN or false }
+  end
+  return out
 end
 
 -- (27-nov, prueba en Umeå) BeamNG.Earth tiene allí su propio puente: pretiles de hormigón sin tablero, desplazados del eje
@@ -207,11 +289,16 @@ local function hideEarth(b)
   if not ok then return 0 end
   for _, nm in ipairs(names or {}) do
     local o = scenetree.findObject(nm)
-    if o and not hiddenEarth[nm] and not tostring(nm):find('^bngEarthFar') then
+    b.checked = b.checked or {}
+    -- (5-dic) BeamNG.Earth descarga y vuelve a cargar sus teselas con otros nombres y la colisión puesta: se mira siempre,
+    -- pero cada objeto una sola vez (los ya vistos se saltan)
+    if o and not hiddenEarth[nm] and not b.checked[nm] and not tostring(nm):find('^bngEarthFar') then
+      b.checked[nm] = true
       local okS, shape = pcall(function() return o:getField('shapeName', 0) end)
       if okS and tostring(shape):find('beamngEarth', 1, true) then
         local okB, box = pcall(function() return o:getWorldBox() end)
-        if okB and box and box.maxExtents.z > b.z + 0.1 and box.minExtents.z < b.z + 3
+        local zLow = b.deck and math.min(b.deck.zA, b.deck.zB) or b.z
+        if okB and box and box.maxExtents.z > zLow + 0.1 and box.minExtents.z < zLow + 3
           and box.maxExtents.x - box.minExtents.x < 80 and box.maxExtents.y - box.minExtents.y < 80 then
           -- ¿alguna esquina o el centro de la caja dentro del paso del tablero?
           local hit = false
@@ -252,11 +339,16 @@ function M.update(dt)
   local changed = false
   for _, b in ipairs(list) do
     if not b.placed and not b.failed and place(b) then changed = true end
-    -- (las teselas de Earth llegan poco a poco: se mira cada segundo mientras el puente está puesto)
-    -- (recorrer todos los TSStatic cuesta: al ponerlo y luego cada 5 s, ocho veces)
-    if b.placed and (b.scans or 0) < 8 and clockS() >= (b.nextScan or 0) then
-      b.scans, b.nextScan = (b.scans or 0) + 1, clockS() + 5
-      if hideEarth(b) > 0 then changed = true end
+    -- (5-dic) mientras el puente está puesto, cada RECHECK_S: el relieve (por si Earth lo afinó) y las mallas de Earth
+    -- nuevas que se metan en su paso (las teselas se descargan y vuelven con la colisión puesta)
+    if b.placed and clockS() >= (b.nextScan or 0) then
+      b.nextScan = clockS() + M.RECHECK_S
+      local v = be and be:getPlayerVehicle(0)
+      local near = true
+      if v then local p = v:getPosition() near = math.sqrt((p.x - b.c.x) ^ 2 + (p.y - b.c.y) ^ 2) < 800 end
+      if recheck(b) then changed = true end
+      -- (lejos del puente las teselas de Earth ni están: no hace falta recorrer los objetos)
+      if near and hideEarth(b) > 0 then changed = true end
     end
   end
   if changed then pcall(function() be:reloadStaticCollision(false) end) end
