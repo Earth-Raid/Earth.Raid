@@ -15,6 +15,6 @@
   "cornerGapMs": -30,
   "phraseGapMs": 0,
   "pacenoteGapMs": 200,
-  "raidEarthPartialOk": true,
-  "raidEarthNoFallback": true
+  "earthRaidPartialOk": true,
+  "earthRaidNoFallback": true
 }
