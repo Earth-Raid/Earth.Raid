@@ -26,6 +26,7 @@ local geo = require('earthRaid/geo')
 local stage = require('earthRaid/stage')
 local rally = require('earthRaid/rally')
 local importer = require('earthRaid/importer')
+local mpevent = require('earthRaid/mpevent')   -- (5-dic) eventos online en BeamMP (plugin EarthRaidEvents)
 local online = require('earthRaid/online')   -- (4-dic) Earth.Raid Online: el companion (F1)
 M.HUD_APP = 'EarthRaidHud'
 
@@ -787,6 +788,7 @@ function M.importsModel()
   return out
 end
 function M.uiOnlineRetry() online.retry() end
+function M.isSpanish() return spanish() end
 
 -- ---- (F3b) clasificaciones online: apodo, borrar mis datos y envío de las pasadas --------------------------------------
 -- El apodo y la clave viven en el companion (player.json); aquí solo el apodo para mostrarlo y la última pasada enviada.
@@ -887,6 +889,7 @@ end
 
 -- stage.lua, al cruzar la meta: la pasada (board.run). Solo con Online listo y apodo puesto.
 local function submitRun(run)
+  pcall(mpevent.onFinished, run)   -- (5-dic) en un evento de BeamMP, el tiempo al plugin del servidor
   if not (settings.get().online == true and online.model().state == 'ready' and OP.player) then return end
   run.modVersion = M.VERSION
   online.request('run.submit', { run = run }, function(r)
@@ -2368,6 +2371,7 @@ M.loadMute = loadMute
 
 function M.onUpdate(dtReal, dtSim)
   pcall(online.tick, dtReal)   -- (antes del corte por repetición: el enlace con el companion sigue vivo)
+  pcall(mpevent.tick, dtReal)  -- (5-dic) BeamMP: registra los mensajes del plugin de eventos en cuanto existen
   pcall(M.poiTick, dtReal)    -- (F2c) rallies cercanos en el mapa grande y en «Actividades cercanas»
   if S.earthLevel == nil then S.earthLevel = M.isEarthLevel() end
   if servicepark.tick then pcall(servicepark.tick, dtReal) end

@@ -689,6 +689,15 @@ function M.start(ev, st, info)
   if orphans > 0 then log('I', TAG, 'removed ' .. orphans .. ' leftover objects') end
   if not (st and st.path and #st.path >= 2) then return false, 'no path' end
   local opt = settings.get()
+  -- (5-dic, eventos online en BeamMP: mpevent.lua) la sesión y la hora de salida que da el servidor, en una copia de los
+  -- ajustes (settings.get() es la tabla compartida: no se toca)
+  local pm = M.pendingMP
+  if pm and type(st.id) == 'string' and st.id:sub(1, #pm.stageId) == pm.stageId then
+    local o = {}
+    for k, v in pairs(opt) do o[k] = v end
+    o.session, o.mpStartAt = pm.session, pm.startAt
+    opt = o
+  end
   local cpath = clean.stage(st)
   local t = geo.track(cpath)
   -- ¿grafo cargado en la salida? lo dice el cargador tras el viaje; si no (rally completo, tramo cercano), se mira si
@@ -1846,6 +1855,13 @@ function M.update(dtSim, dtReal)
         local now = geo.dayClock()
         S.tcTime = now
         S.startAt = math.ceil((now + M.TC_MARGIN_S) / 60) * 60
+        -- (5-dic) en un evento online la hora de salida la da el servidor (cada piloto la suya, cada minuto); si llega
+        -- tarde, sale al siguiente minuto como siempre
+        local mp = S.opt and S.opt.mpStartAt
+        if mp then
+          local left = ((mp - now + 43200) % 86400) - 43200
+          if left >= 10 then S.startAt = mp % 86400 else S.mpLate = math.floor(-left) end
+        end
         S.stagingInit = S.startAt - now
         S.phase = 'approach'
         -- del TC a la línea de salida, con la línea azul del GPS del juego
