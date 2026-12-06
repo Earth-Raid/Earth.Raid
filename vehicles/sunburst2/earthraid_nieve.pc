@@ -31,7 +31,7 @@
     "race_seat_FL":"seat_race_gray",
     "race_seat_FR":"seat_race_gray",
     "skin_interior":"sunburst2_skin_interior_rs",
-    "skin_sunstrip":"generic_sunstrip_dreid",
+    "skin_sunstrip":"generic_sunstrip_earthraid",
     "soundscape_horn":"soundscape_horn_111",
     "sunburst2_DSE":"",
     "sunburst2_antenna":"sunburst2_antenna",

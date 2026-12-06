@@ -1,0 +1,11 @@
+{
+"generic_sunstrip_earthraid": {
+    "information":{
+        "authors":"Earth.Raid",
+        "name":"Earth.Raid",
+        "value":15,
+    },
+    "slotType" : "skin_sunstrip",
+    "globalSkin" : "earthraid",
+},
+}

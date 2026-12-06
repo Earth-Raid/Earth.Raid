@@ -1,0 +1,23 @@
+{
+  "branded_sunstrip.skin_sunstrip.earthraid":{
+    "Stages":[
+      {
+        "baseColorMap":"/vehicles/common/earthraid_sunstrip/earthraid_sunstrip_b.color.png",
+        "clearCoatFactor":1,
+        "clearCoatRoughnessFactor":0.2,
+        "roughnessFactor":0.4
+      },
+      {},
+      {},
+      {}
+    ],
+    "class":"Material",
+    "doubleSided":true,
+    "dynamicCubemap":true,
+    "mapTo":"branded_sunstrip.skin_sunstrip.earthraid",
+    "materialTag0":"beamng",
+    "materialTag1":"vehicle",
+    "name":"branded_sunstrip.skin_sunstrip.earthraid",
+    "version":1.5
+  }
+}
