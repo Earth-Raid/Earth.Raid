@@ -260,7 +260,7 @@ local function plan(st, veh, along)
 end
 
 function M.tick(dt)
-  pcall(camTick, dt)
+  if M.camTick then pcall(M.camTick, dt) end
   if not (P and P.on) then return end
   local st = stage().state()
   local veh = be:getPlayerVehicle(0)
