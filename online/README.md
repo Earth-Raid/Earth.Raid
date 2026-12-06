@@ -66,7 +66,12 @@ Antes del primer despliegue de F2: crear la D1, pegar su `database_id` en `wrang
   con la ruta local del `.py` y `run: { "port": 47830 }`, reiniciar BeamNG.Earth y pulsar **Start** en Add-ons.
 - En el juego: Esc → Earth.Raid → Ajustes → **Online**. Estado esperado: «Conectado».
 
-## Release del companion (cuando exista el repo `Earth-Raid/Earth.Raid-Online`)
+## Release del companion (automática desde el 6-dic-2026)
+Se sube `earth_raid_online.py` (y `RELEASE_NOTES.md`) a la rama **`release`** de `Earth-Raid/Earth.Raid-Online`; el workflow
+`.github/workflows/release.yml` crea la release `v<VERSION>` (completa, el .py como único asset) si esa etiqueta no existe.
+`main` no se toca. Desde la sesión de Claude no se pueden crear releases por la API ni empujar a `main` de ese repo.
+
+## Release del companion (manual, histórico)
 Repo con `addon/README`, `addon/beamngEarth_addon.json` y LICENSE; cada release completa (no pre-release) lleva un único
 asset: `earth_raid_online.py`. Los jugadores: Add-ons → Add from GitHub → `Earth-Raid/Earth.Raid-Online` → Install → Start
 (+ «Start with BeamNG.Earth»).
