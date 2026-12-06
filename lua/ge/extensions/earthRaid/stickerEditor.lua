@@ -13,7 +13,8 @@ local SPONSORS = '/art/earthRaid/brand/sponsors/'
 
 local open = nil        -- im.BoolPtr de la ventana
 local list = {}         -- pegatinas en edición
-local sel = 1
+local doors = nil       -- { names = {f,y,w}, panel = {f,y,h} } de la puerta delantera
+local sel = 1           -- número de pegatina, o 'names' / 'panel'
 local dirty, wait = false, 0
 local saved = true
 local msg, msgT = nil, 0
@@ -28,9 +29,11 @@ local function es()
 end
 local function T(sp, en) return es() and sp or en end
 
-local ZONES = { 'side', 'roof', 'front', 'rear' }
+local ZONES = { 'side', 'roof', 'hood', 'spoiler', 'front', 'rear' }
 local function zoneName(z)
   if z == 'roof' then return T('Techo', 'Roof') end
+  if z == 'hood' then return T('Capó', 'Bonnet') end
+  if z == 'spoiler' then return T('Alerón (los dos lados)', 'Spoiler (both sides)') end
   if z == 'front' then return T('Delante (paragolpes)', 'Front bumper') end
   if z == 'rear' then return T('Detrás (paragolpes)', 'Rear bumper') end
   return T('Laterales (los dos)', 'Sides (both)')
@@ -39,6 +42,7 @@ end
 local DEFAULTS = {
   side = { f = 0.5, y = 0.6, w = 0.08 }, roof = { f = 0.34, s = 0.64, w = 0.30 },
   front = { pos = 0.5, y = 0.45, w = 0.22 }, rear = { pos = 0.5, y = 0.68, w = 0.24 },
+  hood = { f = 0.56, pos = 0.5, w = 0.4 }, spoiler = { f = 0.6, y = 0.5, w = 0.7 },
 }
 
 local function clamp(v, a, b) return math.max(a, math.min(b, v)) end
@@ -52,38 +56,50 @@ local function scanLogos()
   for _, f in ipairs(FS:findFiles(SPONSORS, 'sp_*.png', 0, true, false)) do
     local n = f:match('sp_(.-)%.png$')
     if n then
-      if n:match('_[wd]$') then n = n:gsub('_[wd]$', '_{ink}') end
+      if n:match('^escudo_') then n = 'escudo_{ring}'
+      elseif n:match('_[wd]$') then n = n:gsub('_[wd]$', '_{ink}') end
       if not seen[n] then seen[n] = true logos[#logos + 1] = n end
     end
   end
   table.sort(logos)
 end
 
-local function logoLabel(n) return (n:gsub('_{ink}', '')):upper() end
+local function logoLabel(n)
+  if n:find('^escudo') then return T('ESCUDO EARTH.RAID', 'EARTH.RAID SHIELD') end
+  return (n:gsub('_{ink}', '')):upper()
+end
 
 local function notify(text) msg, msgT = text, 3 end
 
 local function preview()
-  local ok, err = pcall(function() return livery().apply(nil, { stickers = list }) end)
+  local ok, err = pcall(function() return livery().apply(nil, { stickers = list, doors = doors, preview = true }) end)
   if not ok then log('W', TAG, tostring(err)) end
 end
 
-local function changed() dirty, wait, saved = true, 0.2, false end
+local function changed() dirty, wait, saved = true, 0.35, false end
 
 local function load()
   list = deepcopy(livery().stickers() or {})
-  sel = math.min(math.max(sel, 1), math.max(#list, 1))
+  doors = deepcopy(livery().doorsConfig() or livery().DOOR_DEFAULTS)
+  for k, v in pairs(livery().DOOR_DEFAULTS) do
+    if type(doors[k]) ~= 'table' then doors[k] = deepcopy(v) end
+  end
+  if type(sel) == 'number' then sel = math.min(math.max(sel, 1), math.max(#list, 1)) end
   saved = true
 end
 
 local function save()
   local mod = jsonReadFile(MOD_FILE) or {}
-  local out = { _ayuda = mod._ayuda, stickers = list }
+  local out = { _ayuda = mod._ayuda, version = 2, doors = doors, stickers = list }
+  for _, part in pairs(doors or {}) do
+    for k, v in pairs(part) do if type(v) == 'number' then part[k] = round3(v) end end
+  end
   for _, st in ipairs(list) do
     for k, v in pairs(st) do if type(v) == 'number' then st[k] = round3(v) end end
   end
   if jsonWriteFile(USER_FILE, out, true) then
     saved = true
+    pcall(function() livery().apply(nil) end)   -- textura definitiva a resolución completa
     notify(T('Guardado', 'Saved'))
   else
     notify(T('No se pudo guardar', 'Could not save'))
@@ -92,10 +108,23 @@ end
 
 -- mover la pegatina elegida: dx = a lo largo (morro/cola o izquierda/derecha), dy = altura (arriba/abajo o centro/borde)
 local function move(dx, dy)
+  local step = (fine and fine[0]) and 0.004 or 0.015
+  if sel == 'names' or sel == 'panel' then
+    local d = doors[sel]
+    d.f = clamp((d.f or 0.37) + dx * step, 0, 1)
+    d.y = clamp((d.y or 0.5) + dy * step * 2, 0, 1)
+    changed()
+    return
+  end
   local st = list[sel]
   if not st then return end
-  local step = (fine and fine[0]) and 0.004 or 0.015
-  if st.zone == 'roof' then
+  if st.zone == 'hood' then
+    st.pos = clamp((st.pos or 0.5) + dx * step * 2, 0, 1)
+    st.f = clamp((st.f or 0.56) - dy * step * 2, 0, 1)
+  elseif st.zone == 'spoiler' then
+    st.f = clamp((st.f or 0.6) + dx * step * 3, 0, 1)
+    st.y = clamp((st.y or 0.5) + dy * step * 3, 0, 1)
+  elseif st.zone == 'roof' then
     st.f = clamp((st.f or 0.34) + dx * step, 0, 1)
     st.s = clamp((st.s or 0.6) + dy * step * 2, 0, 1)
   elseif st.zone == 'front' or st.zone == 'rear' then
@@ -109,9 +138,18 @@ local function move(dx, dy)
 end
 
 local function resize(k)
+  local step = (fine and fine[0]) and 1.03 or 1.1
+  if sel == 'names' then
+    doors.names.w = clamp((doors.names.w or 0.22) * (k > 0 and step or 1 / step), 0.08, 0.5)
+    changed()
+    return
+  elseif sel == 'panel' then
+    doors.panel.h = clamp((doors.panel.h or 0.305) * (k > 0 and step or 1 / step), 0.1, 0.6)
+    changed()
+    return
+  end
   local st = list[sel]
   if not st then return end
-  local step = (fine and fine[0]) and 1.03 or 1.1
   st.w = clamp((st.w or 0.08) * (k > 0 and step or 1 / step), 0.02, 0.8)
   changed()
 end
@@ -121,7 +159,11 @@ local function bigButton(label, w)
 end
 
 local function dirLabels(st)
-  if st.zone == 'roof' then
+  if st.zone == 'hood' then
+    return T('<  Izquierda', '<  Left'), T('Derecha  >', 'Right  >'), T('^  Al parabrisas', '^  To windscreen'), T('v  Al morro', 'v  To front')
+  elseif st.zone == 'spoiler' then
+    return T('<  Adelante', '<  Forward'), T('Atrás  >', 'Back  >'), T('^  Arriba', '^  Up'), T('v  Abajo', 'v  Down')
+  elseif st.zone == 'roof' then
     return T('<  Al morro', '<  To front'), T('A la cola  >', 'To rear  >'), T('^  Al centro', '^  To centre'), T('v  Al borde', 'v  To edge')
   elseif st.zone == 'front' or st.zone == 'rear' then
     return T('<  Izquierda', '<  Left'), T('Derecha  >', 'Right  >'), T('^  Arriba', '^  Up'), T('v  Abajo', 'v  Down')
@@ -139,7 +181,9 @@ local function draw()
     end
 
     -- 1. lista
-    im.Text(T('1. Elige una pegatina:', '1. Pick a sticker:'))
+    im.Text(T('1. Elige qué quieres mover:', '1. Pick what to move:'))
+    if im.Selectable1(T('NOMBRES (piloto y copiloto) · Puerta', 'NAMES (driver and co-driver) · Door') .. '##names', sel == 'names') then sel = 'names' end
+    if im.Selectable1(T('ESCUDO DEL RALLY · Puerta', 'RALLY SHIELD · Door') .. '##panel', sel == 'panel') then sel = 'panel' end
     if im.BeginListBox and im.BeginListBox('##list', im.ImVec2(-1, 150)) then
       for i, st in ipairs(list) do
         if im.Selectable1(string.format('%s  ·  %s##%d', logoLabel(st.logo or '?'), zoneName(st.zone), i), sel == i) then sel = i end
@@ -158,15 +202,40 @@ local function draw()
       changed()
     end
     im.SameLine()
-    if bigButton(T('Quitar', 'Remove'), 110) and list[sel] then
+    if bigButton(T('Quitar', 'Remove'), 110) and type(sel) == 'number' and list[sel] then
       table.remove(list, sel)
       sel = math.max(1, math.min(sel, #list))
       changed()
     end
+    im.SameLine()
+    if bigButton(T('Poner encima', 'Bring to front'), 120) and type(sel) == 'number' and list[sel] and sel < #list then
+      local st = table.remove(list, sel)
+      list[#list + 1] = st
+      sel = #list
+      changed()
+    end
+    im.TextDisabled(T('Las de abajo en la lista tapan a las de arriba.', 'Stickers lower in the list cover the ones above.'))
     im.Separator()
 
-    local st = list[sel]
-    if st then
+    local st = type(sel) == 'number' and list[sel] or nil
+    if sel == 'names' or sel == 'panel' then
+      im.Text(sel == 'names' and T('Nombres en la puerta delantera (los dos lados)', 'Names on the front door (both sides)')
+        or T('Escudo del rally en la puerta delantera (los dos lados)', 'Rally shield on the front door (both sides)'))
+      im.Separator()
+      im.Text(T('3. Muévelo y cambia su tamaño:', '3. Move it and change its size:'))
+      local l, r, u, d = T('<  Al morro', '<  To front'), T('A la cola  >', 'To rear  >'), T('^  Arriba', '^  Up'), T('v  Abajo', 'v  Down')
+      im.Dummy(im.ImVec2(118, 1)) im.SameLine()
+      if bigButton(u) then move(0, -1) end
+      if bigButton(l) then move(-1, 0) end
+      im.SameLine()
+      if bigButton(d) then move(0, 1) end
+      im.SameLine()
+      if bigButton(r) then move(1, 0) end
+      if bigButton(T('- Más pequeño', '- Smaller'), 170) then resize(-1) end
+      im.SameLine()
+      if bigButton(T('+ Más grande', '+ Bigger'), 170) then resize(1) end
+      im.Checkbox(T('Pasos finos', 'Fine steps') .. '##fine', fine)
+    elseif st then
       -- 2. logo y zona
       im.Text(T('2. Qué logo y dónde:', '2. Which logo and where:'))
       if im.BeginCombo(T('Logo', 'Logo') .. '##logo', logoLabel(st.logo or '?')) then
@@ -244,7 +313,7 @@ function M.onUpdate(dtReal)
   if not open[0] then
     -- cerrar: si no se guardó, el coche vuelve a las pegatinas guardadas
     open = nil
-    if not saved then pcall(function() livery().apply(nil) end) end
+    pcall(function() livery().apply(nil) end)   -- lo guardado, a resolución completa
     return
   end
   local ok, err = pcall(draw)

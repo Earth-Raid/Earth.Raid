@@ -25,6 +25,8 @@ M.SIDE = { x0 = 972, len = 2130, h = 689, yL = 1330, yR = 29 }
 M.ROOF = { x0 = 1842, len = 1194, cy = 1024, h = 580 }   -- solo se ve de f 0,07 a 0,60 (luego luneta; delante, el parasol)
 -- paragolpes (medidos en el juego el 6-dic): el delantero (isla 7) tiene x+ = hacia arriba del coche; el trasero (isla 3),
 -- x+ = hacia abajo. En los dos el ancho del coche va a lo largo de y.
+M.HOOD = { x0 = 848, len = 639, y0 = 638, wid = 772, rot = 90 }   -- capó: x+ = hacia atrás; girado 90° se lee desde delante
+M.SPOILER = { L = { x0 = 846, x1 = 1037, y0 = 1442, y1 = 1594 }, R = { x0 = 26, x1 = 213, y0 = 1495, y1 = 1648 } }   -- tapas del alerón
 M.FRONT = { xTop = 432, xBot = 16, y0 = 461, y1 = 1587, rot = 90 }
 M.REAR  = { xTop = 3544, xBot = 3838, y0 = 329, y1 = 1719, rot = -90 }
 M.STRETCH = 1.3   -- el lateral se estira en horizontal sobre el coche: lo que se pinta en él se hace 1,3 veces más alto
@@ -34,19 +36,32 @@ M.STRETCH = 1.3   -- el lateral se estira en horizontal sobre el coche: lo que s
 -- Más alto que ancho en la textura: el lateral se estira en horizontal sobre el coche.
 M.PANEL = { h = 210, minW = 260, maxW = 440, pad = 14 }   -- el ancho se ajusta a la forma del logo del rally
 M.NAMES = { w = 470, h = 46 }
-M.DOORS = {
-  { rot = 0,   panel = { 1760, 1785 }, names = { 1760, 1650 } },   -- izquierda (isla de abajo, sin girar)
-  { rot = 180, panel = { 1760, 263 },  names = { 1760, 398 } },    -- derecha (isla de arriba, girada 180°)
-}
+-- posición por defecto (fracciones del lateral; stickers.json -> doors las cambia): nombres y panel del rally
+M.DOOR_DEFAULTS = { names = { f = 0.37, y = 0.465, w = 0.22 }, panel = { f = 0.37, y = 0.66, h = 0.305 } }
 
 -- decoraciones del coche Earth.Raid: textura base, colores del panel y de la línea de nombres
 M.SKINS = {
   earthraid_asphalt = { base = '/vehicles/sunburst2/earthraid/er_asphalt_b.color.png', panel = '#FFFFFF', ink = '#2B2D33', edge = '#FF6A00', names = '#FFFFFF' },
-  earthraid_gravel  = { base = '/vehicles/sunburst2/earthraid/er_gravel_b.color.png',  panel = '#FFFFFF', ink = '#2B2D33', edge = '#2B2D33', names = '#2B2D33' },
+  earthraid_gravel  = { base = '/vehicles/sunburst2/earthraid/er_gravel_b.color.png',  panel = '#FFFFFF', ink = '#2B2D33', edge = '#2B2D33', names = '#2B2D33', ring = 'w' },
   earthraid_snow    = { base = '/vehicles/sunburst2/earthraid/er_snow_b.color.png',    panel = '#FFFFFF', ink = '#2B2D33', edge = '#FF6A00', names = '#2B2D33' },
 }
 
 local seq = 0
+
+-- puertas (izquierda sin girar, derecha girada 180°) a partir de doors = { names = {f,y,w}, panel = {f,y,h} }
+local function doorsFrom(cfg)
+  local n = (cfg and cfg.names) or {}
+  local p = (cfg and cfg.panel) or {}
+  local D = M.DOOR_DEFAULTS
+  local nf, ny, nw = tonumber(n.f) or D.names.f, tonumber(n.y) or D.names.y, tonumber(n.w) or D.names.w
+  local pf, py, ph = tonumber(p.f) or D.panel.f, tonumber(p.y) or D.panel.y, tonumber(p.h) or D.panel.h
+  local S = M.SIDE
+  local k = nw / D.names.w
+  local out = { scaleNames = k, panelH = ph * S.h, namesW = nw * S.len }
+  out[1] = { rot = 0,   names = { S.x0 + nf * S.len, S.yL + ny * S.h }, panel = { S.x0 + pf * S.len, S.yL + py * S.h } }
+  out[2] = { rot = 180, names = { S.x0 + nf * S.len, S.yR + (1 - ny) * S.h }, panel = { S.x0 + pf * S.len, S.yR + (1 - py) * S.h } }
+  return out
+end
 local applied = {}   -- material -> archivo generado (para limpiar y restaurar)
 
 local function skinOf(veh)
@@ -116,14 +131,15 @@ local function place(kids, cx, cy, w, h, rot)
 end
 
 -- panel de una puerta: borde de color, fondo claro y el escudo del rally lo más grande posible (la caja se ajusta a su forma)
-local function panelNode(d, s, logo)
+local function panelNode(d, s, logo, ph)
   local P = M.PANEL
   local src = logo or M.EMBLEM
-  local h = P.h
+  local h = ph or P.h
+  local k = h / P.h
   local inner = h - 2 * P.pad - 14
   local iw, ih = M.imageSize(src)
-  local w = P.minW
-  if iw then w = math.max(P.minW, math.min(P.maxW, inner * iw / (ih * M.STRETCH) + 2 * P.pad + 14)) end
+  local w = P.minW * k
+  if iw then w = math.max(P.minW * k, math.min(P.maxW * k, inner * iw / (ih * M.STRETCH) + 2 * P.pad + 14)) end
   local kids = {
     { type = 'box', radius = 20, color = s.edge, style = { position = 'absolute', left = 0, top = 0, right = 0, bottom = 0 } },
     { type = 'box', radius = 14, color = s.panel, style = { position = 'absolute', left = 7, top = 7, right = 7, bottom = 7 } },
@@ -139,8 +155,8 @@ local function flagFile(cc)
   return FS:fileExists(f) and f or nil
 end
 
-local function namesNode(d, s, crew)
-  local w, h = M.NAMES.w, M.NAMES.h
+local function namesNode(d, s, crew, nw, k)
+  local w, h = nw or M.NAMES.w, M.NAMES.h * (k or 1)
   local kids, x = {}, 0
   local half = w / 2
   for i, p in ipairs(crew) do
@@ -150,7 +166,7 @@ local function namesNode(d, s, crew)
       kids[#kids + 1] = fitImage(fl, x, h * 0.1, h * 0.95, h * 0.8, M.STRETCH)
     end
     local tx = x + (fl and h * 1.1 or 0)
-    kids[#kids + 1] = { type = 'text', text = p.name, font = M.FONT, fontSize = 36, color = s.names, fit = 'shrink', textAlign = 'left',
+    kids[#kids + 1] = { type = 'text', text = p.name, font = M.FONT, fontSize = 36 * (k or 1), color = s.names, fit = 'shrink', textAlign = 'left',
       style = { position = 'absolute', left = tx, top = 0, width = half - (tx - x) - 12, height = h } }
   end
   return place(kids, d.names[1], d.names[2], w, h, d.rot)
@@ -161,7 +177,20 @@ local function stickerList()
   for _, f in ipairs(M.STICKERS) do
     if FS:fileExists(f) then
       local d = jsonReadFile(f)
-      if type(d) == 'table' and type(d.stickers) == 'table' then return d.stickers, f end
+      if type(d) == 'table' and type(d.stickers) == 'table' then
+        -- copia del jugador de antes del 6-dic (sin version): los escudos de Earth.Raid aún iban pintados en la base;
+        -- se le añaden los del mod para no perderlos
+        if f ~= M.STICKERS[#M.STICKERS] and (tonumber(d.version) or 1) < 2 then
+          local m = jsonReadFile(M.STICKERS[#M.STICKERS]) or {}
+          local add = {}
+          for _, st in ipairs(m.stickers or {}) do
+            if type(st.logo) == 'string' and st.logo:find('^escudo') then add[#add + 1] = st end
+          end
+          for _, st in ipairs(d.stickers) do add[#add + 1] = st end
+          d.stickers, d.doors, d.version = add, d.doors or m.doors, 2
+        end
+        return d.stickers, f, d
+      end
       log('W', TAG, 'invalid stickers file: ' .. f)
     end
   end
@@ -169,11 +198,13 @@ local function stickerList()
 end
 
 function M.stickers() return stickerList() end
+function M.doorsConfig() local _, _, d = stickerList() return d and d.doors or nil end
 function M.isEarthRaidCar() return skinOf(be:getPlayerVehicle(0)) ~= nil end
 
 local function stickerNodes(s, list)
   local out = {}
   local ink = (s.names == '#FFFFFF') and 'w' or 'd'
+  local ring = s.ring or 'o'   -- escudo: borde naranja, o blanco sobre fondo naranja
   -- una pegatina de w x h (tal como se ve) centrada en (cx, cy) de la textura y girada rot; edge = fondo/borde opcional
   local function add(src, cx, cy, w, h, rot, edge)
     local kids = {}
@@ -186,14 +217,31 @@ local function stickerNodes(s, list)
     out[#out + 1] = place(kids, cx, cy, w, h, rot)
   end
   for _, st in ipairs(list or stickerList()) do
-    local name = type(st.logo) == 'string' and st.logo:gsub('{ink}', ink) or nil
+    local name = type(st.logo) == 'string' and st.logo:gsub('{ink}', ink):gsub('{ring}', ring) or nil
     local src = name and (name:find('/', 1, true) and name or (M.SPONSORS .. 'sp_' .. name .. '.png'))
     local iw, ih
     if src and FS:fileExists(src) then iw, ih = M.imageSize(src) end
     local wf = tonumber(st.w)
     local edge = type(st.edge) == 'string' and st.edge or nil
     if iw and wf then
-      if st.zone == 'roof' then
+      if st.zone == 'roof' and (tonumber(st.s) or 0.5) < 0.05 then
+        -- una sola en el centro del techo, legible desde delante (como el capó)
+        local w = wf * M.ROOF.h
+        add(src, M.ROOF.x0 + (tonumber(st.f) or 0.34) * M.ROOF.len, M.ROOF.cy, w, w * ih / iw, 90, edge)
+      elseif st.zone == 'hood' then
+        -- f: 0 = delante, 1 = junto al parabrisas; pos: 0,5 = centro; w: fracción del ancho del capó
+        local H = M.HOOD
+        local w = wf * H.wid
+        add(src, H.x0 + (tonumber(st.f) or 0.56) * H.len, H.y0 + (tonumber(st.pos) or 0.5) * H.wid, w, w * ih / iw, H.rot, edge)
+      elseif st.zone == 'spoiler' then
+        -- las dos tapas del alerón; f: 0 = delante, 1 = detrás; y: 0 = arriba, 1 = abajo; w: fracción del ancho de la tapa
+        local f, y = tonumber(st.f) or 0.63, tonumber(st.y) or 0.5
+        local L, R = M.SPOILER.L, M.SPOILER.R
+        local w = wf * (L.x1 - L.x0)
+        local h = w * ih / iw
+        add(src, L.x0 + f * (L.x1 - L.x0), L.y0 + y * (L.y1 - L.y0), w, h, 0, edge)
+        add(src, R.x1 - f * (R.x1 - R.x0), R.y0 + y * (R.y1 - R.y0), w, h, 0, edge)
+      elseif st.zone == 'roof' then
         local f = tonumber(st.f) or 0.34
         local sep = (tonumber(st.s) or 0.5) * M.ROOF.h / 2
         local w = wf * M.ROOF.len
@@ -260,8 +308,20 @@ function M.codriver()
   return { name = name, country = country }
 end
 
+-- escala una plantilla ya montada (vista previa rápida: menos píxeles que codificar)
+local SCALE_KEYS = { left = true, top = true, right = true, bottom = true, width = true, height = true }
+local function scaleTree(node, k)
+  if type(node) ~= 'table' then return end
+  if type(node.style) == 'table' then
+    for key, v in pairs(node.style) do if SCALE_KEYS[key] and type(v) == 'number' then node.style[key] = v * k end end
+  end
+  if type(node.fontSize) == 'number' then node.fontSize = node.fontSize * k end
+  if type(node.radius) == 'number' then node.radius = node.radius * k end
+  for _, c in ipairs(node.children or {}) do scaleTree(c, k) end
+end
+
 -- Pinta el panel y los nombres en el coche del jugador si lleva una decoración Earth.Raid.
--- opts: { logo = ruta, nick = texto, country = 'es', codriver = { name, country }, stickers = lista (vista previa) }
+-- opts: { logo = ruta, nick = texto, country = 'es', codriver = { name, country }, stickers = lista, doors = {...} (vista previa) }
 function M.apply(ev, opts)
   opts = opts or {}
   -- sin evento (al subir al coche o con Ctrl+R): el del tramo en curso, si lo hay; si no, el escudo de Earth.Raid
@@ -284,11 +344,17 @@ function M.apply(ev, opts)
   local co = opts.codriver or M.codriver()
   if co then crew[#crew + 1] = co end
   local kids = stickerNodes(s, opts.stickers)   -- opts.stickers: vista previa del editor (sin guardar)
-  for _, d in ipairs(M.DOORS) do
-    kids[#kids + 1] = panelNode(d, s, logo)
-    if #crew > 0 then kids[#kids + 1] = namesNode(d, s, crew) end
+  local D = doorsFrom(opts.doors or M.doorsConfig())
+  for i = 1, 2 do
+    kids[#kids + 1] = panelNode(D[i], s, logo, D.panelH)
+    if #crew > 0 then kids[#kids + 1] = namesNode(D[i], s, crew, D.namesW, D.scaleNames) end
   end
   local tpl = { size = M.SIZE, background = s.base, root = { children = kids } }
+  -- opts.preview: el editor pide vistas previas a mitad de resolución (unas 4 veces más rápidas)
+  if opts.preview then
+    tpl.size = { M.SIZE[1] / 2, M.SIZE[2] / 2 }
+    scaleTree(tpl.root, 0.5)
+  end
   seq = seq + 1
   -- nombre nuevo cada vez (también tras recargar el módulo): el juego no reutiliza una textura en caché
   local file = string.format('%s%s_%d_%d.png', M.DIR, skin, os.time(), seq)
