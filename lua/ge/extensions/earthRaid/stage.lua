@@ -542,6 +542,31 @@ local function startSkew(t, at)
       if ok and cl and rx then
         if math.abs(rx * dx + ry * dy) < M.START_SKEW_DOT then return true end
       end
+      -- (6-dic, tarde) y que por donde van los carteles no pase OTRA calle: `snap` prefiere la carretera que va con el
+      -- tramo y no ve la rama del cruce; el cartel caía en la calzada de esa rama y la limpieza lo echaba 5 m atrás y al
+      -- otro lado. Se mira la calle más cercana de verdad a cada lado. MARK:start-off-junction-side
+      if side ~= 0 then
+        local okG, hit = pcall(function()
+          local gx, gy, gz = props.ground(la, lo)
+          if not gx then return false end
+          local n1, n2, dist = props.nearestRoad(gx, gy, gz, 12)
+          local nodes = map.getMap().nodes
+          local a1, a2 = n1 and nodes[n1], n2 and nodes[n2]
+          if not (a1 and a2 and dist) then return false end
+          if dist > math.max(a1.radius or 0, a2.radius or 0) + 0.5 then return false end
+          local a = api()
+          local k = math.cos(math.rad(la)) * 111195
+          local x0, y0 = a.toGame(la, lo, 0)
+          local x1, y1 = a.toGame(la + dy * 10 / 111195, lo + dx * 10 / k, 0)
+          local tx, ty = x1 - x0, y1 - y0
+          local tl = math.sqrt(tx * tx + ty * ty)
+          local sx, sy = a2.pos.x - a1.pos.x, a2.pos.y - a1.pos.y
+          local sl = math.sqrt(sx * sx + sy * sy)
+          if tl < 1 or sl < 0.5 then return false end
+          return math.abs((tx * sx + ty * sy) / (tl * sl)) < 0.94   -- más de 20° respecto al tramo
+        end)
+        if okG and hit then return true end
+      end
     end
   end
   return false
