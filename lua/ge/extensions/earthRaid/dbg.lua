@@ -161,7 +161,34 @@ function M.pilotReport()
       P.offTime, P.offEvents, tostring(P.damage), tostring(P.stageTime), P.rescues and table.concat(P.rescues, ',') or '0', table.concat(w, ' '))
 end
 
+local function trackPoint(a, t, s, z)
+  local x, y = geo.at(t, s)
+  local la, lo = geo.toGeo(t, x, y)
+  local gx, gy = a.toGame(la, lo, 0)
+  if not gx then return nil end
+  return vec3(gx, gy, z or 0)
+end
+local function obstacles(a, cp)
+  local out = {}
+  for _, it in ipairs(require('earthRaid/props').all()) do
+    if it.lat and it.kind ~= 'line' and it.kind ~= 'cone' then
+      local x, y = a.toGame(it.lat, it.lon, 0)
+      if x and (x - cp.x) ^ 2 + (y - cp.y) ^ 2 < 700 * 700 then out[#out + 1] = { x, y } end
+    end
+  end
+  return out
+end
+local function nearObstacle(list, p, r)
+  local r2 = r * r
+  for i = 1, #list do
+    local o = list[i]
+    if (o[1] - p.x) ^ 2 + (o[2] - p.y) ^ 2 < r2 then return true end
+  end
+  return false
+end
+
 local function plan(st, veh, along)
+  local obst
   local t = st.track
   local a = api()
   local guide = require('earthRaid/guide')
@@ -171,7 +198,15 @@ local function plan(st, veh, along)
   local toEnd = false
   for s = along + 4, along + M.PLAN_AHEAD_M, 2.5 do
     local p
-    if s <= t.total then p = guide.linePoint(a, t, s)
+    if s <= t.total then
+      p = guide.linePoint(a, t, s)
+      -- (6-dic, SS1 Umeå km 0,33: la línea de la guía se iba 5 m al lado de las barreras de la curva y el piloto se las
+      -- comía) si la guía se separa del trazado y por ella hay un objeto del montaje, se va por el trazado. MARK:pilot-clear-line
+      local tp = trackPoint(a, t, s, p.z)
+      if tp and (tp.x - p.x) ^ 2 + (tp.y - p.y) ^ 2 > 4 then
+        obst = obst or obstacles(a, cp)
+        if nearObstacle(obst, p, 2.6) and not nearObstacle(obst, tp, 1.2) then p = tp end
+      end
     else
       -- pasada la meta: hasta el control STOP, donde se para
       local over = s - t.total
