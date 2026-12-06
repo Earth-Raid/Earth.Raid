@@ -260,6 +260,7 @@ local function plan(st, veh, along)
 end
 
 function M.tick(dt)
+  pcall(camTick, dt)
   if not (P and P.on) then return end
   local st = stage().state()
   local veh = be:getPlayerVehicle(0)
@@ -358,6 +359,20 @@ function M.cine(on)
     guide.racingLineAvailable = function() return false end
     pcall(function() extensions.unload('racingline') end)
     pcall(guide.hideNav, true)
+    -- la línea azul es el GPS de BeamNG.Earth: el tramo la vuelve a pedir cada poco; mientras dure el modo cine esas
+    -- peticiones no hacen nada (6-dic: de tres fotos en marcha solo una salía sin línea)
+    pcall(function()
+      local a = api()
+      C.gps = { a.gpsSet, a.gpsSetRoute }
+      a.gpsSet = function() return true end
+      a.gpsSetRoute = function() return true end
+      if a.gpsClear then a.gpsClear() end
+      if core_groundMarkers and core_groundMarkers.setPath then
+        C.gmSet = core_groundMarkers.setPath
+        core_groundMarkers.setPath(nil)
+        core_groundMarkers.setPath = function() end
+      end
+    end)
     pcall(function()
       C.fps = core_metrics and core_metrics.currentMode
       local n = 0
@@ -369,6 +384,12 @@ function M.cine(on)
   pcall(function()
     if C.imFlags then ui_imgui.GetIO().ConfigFlags = C.imFlags end
   end)
+  pcall(function()
+    local a = api()
+    if C.gps then a.gpsSet, a.gpsSetRoute = C.gps[1], C.gps[2] end
+    if C.gmSet then core_groundMarkers.setPath = C.gmSet end
+  end)
+  M.cam('off')
   if C.rlAvail then guide.racingLineAvailable = C.rlAvail end
   if C.rlLoaded then pcall(extensions.load, 'racingline') end
   pcall(guide.hideNav, false)
@@ -380,5 +401,103 @@ function M.cine(on)
   return 'cine off'
 end
 function M.cineOn() return C ~= nil end
+
+-- ---- cámaras de rodaje (6-dic) ------------------------------------------------------------------------------------------
+-- dbg.cam(modo, opciones): cámara libre movida cada fotograma, con suavizado tipo steadycam.
+--   'chase'  detrás y baja            { back = 6.5, side = 1.6, h = 0.9, fov = 42 }
+--   'side'   en paralelo al coche     { side = 5, ahead = 1.5, h = 0.8, fov = 38 }
+--   'front'  por delante, mirando atrás { ahead = 9, side = 1.5, h = 0.7, fov = 35 }
+--   'drone'  alta y girando despacio  { r = 16, h = 9, spin = 8 (°/s), fov = 55 }
+--   'tripod' fija en la cuneta        { ahead = 45, side = 4, h = 1.0, fov = 30 }  (por delante del coche ahora mismo)
+--   'off'    devuelve la cámara del coche
+-- Altura del suelo por rayo (con parches de BeamNG.Earth la del terreno deja la cámara bajo tierra). MARK:rig-cam
+local K
+local function groundZ(x, y, zHint)
+  local from = vec3(x, y, (zHint or 0) + 60)
+  local d = castRayStatic(from, vec3(0, 0, -1), 200)
+  if d and d > 0 and d < 200 then return from.z - d end
+  return zHint or 0
+end
+function M.cam(mode, o)
+  if mode == 'off' or not mode then
+    if K then K = nil pcall(core_camera.setByName, 0, 'orbit') end
+    return 'cam off'
+  end
+  local veh = be:getPlayerVehicle(0)
+  if not veh then return 'sin coche' end
+  o = o or {}
+  K = { mode = mode, o = o, t = 0 }
+  if mode == 'tripod' then
+    local p, d = veh:getPosition(), veh:getDirectionVector()
+    d.z = 0 d:normalize()
+    local r = vec3(d.y, -d.x, 0)
+    local st = stage().state()
+    local a = api()
+    local base
+    if st and st.track and st.along and a then
+      local tp = trackPoint(a, st.track, math.min(st.track.total, st.along + (o.ahead or 45)), p.z)
+      local tq = trackPoint(a, st.track, math.min(st.track.total, st.along + (o.ahead or 45) + 4), p.z)
+      if tp and tq then
+        local dd = (tq - tp) dd.z = 0 dd:normalize()
+        base = tp + vec3(dd.y, -dd.x, 0) * (o.side or 4)
+      end
+    end
+    base = base or (p + d * (o.ahead or 45) + r * (o.side or 4))
+    base.z = groundZ(base.x, base.y, p.z) + (o.h or 1.0)
+    K.pos = base
+  end
+  pcall(commands.setFreeCamera)
+  return 'cam ' .. mode
+end
+local function camTick(dt)
+  if not K then return end
+  local veh = be:getPlayerVehicle(0)
+  if not veh then return end
+  local o = K.o
+  K.t = K.t + dt
+  local p, d = veh:getPosition(), veh:getDirectionVector()
+  d.z = 0
+  if d:length() < 0.01 then return end
+  d:normalize()
+  local r = vec3(d.y, -d.x, 0)
+  local want, look = nil, p + vec3(0, 0, 0.7)
+  if K.mode == 'chase' then
+    want = p - d * (o.back or 6.5) + r * (o.side or 1.6)
+    want.z = math.max(groundZ(want.x, want.y, p.z) + 0.35, p.z + (o.h or 0.9))
+    look = p + d * 3 + vec3(0, 0, 0.6)
+  elseif K.mode == 'side' then
+    want = p + r * (o.side or 5) + d * (o.ahead or 1.5)
+    want.z = math.max(groundZ(want.x, want.y, p.z) + 0.35, p.z + (o.h or 0.8))
+  elseif K.mode == 'front' then
+    want = p + d * (o.ahead or 9) + r * (o.side or 1.5)
+    want.z = math.max(groundZ(want.x, want.y, p.z) + 0.35, p.z + (o.h or 0.7))
+  elseif K.mode == 'drone' then
+    local ang = math.rad((o.start or 150) + (o.spin or 8) * K.t)
+    local back = d * math.cos(ang) + r * math.sin(ang)
+    want = p + back * (o.r or 16)
+    want.z = math.max(groundZ(want.x, want.y, p.z) + 2, p.z + (o.h or 9))
+  elseif K.mode == 'tripod' then
+    want = K.pos
+  end
+  if not want then return end
+  -- steadycam: la posición y el punto de mira siguen al objetivo con retraso (más suave cuanto menor es `stiff`)
+  local kp = 1 - math.exp(-dt * (K.mode == 'tripod' and 50 or (o.stiff or 4.5)))
+  local kl = 1 - math.exp(-dt * (o.lookStiff or 7))
+  K.cur = K.cur and (K.cur + (want - K.cur) * kp) or want
+  K.look = K.look and (K.look + (look - K.look) * kl) or look
+  local dir = K.look - K.cur
+  if dir:length() < 0.1 then return end
+  local q = quatFromDir(dir:normalized(), vec3(0, 0, 1))
+  local fov = o.fov or ({ chase = 42, side = 38, front = 35, drone = 55, tripod = 30 })[K.mode] or 45
+  if K.mode == 'tripod' and o.zoom ~= false then
+    -- zoom que acompaña: más cerrado con el coche lejos
+    fov = math.max(12, math.min(fov, math.deg(2 * math.atan(4.5 / math.max(4, dir:length())))))
+    K.fov = K.fov and (K.fov + (fov - K.fov) * kl) or fov
+    fov = K.fov
+  end
+  pcall(core_camera.setPosRot, 0, K.cur.x, K.cur.y, K.cur.z, q.x, q.y, q.z, q.w)
+  pcall(core_camera.setFOV, 0, fov)
+end
+M.camTick = camTick
 
 return M
