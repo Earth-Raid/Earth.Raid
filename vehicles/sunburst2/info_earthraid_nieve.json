@@ -1,0 +1,101 @@
+{
+  "0-100 km/h":4.1,
+  "0-100 mph":9.5,
+  "0-200 km/h":15.2,
+  "0-60 mph":3.9,
+  "100-0 km/h":42,
+  "100-200 km/h":11,
+  "60-0 mph":128.8,
+  "60-100 mph":5.5,
+  "Body Style":"Sedan",
+  "BoundingBox":[
+    [
+      -0.563,
+      -1.807,
+      -0.223
+    ],
+    [
+      1.209,
+      2.59,
+      1.9558
+    ]
+  ],
+  "Braking G":0.935,
+  "Config Type":"Rally",
+  "Configuration":"Earth.Raid - Snow Rally, Studded (Sequential)",
+  "Description":"Earth.Raid snow rally setup on 15\" studded tires, built for Rally Sweden.",
+  "Drag Times":{
+    "time_0_60":3.235000051558,
+    "time_1000":9.9385001584888,
+    "time_1_4":11.938000187278,
+    "time_1_8":7.6010001152754,
+    "time_330":4.8675000742078,
+    "time_60":1.602000027895,
+    "velAt_1_4":51.017482939125,
+    "velAt_1_8":41.011055050826
+  },
+  "Drivetrain":"AWD",
+  "Fuel Type":"Gasoline",
+  "Induction Type":"Turbo",
+  "InsuranceClass":"prestige",
+  "Off-Road Score":27,
+  "Performance Data":{
+    "fuelType":{
+      "fuelTank:gasoline":true
+    },
+    "inductionType":{
+      "turbocharger":true
+    },
+    "lateralAcceleration":{
+      "maxAcceleration":10.017382068912
+    },
+    "performanceIndex":83.156443511908,
+    "power":{
+      "propulsionPowerCombined":247338.1472645
+    },
+    "powertrainLayout":{
+      "poweredWheelsFront":2,
+      "poweredWheelsRear":2
+    },
+    "time_0_60":3.235000051558,
+    "time_1000":9.9385001584888,
+    "time_1_4":11.938000187278,
+    "time_1_8":7.6010001152754,
+    "time_330":4.8675000742078,
+    "time_60":1.602000027895,
+    "transmissionStyle":{
+      "sequentialGearbox":true
+    },
+    "vehicleClass":{
+      "description":"High Performance",
+      "minPI":66,
+      "name":"A"
+    },
+    "velAt_1_4":51.017482939125,
+    "velAt_1_8":41.011055050826,
+    "weight":1452.1611328125
+  },
+  "Population":1,
+  "Power":333,
+  "PowerPeakRPM":"6300 - 7250",
+  "Propulsion":"ICE",
+  "Region":"europe",
+  "Top Speed":56.00543659164,
+  "Torque":385,
+  "TorquePeakRPM":"4850 - 6250",
+  "Transmission":"Sequential",
+  "Value":115000,
+  "Weight":1431,
+  "Weight/Power":4.297297297297,
+  "defaultMultiPaintSetup":{
+    "name":"Earth.Raid - Snow Rally, Studded (Sequential)",
+    "paint1":"Rally Blue",
+    "paint2":"Tangerine Rush",
+    "paint3":"Sunny Flare"
+  },
+  "thumbnailConfig":{
+    "configCamEnabled":false,
+    "modelCamEnabled":true
+  },
+  "vehicleSelectorSubGroup":"vehiclesData.etk800.844_150_A.vehicleSelectorSubGroup"
+}

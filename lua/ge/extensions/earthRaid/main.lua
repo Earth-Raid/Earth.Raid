@@ -856,6 +856,9 @@ end
 
 local function onlineMsg(text, err) OP.msg, OP.err = text, err == true M.publishState() end
 
+-- (6-dic) el apodo de la clasificación online, para el panel de las puertas del coche Earth.Raid (livery.lua)
+function M.onlineNick() return OP.player and OP.player.nick or nil end
+
 function M.uiOnlineNick(nick)
   nick = type(nick) == 'string' and nick:gsub('^%s+', ''):gsub('%s+$', '') or ''
   if #nick < 3 or #nick > 20 then return onlineMsg(spanish() and 'El apodo: de 3 a 20 caracteres' or 'Nickname: 3 to 20 characters', true) end

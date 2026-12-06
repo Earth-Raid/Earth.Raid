@@ -688,6 +688,8 @@ function M.start(ev, st, info)
   local orphans = props.purgeOrphans() + phys.purgeOrphans()
   if orphans > 0 then log('I', TAG, 'removed ' .. orphans .. ' leftover objects') end
   if not (st and st.path and #st.path >= 2) then return false, 'no path' end
+  -- (6-dic) coche Earth.Raid: logo del rally y apodo del jugador en las puertas (solo si lleva una decoración Earth.Raid)
+  pcall(function() require('earthRaid/livery').apply(ev) end)
   local opt = settings.get()
   -- (5-dic, eventos online en BeamMP: mpevent.lua) la sesión y la hora de salida que da el servidor, en una copia de los
   -- ajustes (settings.get() es la tabla compartida: no se toca)

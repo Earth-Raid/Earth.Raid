@@ -1,0 +1,101 @@
+{
+  "0-100 km/h":4,
+  "0-100 mph":9.5,
+  "0-200 km/h":15.4,
+  "0-60 mph":3.8,
+  "100-0 km/h":30.2,
+  "100-200 km/h":11.3,
+  "60-0 mph":91.4,
+  "60-100 mph":5.7,
+  "Body Style":"Sedan",
+  "BoundingBox":[
+    [
+      -0.577,
+      -1.807,
+      -0.222
+    ],
+    [
+      1.223,
+      2.59,
+      1.9558
+    ]
+  ],
+  "Braking G":1.304,
+  "Config Type":"Rally",
+  "Configuration":"Earth.Raid - Asphalt Rally (Sequential)",
+  "Description":"Earth.Raid asphalt rally setup on 18\" slicks.",
+  "Drag Times":{
+    "time_0_60":3.3005000501871,
+    "time_1000":9.968000151217,
+    "time_1_4":11.96500017494,
+    "time_1_8":7.6000001132488,
+    "time_330":4.8645000681281,
+    "time_60":1.6005000248551,
+    "velAt_1_4":51.065647476658,
+    "velAt_1_8":40.662698223273
+  },
+  "Drivetrain":"AWD",
+  "Fuel Type":"Gasoline",
+  "Induction Type":"Turbo",
+  "InsuranceClass":"prestige",
+  "Off-Road Score":21,
+  "Performance Data":{
+    "fuelType":{
+      "fuelTank:gasoline":true
+    },
+    "inductionType":{
+      "turbocharger":true
+    },
+    "lateralAcceleration":{
+      "maxAcceleration":10.825083983369
+    },
+    "performanceIndex":82.855260055865,
+    "power":{
+      "propulsionPowerCombined":247339.30968045
+    },
+    "powertrainLayout":{
+      "poweredWheelsFront":2,
+      "poweredWheelsRear":2
+    },
+    "time_0_60":3.3005000501871,
+    "time_1000":9.968000151217,
+    "time_1_4":11.96500017494,
+    "time_1_8":7.6000001132488,
+    "time_330":4.8645000681281,
+    "time_60":1.6005000248551,
+    "transmissionStyle":{
+      "sequentialGearbox":true
+    },
+    "vehicleClass":{
+      "description":"High Performance",
+      "minPI":66,
+      "name":"A"
+    },
+    "velAt_1_4":51.065647476658,
+    "velAt_1_8":40.662698223273,
+    "weight":1453.3759765625
+  },
+  "Population":1,
+  "Power":333,
+  "PowerPeakRPM":"6300 - 7250",
+  "Propulsion":"ICE",
+  "Region":"europe",
+  "Top Speed":67.233471450651,
+  "Torque":385,
+  "TorquePeakRPM":"4850 - 6250",
+  "Transmission":"Sequential",
+  "Value":110000,
+  "Weight":1431,
+  "Weight/Power":4.297297297297,
+  "defaultMultiPaintSetup":{
+    "name":"Earth.Raid - Asphalt Rally (Sequential)",
+    "paint1":"Rally Blue",
+    "paint2":"Aqua Steel",
+    "paint3":"Lime Green"
+  },
+  "thumbnailConfig":{
+    "configCamEnabled":false,
+    "modelCamEnabled":true
+  },
+  "vehicleSelectorSubGroup":"vehiclesData.etk800.844_150_A.vehicleSelectorSubGroup"
+}
