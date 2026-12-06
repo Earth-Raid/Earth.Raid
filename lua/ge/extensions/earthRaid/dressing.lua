@@ -595,8 +595,16 @@ local function place(kind, t, along, right, yaw, fwd, opts)
       -- en sitios estrechos (pueblos: casas, muros) se busca hueco unos metros antes o después, y si no, al otro lado,
       -- antes de renunciar (17-nov: las salidas junto a zonas urbanas se quedaban sin carpas ni equipo)
       local moved = false
-      for _, sh in ipairs(M.SHIFT_TRY) do
+      for _, sh in ipairs((opts and opts.gate) and {} or M.SHIFT_TRY) do
         if not freeTo(t, along + sh, right, fwd, from) then along, hit, moved = along + sh, nil, true break end
+      end
+      -- (6-dic, TSN «Sector 5»: un poste de la luz en el sitio del START izquierdo y el cartel acababa 5 m atrás y al
+      -- lado DERECHO, los dos START al mismo lado) los carteles de una línea (salida, meta) no cambian de lado ni se van
+      -- a lo largo: se arriman a la calzada hasta librar el obstáculo, cada uno en su lado. MARK:gate-keeps-side
+      if not moved and opts and opts.gate then
+        local sign = right > 0 and 1 or -1
+        local r = math.max((opts and opts.minRight) or 0.6, math.abs(from) + hit - 0.6)
+        right, hit, moved = sign * math.min(math.abs(right), r), nil, true
       end
       if not moved and not (opts and opts.keepSide) then
         for _, sh in ipairs({ 0, 5, -5, 10, -10 }) do
@@ -1297,8 +1305,8 @@ function M.endKit(t, endAlong, out, hw, D, role)
   end
   local isStart, isFinish = both or role == 'start', both or role == 'finish'
   for _, sg in ipairs({ 1, -1 }) do
-    if isFinish then put('finish', sg * (S + M.PAIR_OUT_M), -M.PAIR_FWD_M, 'out', nil, lk) end
-    if isStart then put('start', sg * S, M.PAIR_FWD_M, 'in', nil, lk) end
+    if isFinish then put('finish', sg * (S + M.PAIR_OUT_M), -M.PAIR_FWD_M, 'out', nil, lk or { gate = true, keepSide = true }) end
+    if isStart then put('start', sg * S, M.PAIR_FWD_M, 'in', nil, lk or { gate = true, keepSide = true }) end
     put('sensor', sg * (hw + M.SENSOR_SIDE_M), 0, nil, (out * sg) > 0 and 90 or -90, lk)
     -- fin de zona (beige) 25 m dentro para quien sale; aviso amarillo de meta lanzada 100 m antes para quien llega
     if isStart then put('endArea', sg * P, -M.END_ZONE_M, 'in') end
