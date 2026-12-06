@@ -372,6 +372,11 @@ function M.cine(on)
         core_groundMarkers.setPath(nil)
         core_groundMarkers.setPath = function() end
       end
+      -- y la línea que el mod entrega ya hecha al dibujante del juego (guide.inject escribe la ruta directamente)
+      C.inject = guide.inject
+      guide.inject = function() return true end
+      local gm = core_groundMarkers
+      if gm and gm.routePlanner then gm.routePlanner.path = {} if gm.sendToApp then gm.sendToApp() end end
     end)
     pcall(function()
       C.fps = core_metrics and core_metrics.currentMode
@@ -388,6 +393,7 @@ function M.cine(on)
     local a = api()
     if C.gps then a.gpsSet, a.gpsSetRoute = C.gps[1], C.gps[2] end
     if C.gmSet then core_groundMarkers.setPath = C.gmSet end
+    if C.inject then guide.inject = C.inject end
   end)
   M.cam('off')
   if C.rlAvail then guide.racingLineAvailable = C.rlAvail end
