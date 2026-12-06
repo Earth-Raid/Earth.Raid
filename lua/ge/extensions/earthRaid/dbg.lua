@@ -143,7 +143,8 @@ function M.pilot(opts)
   -- perfiles de rodaje: dbg.pilot({ profile = 'snow' | 'gravel' | 'asphalt' }) (6-dic, tarde: en nieve con 1,5 m/s² de
   -- lateral aún se dio en el km 1,2 de SS1 Umeå; se baja a 1,2). `vmax` se puede dar aparte, sin pasar del tope del perfil.
   local prof = opts.profile or ((opts.safe or opts.snow) and 'snow') or nil
-  local PROF = { snow = { 1.2, 1.3, 1.4, 15 }, gravel = { 1.9, 2.0, 2.4, 20 }, asphalt = { 3.0, 2.5, 4.0, 24 } }
+  -- (6-dic, 16 h: en nieve con 1,2 iba a 20 km/h de media, sin ritmo para el vídeo; asfalto con 3,0 se salió en Obejo)
+  local PROF = { snow = { 1.6, 1.6, 1.6, 17 }, gravel = { 1.9, 2.0, 2.4, 20 }, asphalt = { 2.5, 2.4, 3.4, 23 } }
   if prof and PROF[prof] then
     local q = PROF[prof]
     opts = { alat = q[1], acc = q[2], brake = q[3], vmax = math.min(opts.vmax or q[4], q[4] + 3), safe = true }
@@ -568,7 +569,7 @@ local function camTick(dt)
   local fov = o.fov or ({ chase = 42, side = 38, front = 35, drone = 55, tripod = 30 })[K.mode] or 45
   if K.mode == 'tripod' and o.zoom ~= false then
     -- zoom que acompaña: más cerrado con el coche lejos
-    fov = math.max(12, math.min(fov, math.deg(2 * math.atan(4.5 / math.max(4, dir:length())))))
+    fov = math.max(8, math.min(fov, math.deg(2 * math.atan((o.frame or 4.5) / math.max(4, dir:length())))))
     K.fov = K.fov and (K.fov + (fov - K.fov) * kl) or fov
     fov = K.fov
   end
@@ -586,6 +587,17 @@ M.DIRECT_SEQ = {
   { 'drone', { r = 17, h = 9, spin = 9, start = 150, fov = 55 }, 8 },
   { 'front', { ahead = 9, side = 2.4, h = 0.5, fov = 36 }, 6 },
   { 'tripod', { ahead = 95, side = -4.5, h = 1.2, fov = 26 }, 8 },
+}
+-- (6-dic, el usuario: «las fotos muy alejadas, apenas se ve el coche; enfoca al coche y al nombre de Earth.Raid, que es
+-- lo que promocionamos») lista publicitaria: el coche llena el encuadre (60–75 % del ancho), teleobjetivo y cámara
+-- baja, con los laterales y el tres cuartos donde se lee EARTH.RAID. dbg.direct(true, dbg.HERO_SEQ). MARK:cam-hero
+M.HERO_SEQ = {
+  { 'side', { side = -10, ahead = 0.6, h = 0.75, fov = 32 }, 6 },          -- lateral con el rótulo
+  { 'front', { ahead = 7.5, side = 3.6, h = 0.55, fov = 34 }, 6 },         -- tres cuartos delantero
+  { 'chase', { back = 5.2, side = 3.2, h = 0.85, fov = 36 }, 6 },          -- tres cuartos trasero
+  { 'tripod', { ahead = 70, side = 4.5, h = 0.8, fov = 22, frame = 3.0 }, 8 }, -- teleobjetivo desde la cuneta
+  { 'side', { side = 10, ahead = 0.6, h = 0.75, fov = 32 }, 6 },           -- el otro lateral
+  { 'drone', { r = 9, h = 4.2, spin = 12, start = 120, fov = 46 }, 7 },    -- dron cercano
 }
 local D
 function M.direct(on, seq)
