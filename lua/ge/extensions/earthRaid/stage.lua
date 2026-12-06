@@ -534,10 +534,14 @@ local function startSkew(t, at)
   for _, d in ipairs({ at, at + 8 }) do
     local x, y = geo.at(t, d)
     local dx, dy = geo.dirAt(t, d)
-    local la, lo = geo.toGeo(t, x, y)
-    local ok, cl, co, rx, ry = pcall(dressing.snap, la, lo, dx, dy)
-    if ok and cl and rx then
-      if math.abs(rx * dx + ry * dy) < M.START_SKEW_DOT then return true end
+    -- en el eje y a los dos lados, donde van los carteles: en la boca de un cruce el eje ya va bien y un cartel se
+    -- pega todavía a la otra rama (los START quedaban 4 m descuadrados)
+    for _, side in ipairs({ 0, -4, 4 }) do
+      local la, lo = geo.toGeo(t, x + dy * side, y - dx * side)
+      local ok, cl, co, rx, ry = pcall(dressing.snap, la, lo, dx, dy)
+      if ok and cl and rx then
+        if math.abs(rx * dx + ry * dy) < M.START_SKEW_DOT then return true end
+      end
     end
   end
   return false
