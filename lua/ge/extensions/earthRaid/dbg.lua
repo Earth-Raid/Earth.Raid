@@ -140,9 +140,13 @@ function M.pilot(opts)
   -- (6-dic, rodaje en SS1 Umeå: frenaba como en asfalto (4 m/s²) y entraba recto a las barreras de la horquilla del
   -- km 0,35, dos veces) perfil prudente para rodar: `safe = true` (o `snow = true`) frena pronto y suave, pasa las curvas
   -- despacio y no baja de 3 m/s en las horquillas. En nieve usar siempre el prudente. MARK:pilot-safe
-  if opts.safe or opts.snow then
-    opts = { alat = math.min(opts.alat or 1.5, 1.5), acc = math.min(opts.acc or 1.4, 1.4), brake = math.min(opts.brake or 1.5, 1.5),
-      vmax = math.min(opts.vmax or 15, 18), safe = true }
+  -- perfiles de rodaje: dbg.pilot({ profile = 'snow' | 'gravel' | 'asphalt' }) (6-dic, tarde: en nieve con 1,5 m/s² de
+  -- lateral aún se dio en el km 1,2 de SS1 Umeå; se baja a 1,2). `vmax` se puede dar aparte, sin pasar del tope del perfil.
+  local prof = opts.profile or ((opts.safe or opts.snow) and 'snow') or nil
+  local PROF = { snow = { 1.2, 1.3, 1.4, 15 }, gravel = { 1.9, 2.0, 2.4, 20 }, asphalt = { 3.0, 2.5, 4.0, 24 } }
+  if prof and PROF[prof] then
+    local q = PROF[prof]
+    opts = { alat = q[1], acc = q[2], brake = q[3], vmax = math.min(opts.vmax or q[4], q[4] + 3), safe = true }
   end
   P = { on = true, safe = opts.safe, alat = opts.alat or 3.0, acc = opts.acc or 2.2, brake = opts.brake or 4.0, vmax = opts.vmax or 30,
     maxOff = 0, offTime = 0, offEvents = 0, time = 0, dist = 0, plans = 0, worst = {}, vTop = 0 }
