@@ -45,6 +45,10 @@ EARTH_RAID_ADMIN_TOKEN=pruebas-local-0123456789abcdef python ../tools/upload_pac
 python ../companion/earth_raid_online.py --server http://localhost:8787
 ```
 
+## Versiones (6-dic-2026)
+El companion y el Worker llevan **siempre el mismo número** (desde la 0.6.0): un cambio en cualquiera de los dos sube la
+versión de ambos y la release del companion se llama igual (`v0.6.0`). El mod no lleva número propio de online.
+
 ## Publicar el Worker (cuenta de Cloudflare del dueño)
 Desde `online/worker/`:
 Desplegado en la cuenta de Cloudflare del mod: `https://earth-raid-online.beamng-earth-raid.workers.dev` (es el `DEFAULT_SERVER`). Para redesplegar desde aquí:

@@ -33,7 +33,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-VERSION = "0.5.0"
+VERSION = "0.6.0"
 PROTO = 1
 PORT = 47830
 DEFAULT_SERVER = os.environ.get("EARTH_RAID_ONLINE", "https://earth-raid-online.beamng-earth-raid.workers.dev")
@@ -244,7 +244,7 @@ class Companion:
 
     def player_nick(self, req):
         nick = str(req.get("nick") or "").strip()
-        # (0.5.0, 6-dic) país y dorsal del piloto: se mandan si el mod los da (dorsal vacío = el servidor asigna uno libre)
+        # (0.6.0, 6-dic) país y dorsal del piloto: se mandan si el mod los da (dorsal vacío = el servidor asigna uno libre)
         extra = {k: req[k] for k in ("country", "number") if req.get(k) not in (None, "")}
         with self.me_lock:
             m = self.me()
