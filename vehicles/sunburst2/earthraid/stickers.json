@@ -4,19 +4,21 @@
     "Para cambiarlas sin perderlas al actualizar el mod: copia este archivo a <carpeta de usuario>/settings/earthRaid/stickers.json y edita la copia.",
     "Después pulsa Ctrl+R (recargar el coche) para verlas.",
     "logo: nombre de un logo de art/earthRaid/brand/sponsors (sp_<nombre>.png) o la ruta completa de un PNG. {ink} = w (blanco) o d (oscuro), según el fondo de la decoración.",
-    "zone: side = los dos laterales (en espejo); roof = el techo, a los dos lados de la franja central.",
-    "f: posición a lo largo del coche, 0 = morro, 1 = cola.",
-    "y (side): altura, 0 = línea del techo, 1 = bajos. La ventanilla llega hasta 0.43: por encima no se ve.",
-    "s (roof): separación desde el centro del techo, 0 = centro, 1 = borde.",
-    "w: ancho de la pegatina (fracción del largo del coche). La altura sale sola, sin deformar el logo.",
+    "w: ancho de la pegatina. La altura sale sola, sin deformar el logo. edge (opcional): color de un fondo con borde, p. ej. \"#FFFFFF\".",
+    "zone side = los dos laterales (en espejo). f: 0 = morro, 1 = cola; y: 0 = techo, 1 = bajos; w: fracción del largo.",
+    "   Medidas del lateral: ventanilla hasta y 0.40; paso de rueda delantero f 0.00-0.24 y trasero f 0.68-0.88 (arco hasta y 0.55);",
+    "   puerta delantera f 0.23-0.50 (nombres y panel del rally, no poner pegatinas); puerta trasera f 0.50-0.70; bajos libres f 0.26-0.66, y 0.85-0.92.",
+    "zone roof = techo, a los dos lados de la franja central. f: 0.07-0.60 es lo que se ve; s: 0 = centro, 1 = borde; w: fracción del largo del techo.",
+    "zone front / rear = paragolpes delantero / trasero. pos: 0.5 = centro a lo ancho; y: 0 = arriba, 1 = abajo; w: fracción del ancho.",
     "Logos disponibles: gripall, rotopad, okudai, folk, driftgear, blastr, eshock, hirochi_w, hirochi_d."
   ],
   "stickers": [
-    { "logo": "rotopad",      "zone": "side", "f": 0.12,  "y": 0.48, "w": 0.09 },
-    { "logo": "okudai",       "zone": "side", "f": 0.12,  "y": 0.565, "w": 0.09 },
-    { "logo": "folk",         "zone": "side", "f": 0.50,  "y": 0.88, "w": 0.09 },
-    { "logo": "blastr",       "zone": "side", "f": 0.63,  "y": 0.88, "w": 0.07 },
-    { "logo": "gripall",      "zone": "side", "f": 0.875, "y": 0.47, "w": 0.10 },
-    { "logo": "hirochi_{ink}", "zone": "roof", "f": 0.50, "s": 0.62, "w": 0.45 }
+    { "logo": "okudai",        "zone": "side",  "f": 0.115, "y": 0.47,  "w": 0.085 },
+    { "logo": "rotopad",       "zone": "side",  "f": 0.875, "y": 0.47,  "w": 0.095 },
+    { "logo": "driftgear",     "zone": "side",  "f": 0.40,  "y": 0.885, "w": 0.085, "edge": "#FFFFFF" },
+    { "logo": "blastr",        "zone": "side",  "f": 0.555, "y": 0.885, "w": 0.065 },
+    { "logo": "hirochi_{ink}", "zone": "roof",  "f": 0.34,  "s": 0.64,  "w": 0.34 },
+    { "logo": "folk",          "zone": "front", "pos": 0.5, "y": 0.45,  "w": 0.22 },
+    { "logo": "gripall",       "zone": "rear",  "pos": 0.5, "y": 0.68,  "w": 0.24 }
   ]
 }

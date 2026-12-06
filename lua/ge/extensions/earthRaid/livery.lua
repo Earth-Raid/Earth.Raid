@@ -22,17 +22,21 @@ M.STICKERS = { '/settings/earthRaid/stickers.json', '/vehicles/sunburst2/earthra
 -- zonas de la plantilla (px): laterales 972..3102 de largo; izquierdo y 1330..2019, derecho y 29..718 (girado 180°);
 -- techo x 1842..3036, y 734..1314 (x+ = hacia atrás; mitad de abajo = lado izquierdo del coche)
 M.SIDE = { x0 = 972, len = 2130, h = 689, yL = 1330, yR = 29 }
-M.ROOF = { x0 = 1842, len = 1194, cy = 1024, h = 580 }
+M.ROOF = { x0 = 1842, len = 1194, cy = 1024, h = 580 }   -- solo se ve de f 0,07 a 0,60 (luego luneta; delante, el parasol)
+-- paragolpes (medidos en el juego el 6-dic): el delantero (isla 7) tiene x+ = hacia arriba del coche; el trasero (isla 3),
+-- x+ = hacia abajo. En los dos el ancho del coche va a lo largo de y.
+M.FRONT = { xTop = 432, xBot = 16, y0 = 461, y1 = 1587, rot = 90 }
+M.REAR  = { xTop = 3544, xBot = 3838, y0 = 329, y1 = 1719, rot = -90 }
 M.STRETCH = 1.3   -- el lateral se estira en horizontal sobre el coche: lo que se pinta en él se hace 1,3 veces más alto
 -- Puerta delantera (lateral: 2130x689 px en la textura). Como en las decoraciones del juego: la línea de nombres de
--- piloto y copiloto con sus banderas justo bajo la ventanilla (46 % del alto, algo adelantada para no pisar la banda
--- diagonal) y debajo el panel del rally (67 %).
+-- piloto y copiloto con sus banderas justo bajo la ventanilla y dentro de la puerta delantera (f 0,26-0,48; la puerta va
+-- de 0,23 a 0,50) y debajo el panel con el escudo del rally (el apodo ya va en la línea de nombres).
 -- Más alto que ancho en la textura: el lateral se estira en horizontal sobre el coche.
-M.PANEL = { w = 400, h = 230 }
-M.NAMES = { w = 540, h = 46 }
+M.PANEL = { h = 210, minW = 260, maxW = 440, pad = 14 }   -- el ancho se ajusta a la forma del logo del rally
+M.NAMES = { w = 470, h = 46 }
 M.DOORS = {
-  { rot = 0,   panel = { 1792, 1792 }, names = { 1680, 1648 } },   -- izquierda (isla de abajo, sin girar)
-  { rot = 180, panel = { 1792, 256 },  names = { 1680, 400 } },    -- derecha (isla de arriba, girada 180°)
+  { rot = 0,   panel = { 1760, 1785 }, names = { 1760, 1650 } },   -- izquierda (isla de abajo, sin girar)
+  { rot = 180, panel = { 1760, 263 },  names = { 1760, 398 } },    -- derecha (isla de arriba, girada 180°)
 }
 
 -- decoraciones del coche Earth.Raid: textura base, colores del panel y de la línea de nombres
@@ -99,7 +103,9 @@ end
 -- Grupo absoluto centrado en (cx, cy). El giro del motor Skia solo funciona en cada elemento (no en un grupo): para la
 -- puerta girada 180° cada elemento se coloca en espejo dentro del grupo y se gira sobre sí mismo.
 local function place(kids, cx, cy, w, h, rot)
-  if rot == 180 then
+  if rot == 90 or rot == -90 then
+    for _, k in ipairs(kids) do k.transform = { rotate = rot } end
+  elseif rot == 180 then
     for _, k in ipairs(kids) do
       local st = k.style
       if st.width then st.left, st.top = w - st.left - st.width, h - st.top - st.height end
@@ -109,19 +115,20 @@ local function place(kids, cx, cy, w, h, rot)
   return { type = 'group', children = kids, style = { position = 'absolute', left = cx - w / 2, top = cy - h / 2, width = w, height = h } }
 end
 
--- panel de una puerta: borde de color, fondo claro, logo del rally arriba y apodo abajo
-local function panelNode(d, s, logo, nick)
-  local w, h = M.PANEL.w, M.PANEL.h
+-- panel de una puerta: borde de color, fondo claro y el escudo del rally lo más grande posible (la caja se ajusta a su forma)
+local function panelNode(d, s, logo)
+  local P = M.PANEL
+  local src = logo or M.EMBLEM
+  local h = P.h
+  local inner = h - 2 * P.pad - 14
+  local iw, ih = M.imageSize(src)
+  local w = P.minW
+  if iw then w = math.max(P.minW, math.min(P.maxW, inner * iw / (ih * M.STRETCH) + 2 * P.pad + 14)) end
   local kids = {
-    { type = 'box', radius = 22, color = s.edge, style = { position = 'absolute', left = 0, top = 0, right = 0, bottom = 0 } },
-    { type = 'box', radius = 16, color = s.panel, style = { position = 'absolute', left = 7, top = 7, right = 7, bottom = 7 } },
+    { type = 'box', radius = 20, color = s.edge, style = { position = 'absolute', left = 0, top = 0, right = 0, bottom = 0 } },
+    { type = 'box', radius = 14, color = s.panel, style = { position = 'absolute', left = 7, top = 7, right = 7, bottom = 7 } },
+    fitImage(src, 7 + P.pad, 7 + P.pad, w - 14 - 2 * P.pad, inner, M.STRETCH),
   }
-  local logoH = nick and h * 0.52 or h * 0.80
-  kids[#kids + 1] = fitImage(logo or M.EMBLEM, w * 0.08, 16, w * 0.84, logoH, M.STRETCH)
-  if nick then
-    kids[#kids + 1] = { type = 'text', text = nick, font = M.FONT, fontSize = 74, color = s.ink, fit = 'shrink', textAlign = 'center',
-      style = { position = 'absolute', left = w * 0.06, top = 16 + logoH + 2, width = w * 0.88, height = h - logoH - 26 } }
-  end
   return place(kids, d.panel[1], d.panel[2], w, h, d.rot)
 end
 
@@ -164,31 +171,50 @@ end
 local function stickerNodes(s)
   local out = {}
   local ink = (s.names == '#FFFFFF') and 'w' or 'd'
+  -- una pegatina de w x h (tal como se ve) centrada en (cx, cy) de la textura y girada rot; edge = fondo/borde opcional
+  local function add(src, cx, cy, w, h, rot, edge)
+    local kids = {}
+    if edge then
+      kids[#kids + 1] = { type = 'box', radius = 10, color = edge, style = { position = 'absolute', left = 0, top = 0, width = w, height = h } }
+      kids[#kids + 1] = { type = 'image', src = src, style = { position = 'absolute', left = 6, top = 6, width = w - 12, height = h - 12 } }
+    else
+      kids[#kids + 1] = { type = 'image', src = src, style = { position = 'absolute', left = 0, top = 0, width = w, height = h } }
+    end
+    out[#out + 1] = place(kids, cx, cy, w, h, rot)
+  end
   for _, st in ipairs(stickerList()) do
     local name = type(st.logo) == 'string' and st.logo:gsub('{ink}', ink) or nil
     local src = name and (name:find('/', 1, true) and name or (M.SPONSORS .. 'sp_' .. name .. '.png'))
     local iw, ih
     if src and FS:fileExists(src) then iw, ih = M.imageSize(src) end
-    local f, wf = tonumber(st.f), tonumber(st.w)
-    if iw and f and wf then
+    local wf = tonumber(st.w)
+    local edge = type(st.edge) == 'string' and st.edge or nil
+    if iw and wf then
       if st.zone == 'roof' then
-        local sep = (tonumber(st.s) or 0.6) * M.ROOF.h / 2
+        local f = tonumber(st.f) or 0.34
+        local sep = (tonumber(st.s) or 0.5) * M.ROOF.h / 2
         local w = wf * M.ROOF.len
         local h = w * ih / iw
         local cx = M.ROOF.x0 + f * M.ROOF.len
-        out[#out + 1] = place({ { type = 'image', src = src, style = { position = 'absolute', left = 0, top = 0, width = w, height = h } } },
-          cx, M.ROOF.cy + sep, w, h, 0)
-        out[#out + 1] = place({ { type = 'image', src = src, style = { position = 'absolute', left = 0, top = 0, width = w, height = h } } },
-          cx, M.ROOF.cy - sep, w, h, 180)
+        add(src, cx, M.ROOF.cy + sep, w, h, 0, edge)
+        add(src, cx, M.ROOF.cy - sep, w, h, 180, edge)
+      elseif st.zone == 'front' or st.zone == 'rear' then
+        -- pos: 0..1 a lo ancho (0,5 = centro); y: 0 = arriba del paragolpes, 1 = abajo; w: fracción del ancho
+        local Z = st.zone == 'front' and M.FRONT or M.REAR
+        local span = Z.y1 - Z.y0
+        local w = wf * span
+        local h = w * ih / iw
+        local cy = Z.y0 + (tonumber(st.pos) or 0.5) * span
+        local cx = Z.xTop + (tonumber(st.y) or 0.5) * (Z.xBot - Z.xTop)
+        add(src, cx, cy, w, h, Z.rot, edge)
       else
+        local f = tonumber(st.f) or 0.5
         local y = tonumber(st.y) or 0.6
         local w = wf * M.SIDE.len
         local h = w * ih / iw * M.STRETCH
         local cx = M.SIDE.x0 + f * M.SIDE.len
-        out[#out + 1] = place({ { type = 'image', src = src, style = { position = 'absolute', left = 0, top = 0, width = w, height = h } } },
-          cx, M.SIDE.yL + y * M.SIDE.h, w, h, 0)
-        out[#out + 1] = place({ { type = 'image', src = src, style = { position = 'absolute', left = 0, top = 0, width = w, height = h } } },
-          cx, M.SIDE.yR + (1 - y) * M.SIDE.h, w, h, 180)
+        add(src, cx, M.SIDE.yL + y * M.SIDE.h, w, h, 0, edge)
+        add(src, cx, M.SIDE.yR + (1 - y) * M.SIDE.h, w, h, 180, edge)
       end
     else
       log('W', TAG, 'sticker skipped: ' .. tostring(st.logo))
@@ -256,7 +282,7 @@ function M.apply(ev, opts)
   if co then crew[#crew + 1] = co end
   local kids = stickerNodes(s)
   for _, d in ipairs(M.DOORS) do
-    kids[#kids + 1] = panelNode(d, s, logo, nick)
+    kids[#kids + 1] = panelNode(d, s, logo)
     if #crew > 0 then kids[#kids + 1] = namesNode(d, s, crew) end
   end
   local tpl = { size = M.SIZE, background = s.base, root = { children = kids } }
