@@ -137,7 +137,14 @@ M.OFF_M = 3.0
 M.RESCUE_S = 10          -- atascado más de esto: rescate al centro de la calzada
 function M.pilot(opts)
   opts = opts or {}
-  P = { on = true, alat = opts.alat or 3.0, acc = opts.acc or 2.2, brake = opts.brake or 4.0, vmax = opts.vmax or 30,
+  -- (6-dic, rodaje en SS1 Umeå: frenaba como en asfalto (4 m/s²) y entraba recto a las barreras de la horquilla del
+  -- km 0,35, dos veces) perfil prudente para rodar: `safe = true` (o `snow = true`) frena pronto y suave, pasa las curvas
+  -- despacio y no baja de 3 m/s en las horquillas. En nieve usar siempre el prudente. MARK:pilot-safe
+  if opts.safe or opts.snow then
+    opts = { alat = math.min(opts.alat or 1.5, 1.5), acc = math.min(opts.acc or 1.4, 1.4), brake = math.min(opts.brake or 1.5, 1.5),
+      vmax = math.min(opts.vmax or 15, 18), safe = true }
+  end
+  P = { on = true, safe = opts.safe, alat = opts.alat or 3.0, acc = opts.acc or 2.2, brake = opts.brake or 4.0, vmax = opts.vmax or 30,
     maxOff = 0, offTime = 0, offEvents = 0, time = 0, dist = 0, plans = 0, worst = {}, vTop = 0 }
   return true
 end
@@ -196,7 +203,7 @@ local function plan(st, veh, along)
         vi = math.min(P.vmax, math.sqrt(P.alat * R))
       end
     end
-    v[i] = math.max(5, vi)
+    v[i] = math.max(P.safe and 3 or 5, vi)
   end
   -- al final de lo planificado: parado si es el STOP; si no, una velocidad prudente (aún no se ve lo que viene)
   v[n] = toEnd and 0.5 or math.min(v[n], 12)
@@ -289,5 +296,54 @@ function M.tick(dt)
     if not (P.toEnd and st.phase == 'toStop') then pcall(plan, st, veh, along) end
   end
 end
+
+-- ---- modo cine (rodaje) -------------------------------------------------------------------------------------------------
+-- (6-dic, el usuario: «el mod de la línea verde abre su propia ventana y OBS deja de grabar», «oculta las líneas azul y
+-- verde, la interfaz lo más limpia posible»). `dbg.cine(true)`:
+--  · las ventanas ImGui (la de «Racing Line Assist») dejan de poder salir a una ventana propia de Windows: era lo que
+--    hacía que OBS capturase esa ventanita en negro en vez del juego;
+--  · fuera la línea de carrera (Racing Line descargado y el mod no lo vuelve a cargar) y la línea azul y las flechas del GPS;
+--  · fuera el contador de FPS.
+-- `dbg.cine(false)` lo devuelve todo como estaba. MARK:cine-mode
+local C
+function M.cine(on)
+  local guide = require('earthRaid/guide')
+  if on then
+    if C then return 'ya estaba' end
+    C = {}
+    pcall(function()
+      local im = ui_imgui
+      local io = im.GetIO()
+      local flag = im.ConfigFlags_ViewportsEnable or 1024
+      C.imFlags = tonumber(io.ConfigFlags)
+      io.ConfigFlags = bit.band(C.imFlags, bit.bnot(flag))
+    end)
+    C.rlLoaded = extensions.isExtensionLoaded('racingline') == true
+    C.rlAvail = guide.racingLineAvailable
+    guide.racingLineAvailable = function() return false end
+    pcall(function() extensions.unload('racingline') end)
+    pcall(guide.hideNav, true)
+    pcall(function()
+      C.fps = core_metrics and core_metrics.currentMode
+      local n = 0
+      while core_metrics and core_metrics.currentMode ~= 0 and n < 8 do core_metrics.toggle() n = n + 1 end
+    end)
+    return 'cine on'
+  end
+  if not C then return 'no estaba' end
+  pcall(function()
+    if C.imFlags then ui_imgui.GetIO().ConfigFlags = C.imFlags end
+  end)
+  if C.rlAvail then guide.racingLineAvailable = C.rlAvail end
+  if C.rlLoaded then pcall(extensions.load, 'racingline') end
+  pcall(guide.hideNav, false)
+  pcall(function()
+    local n = 0
+    while core_metrics and C.fps and core_metrics.currentMode ~= C.fps and n < 8 do core_metrics.toggle() n = n + 1 end
+  end)
+  C = nil
+  return 'cine off'
+end
+function M.cineOn() return C ~= nil end
 
 return M
