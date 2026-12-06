@@ -527,6 +527,22 @@ M.onRoadFrac = onRoadFrac
 -- control horario, la salida se adelanta TC_BEFORE_M + 60 m por el propio tramo y el trozo quitado hace de acceso.
 -- Devuelve los metros quitados (0 si nada) y el trozo quitado como path
 M.START_CHECK_M = 120
+-- ¿la carretera del juego en ese punto del trazado va torcida respecto al trazado? (cruce, rotonda, ensanche)
+M.START_JUNCTION_MAX_M = 60
+M.START_SKEW_DOT = 0.966   -- 15°
+local function startSkew(t, at)
+  for _, d in ipairs({ at, at + 8 }) do
+    local x, y = geo.at(t, d)
+    local dx, dy = geo.dirAt(t, d)
+    local la, lo = geo.toGeo(t, x, y)
+    local ok, cl, co, rx, ry = pcall(dressing.snap, la, lo, dx, dy)
+    if ok and cl and rx then
+      if math.abs(rx * dx + ry * dy) < M.START_SKEW_DOT then return true end
+    end
+  end
+  return false
+end
+
 local function validateStart(t, hasBefore, graphReady)
   local fr = onRoadFrac(t, 0, M.START_CHECK_M)
   -- nil: ninguna carretera del juego cerca. Si el grafo de la zona ya está cargado (viaje con carga), es que no la
@@ -569,6 +585,23 @@ local function validateStart(t, hasBefore, graphReady)
       log('W', TAG, ('start: no road before the start, but the stage leaves the road ahead (%.0f%% / %.0f%%): start kept on its road')
         :format((fRem or 0) * 100, (fNew or 0) * 100))
       t.startInfo.keptOnRoad = true
+    end
+  end
+  -- (6-dic, rodaje en Trans Sierra Nevada «Sector 5»: la salida caía en la boca de un cruce en Y; la línea se pegaba a
+  -- otra rama (32° girada respecto al trazado), los dos carteles START quedaban a 7 m uno del otro a lo largo del tramo
+  -- y uno en mitad de la calzada) la salida no se monta en un cruce: si la carretera del juego bajo la salida no va en
+  -- el sentido del trazado, se adelanta hasta el primer punto donde sí va, también 8 m más allá, y sigue por carretera.
+  -- MARK:start-off-junction
+  if graphReady and not t.userStart then
+    local c2 = cut
+    while c2 <= cut + M.START_JUNCTION_MAX_M and startSkew(t, c2) do c2 = c2 + 5 end
+    if c2 > cut and c2 <= cut + M.START_JUNCTION_MAX_M then
+      local f2 = onRoadFrac(t, c2, c2 + 40)
+      if f2 and f2 >= 0.8 then
+        log('W', TAG, ('start: on a junction (road not aligned with the stage): start moved %d m forward'):format(c2 - cut))
+        t.startInfo.junction = c2 - cut
+        cut = c2
+      end
     end
   end
   if cut <= 0 or cut >= t.total - 500 then return 0, nil end
