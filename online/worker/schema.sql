@@ -52,8 +52,12 @@ CREATE TABLE IF NOT EXISTS players (
   nick_lower TEXT NOT NULL UNIQUE,
   key_hash   TEXT NOT NULL,
   banned     INTEGER NOT NULL DEFAULT 0,
-  created    INTEGER NOT NULL
+  created    INTEGER NOT NULL,
+  country    TEXT,                   -- (0.6.0) ISO de 2 letras, minúsculas (bandera en la clasificación)
+  number     INTEGER                 -- (0.6.0) dorsal, único (índice players_number)
 );
+-- Tablas creadas antes del 6-dic: ALTER TABLE players ADD COLUMN country TEXT; ALTER TABLE players ADD COLUMN number INTEGER;
+CREATE UNIQUE INDEX IF NOT EXISTS players_number ON players (number);
 
 -- Pasadas. status: ok (cuenta) | suspect (no sale en la tabla hasta revisarla) | hidden (retirada a mano)
 CREATE TABLE IF NOT EXISTS runs (

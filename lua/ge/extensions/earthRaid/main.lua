@@ -773,7 +773,10 @@ function M.uiSetSetting(key, value)
   settings.set(key, value)
   if key == 'radiusKm' then S.seen = {} end
   if key == 'online' then online.setEnabled(settings.get().online == true) end
-  if key == 'country' then pcall(function() require('earthRaid/livery').apply(nil) end) end
+  if key == 'country' then
+    pcall(function() require('earthRaid/livery').apply(nil) end)
+    if M.onlineSyncCountry then M.onlineSyncCountry() end
+  end
   M.publishState()
 end
 -- ---- importar (menú) ----
@@ -843,19 +846,43 @@ local OP = { player = nil, asked = false, msg = nil, err = false, last = nil, de
 function M.onlineModel()
   local m = online.model()
   m.nick = OP.player and OP.player.nick or nil
+  m.number = OP.player and OP.player.number or nil
   m.msg, m.msgErr, m.last, m.delArm = OP.msg, OP.err, OP.last, OP.delArm > os.clock()
   return m
+end
+
+-- (6-dic) país del ajuste para mandarlo al servidor ('' = sin bandera)
+local function myCountry()
+  local c = settings.get().country
+  return type(c) == 'string' and c or ''
+end
+local function playerFrom(r, nick)
+  return { nick = r.nick or nick, number = tonumber(r.number), country = r.country }
+end
+local function sendProfile(nick, number, done)
+  return online.request('player.nick', { nick = nick, number = number, country = myCountry() }, done)
 end
 
 local function playerAsk()
   OP.asked = true
   online.request('player.get', {}, function(r)
-    local before = OP.player and OP.player.nick
-    OP.player = r and r.ok and r.nick and { nick = r.nick } or nil
+    local before = OP.player and (tostring(OP.player.nick) .. '#' .. tostring(OP.player.number))
+    OP.player = r and r.ok and r.nick and playerFrom(r) or nil
     M.publishState()
-    -- el apodo llega del servidor después de subir al coche: repintar la puerta con él
-    local now = OP.player and OP.player.nick
+    -- el apodo llega del servidor después de subir al coche: repintar la puerta y las placas con él
+    local now = OP.player and (tostring(OP.player.nick) .. '#' .. tostring(OP.player.number))
     if now ~= before then pcall(function() require('earthRaid/livery').apply(nil) end) end
+    -- piloto registrado antes de los dorsales (o con otro país): pedir dorsal y mandar el país una vez
+    if OP.player and (not OP.player.number or (OP.player.country or '') ~= myCountry()) and not OP.synced then
+      OP.synced = true
+      sendProfile(OP.player.nick, nil, function(r2)
+        if r2 and r2.ok and r2.number then
+          OP.player = playerFrom(r2, OP.player.nick)
+          M.publishState()
+          pcall(function() require('earthRaid/livery').apply(nil) end)
+        end
+      end)
+    end
   end)
 end
 
@@ -863,15 +890,29 @@ local function onlineMsg(text, err) OP.msg, OP.err = text, err == true M.publish
 
 -- (6-dic) el apodo de la clasificación online, para el panel de las puertas del coche Earth.Raid (livery.lua)
 function M.onlineNick() return OP.player and OP.player.nick or nil end
+-- (6-dic) el país cambiado en Ajustes también va a la clasificación online
+function M.onlineSyncCountry()
+  if not OP.player then return end
+  sendProfile(OP.player.nick, nil, function(r) if r and r.ok then OP.player = playerFrom(r, OP.player.nick) M.publishState() end end)
+end
+-- (6-dic) el dorsal del piloto (lo da el servidor, ligado al apodo), para las placas del coche
+function M.onlineNumber() return OP.player and OP.player.number or nil end
 
-function M.uiOnlineNick(nick)
+-- nick vacío = el que ya tiene (para cambiar solo el dorsal); number vacío = el que tenga o uno libre
+function M.uiOnlineNick(nick, number)
   nick = type(nick) == 'string' and nick:gsub('^%s+', ''):gsub('%s+$', '') or ''
+  if nick == '' and OP.player then nick = OP.player.nick end
   if #nick < 3 or #nick > 20 then return onlineMsg(spanish() and 'El apodo: de 3 a 20 caracteres' or 'Nickname: 3 to 20 characters', true) end
-  local sent = online.request('player.nick', { nick = nick }, function(r)
+  number = tonumber(number)
+  if number and (number < 1 or number > 9999 or number % 1 ~= 0) then return onlineMsg(spanish() and 'El dorsal: de 1 a 9999' or 'Race number: 1 to 9999', true) end
+  local sent = sendProfile(nick, number, function(r)
     if r and r.ok then
-      OP.player = { nick = r.nick or nick }
+      OP.player = playerFrom(r, nick)
       pcall(function() require('earthRaid/livery').apply(nil) end)
-      onlineMsg((spanish() and '✓ Apodo guardado: ' or '✓ Nickname saved: ') .. (r.nick or nick))
+      local n = OP.player.number and ('  ·  #' .. OP.player.number) or ''
+      onlineMsg((spanish() and '✓ Guardado: ' or '✓ Saved: ') .. (r.nick or nick) .. n)
+    elseif r and tostring(r.error):find('number') then
+      onlineMsg(spanish() and 'Ese dorsal ya lo lleva otro piloto: elige otro o déjalo vacío' or 'That race number is taken: pick another or leave it empty', true)
     elseif r and (r.http == 409 or tostring(r.error):find('taken')) then
       onlineMsg(spanish() and 'Ese apodo ya lo usa otro piloto' or 'That nickname is taken', true)
     else

@@ -206,7 +206,7 @@
                   <tbody>
                     <tr v-for="r in brdRows" :key="r.nick" :class="{ me: r.me, prov: r.provisional }">
                       <td class="mono">{{ r.rank || '—' }}</td>
-                      <td><b>{{ r.nick }}</b><span v-if="r.hardcore" class="dim small" :title="t('hardcore')"> · HC</span><span v-if="r.provisional" class="dim small" :title="t('brdProvTip')"> · ⏳ {{ t("brdProv") }}</span></td>
+                      <td><img v-if="r.country" :src="flag(r.country)" class="flag" alt="" /><span v-if="r.number" class="brd-num">{{ r.number }}</span><b>{{ r.nick }}</b><span v-if="r.hardcore" class="dim small" :title="t('hardcore')"> · HC</span><span v-if="r.provisional" class="dim small" :title="t('brdProvTip')"> · ⏳ {{ t("brdProv") }}</span></td>
                       <td class="mono gold">{{ clock(r.total) }}</td>
                       <td class="mono small">{{ r.penalty ? '+' + r.penalty + 's' : '—' }}</td>
                       <td class="small">{{ r.vehicleName || r.vehicle }}</td>
@@ -725,6 +725,7 @@ function startPick() { if (pick.value && !anyActive.value) call("uiPlay", sel.va
 .mono { font-variant-numeric: tabular-nums; }
 .gold { color: #f5c400; }
 .flag { width: 22px; height: 15px; object-fit: cover; border-radius: 2px; margin-right: 6px; vertical-align: -2px; box-shadow: 0 0 0 1px rgba(0,0,0,.4); }
+.brd-num { display: inline-block; min-width: 26px; padding: 0 4px; margin-right: 6px; border-radius: 3px; background: #2b2d33; color: #fff; font-weight: 800; font-style: italic; text-align: center; font-size: 0.85em; }
 .slash { display: inline-block; width: 16px; height: 34px; background: var(--or); transform: skewX(-18deg); margin-right: 14px; flex: none; }
 .slash.small { width: 8px; height: 20px; margin-right: 10px; }
 .slash.big { width: 30px; height: 96px; }

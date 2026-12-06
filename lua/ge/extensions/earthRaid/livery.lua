@@ -411,7 +411,49 @@ function M.apply(ev, opts)
   applied[skin] = file
   if old and old ~= file then FS:removeFile(old) end
   log('I', TAG, string.format('%s: logo=%s nick=%s', skin, tostring(logo), tostring(nick)))
+  if not opts.preview then pcall(M.plates, veh, ev, logo, opts.number) end
   return true
+end
+
+-- ---- placas de rally (6-dic) ----
+-- En el sitio de las matrículas, como en los coches de rally: el escudo del rally (o el de Earth.Raid), su nombre y el
+-- dorsal del piloto (el del servidor online, ligado al apodo). Se dibujan con el mismo motor que las matrículas del juego.
+local function numberOf()
+  local ok, n = pcall(function() return earthRaid_main and earthRaid_main.onlineNumber and earthRaid_main.onlineNumber() end)
+  return ok and tonumber(n) or nil
+end
+
+function M.plateDesign(logo, title, number)
+  local src = logo or M.EMBLEM
+  local iw, ih = M.imageSize(src)
+  local lw, lh = 150, 150
+  if iw and ih then if iw > ih then lh = math.floor(150 * ih / iw) else lw = math.floor(150 * iw / ih) end end
+  local num = number and tostring(number) or nil
+  local nw = num and math.max(170, 70 * #num + 40) or 0
+  local kids = {
+    { type = 'box', color = '#FF6A00', style = { position = 'absolute', left = 0, top = 0, width = 1024, height = 196 } },
+    { type = 'box', color = '#FFFFFF', radius = 8, style = { position = 'absolute', left = 10, top = 10, width = 1004, height = 176 } },
+    { type = 'image', src = src, style = { position = 'absolute', left = 24 + (150 - lw) / 2, top = 23 + (150 - lh) / 2, width = lw, height = lh } },
+    { type = 'text', text = title, font = M.FONT, color = '#2B2D33', fit = 'shrink', fontSize = 84,
+      style = { position = 'absolute', left = 196, top = 50, width = 1004 - 196 - nw - 24, height = 96 } },
+  }
+  if num then
+    kids[#kids + 1] = { type = 'box', color = '#2B2D33', radius = 8, style = { position = 'absolute', left = 1014 - nw, top = 10, width = nw, height = 176 } }
+    kids[#kids + 1] = { type = 'text', text = num, font = M.FONT, color = '#FFFFFF', fit = 'shrink', fontSize = 140,
+      style = { position = 'absolute', left = 1014 - nw + 14, top = 22, width = nw - 28, height = 150 } }
+  end
+  return { name = 'Earth.Raid rally plate', type = 'licenseplate', version = 3,
+    format = { ['52-11'] = { background = '#FFFFFF', size = { 1024, 196 }, root = { children = kids } } } }
+end
+
+function M.plates(veh, ev, logo, number)
+  veh = veh or be:getPlayerVehicle(0)
+  if not veh or not extensions.core_skiaTemplate then return false end
+  local title = (ev and (ev.short or ev.name)) or 'EARTH.RAID'
+  title = tostring(title):upper()
+  local design = M.plateDesign(logo, title, number or numberOf())
+  local ok = extensions.core_skiaTemplate.renderToVehicle(veh, design, '52-11', title)
+  return ok
 end
 
 -- Vuelve a la textura base (sin panel) y borra los archivos generados

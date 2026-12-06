@@ -4,7 +4,7 @@
 //
 // Fuentes: solo se sirven las de env.SOURCES (por defecto "earthraid", los paquetes propios del mod). rally-maps
 // ('rallymaps') queda fuera hasta tener su permiso: aunque se suban datos suyos, no salen.
-const VERSION = "0.5.0"
+const VERSION = "0.6.0"
 
 const ID_RE = /^[a-z0-9][a-z0-9._-]{0,79}$/
 const MAX_BODY = 8 * 1024 * 1024
@@ -241,6 +241,27 @@ async function body(req, max = 1024 * 1024) {
   if (Number(req.headers.get("content-length") || 0) > max) return null
   try { const b = await req.json(); return b && typeof b === "object" ? b : null } catch { return null }
 }
+// (0.6.0, 6-dic) país (ISO de 2 letras, minúsculas) y dorsal (1..9999, único) del piloto
+const cleanCountry = (c) => (typeof c === "string" && /^[a-z]{2}$/.test(c.toLowerCase()) ? c.toLowerCase() : null)
+const cleanNumber = (n) => { const v = Number(n); return Number.isInteger(v) && v >= 1 && v <= 9999 ? v : null }
+// el dorsal libre más bajo (1, 2, 3...): huecos de pilotos borrados incluidos
+async function freeNumber(env) {
+  const r = await env.DB.prepare(
+    `SELECT CASE WHEN NOT EXISTS (SELECT 1 FROM players WHERE number = 1) THEN 1
+            ELSE (SELECT MIN(p.number + 1) FROM players p WHERE p.number IS NOT NULL
+                   AND NOT EXISTS (SELECT 1 FROM players q WHERE q.number = p.number + 1)) END AS n`).first()
+  return (r && r.n) || 1
+}
+// número pedido: libre (o ya suyo) -> ese; ocupado -> null; sin pedir -> el que tenga o uno libre
+async function pickNumber(env, want, mine, me) {
+  if (want != null) {
+    if (want === mine) return want
+    const t = await env.DB.prepare("SELECT id FROM players WHERE number = ?").bind(want).first()
+    return t && t.id !== me ? null : want
+  }
+  return mine || await freeNumber(env)
+}
+
 function cleanNick(n) { return typeof n === "string" ? n.trim().replace(/\s+/g, " ") : "" }
 
 async function player(env, b) {
@@ -257,9 +278,17 @@ async function register(req, env) {
   const taken = await env.DB.prepare("SELECT 1 FROM players WHERE nick_lower = ?").bind(nick.toLowerCase()).first()
   if (taken) return fail(409, "nick taken")
   const id = "p_" + randomHex(8), key = randomHex(32)
-  await env.DB.prepare("INSERT INTO players (id, nick, nick_lower, key_hash, created) VALUES (?, ?, ?, ?, ?)")
-    .bind(id, nick, nick.toLowerCase(), await sha256(key), Math.floor(Date.now() / 1000)).run()
-  return json({ ok: true, playerId: id, key, nick })
+  const country = cleanCountry(b.country)
+  const number = await pickNumber(env, cleanNumber(b.number), null, id)
+  if (number == null) return fail(409, "number taken")
+  try {
+    await env.DB.prepare("INSERT INTO players (id, nick, nick_lower, key_hash, created, country, number) VALUES (?, ?, ?, ?, ?, ?, ?)")
+      .bind(id, nick, nick.toLowerCase(), await sha256(key), Math.floor(Date.now() / 1000), country, number).run()
+  } catch (e) {
+    if (String(e).includes("number")) return fail(409, "number taken")   // otro lo cogió a la vez
+    throw e
+  }
+  return json({ ok: true, playerId: id, key, nick, country, number })
 }
 
 async function setNick(req, env) {
@@ -270,8 +299,18 @@ async function setNick(req, env) {
   if (!NICK_RE.test(nick)) return fail(400, "nick")
   const other = await env.DB.prepare("SELECT id FROM players WHERE nick_lower = ?").bind(nick.toLowerCase()).first()
   if (other && other.id !== p.id) return fail(409, "nick taken")
-  await env.DB.prepare("UPDATE players SET nick = ?, nick_lower = ? WHERE id = ?").bind(nick, nick.toLowerCase(), p.id).run()
-  return json({ ok: true, nick })
+  // (0.6.0) país y dorsal: los que mande; si no manda país se queda el que tenía; sin dorsal, uno libre
+  const country = b.country === undefined ? p.country : cleanCountry(b.country)
+  const number = await pickNumber(env, cleanNumber(b.number), p.number, p.id)
+  if (number == null) return fail(409, "number taken")
+  try {
+    await env.DB.prepare("UPDATE players SET nick = ?, nick_lower = ?, country = ?, number = ? WHERE id = ?")
+      .bind(nick, nick.toLowerCase(), country, number, p.id).run()
+  } catch (e) {
+    if (String(e).includes("number")) return fail(409, "number taken")
+    throw e
+  }
+  return json({ ok: true, nick, country, number })
 }
 
 // borrar al piloto y todas sus pasadas (lo pide el propio jugador desde el juego)
@@ -395,7 +434,7 @@ async function board(env, q) {
   const args = [ev, stage, cls, limit]
   if (session) args.push(session)
   const { results } = await env.DB.prepare(
-    `SELECT p.id AS playerId, p.nick, r.total, r.time, r.penalty, r.vehicle, r.hardcore, r.created, r.status
+    `SELECT p.id AS playerId, p.nick, p.country, p.number, r.total, r.time, r.penalty, r.vehicle, r.hardcore, r.created, r.status
        FROM runs r JOIN players p ON p.id = r.player_id
       WHERE r.id IN (SELECT (SELECT id FROM runs r2 WHERE r2.player_id = b.player_id AND r2.event_id = ?1 AND r2.stage_id = ?2
                              AND r2.class = ?3 AND r2.status IN ('ok', 'provisional') ${sess2} ORDER BY r2.total, r2.created LIMIT 1)

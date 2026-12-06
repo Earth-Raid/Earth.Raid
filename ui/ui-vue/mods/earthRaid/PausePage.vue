@@ -96,6 +96,13 @@
           <input v-model="nick" :placeholder="onl.nick || t('onNickPh')" maxlength="20" @focus="typing(true)" @blur="typing(false)" @keyup.enter="saveNick" />
           <button class="erp-chip" @click="saveNick">{{ t("onNickSave") }}</button>
         </div>
+        <!-- (6-dic) dorsal ligado al apodo: vacío = el servidor da el más bajo libre -->
+        <div class="erp-nick" v-if="onl.nick">
+          <span class="small">{{ t("onNumber") }}</span>
+          <input v-model="num" class="erp-num" :placeholder="onl.number ? '#' + onl.number : t('onNumberPh')" maxlength="4" inputmode="numeric" @focus="typing(true)" @blur="typing(false)" @keyup.enter="saveNum" />
+          <button class="erp-chip" @click="saveNum">{{ t("onNickSave") }}</button>
+        </div>
+        <p class="dim small" v-if="onl.nick">{{ t("onNumberHelp") }}</p>
         <p class="dim small">{{ onl.nick ? t("onNickOn", { n: onl.nick }) : t("onNickHelp") }}</p>
         <p class="small" v-if="onl.msg" :class="{ red: onl.msgErr }">{{ onl.msg }}</p>
         <p class="small" v-if="onl.last">{{ lastRun }}</p>
@@ -138,6 +145,8 @@ const countries = computed(() => {
 })
 const nick = ref("")
 function saveNick() { const n = nick.value.trim(); if (n) { call("uiOnlineNick", n); nick.value = "" } }
+const num = ref("")
+function saveNum() { const n = parseInt(String(num.value).replace(/\D/g, ""), 10); if (n > 0) { call("uiOnlineNick", "", n); num.value = "" } }
 function clock(sec) { const m = Math.floor(sec / 60), r = (sec - m * 60).toFixed(2).padStart(5, "0"); return m + ":" + r }
 const lastRun = computed(() => {
   const l = onl.value.last
@@ -181,6 +190,7 @@ onMounted(refresh)
 .erp-nick { display: flex; align-items: center; gap: 8px; padding: 2px;
   input { flex: 1; min-width: 0; color: #fff; background: rgba(0, 0, 0, 0.35); border: 1px solid rgba(255, 255, 255, 0.2); border-radius: 4px; padding: 3px 8px; } }
 .erp-nick select { flex: 1; min-width: 0; color: #fff; background: rgba(0, 0, 0, 0.6); border: 1px solid rgba(255, 255, 255, 0.2); border-radius: 4px; padding: 3px 6px; }
+.erp-num { flex: 0 0 90px !important; }
 .erp-flag { height: 14px; border-radius: 2px; }
 .erp-del { align-self: flex-start; &.armed { border-color: #d04040; background: rgba(208, 64, 64, 0.25); } }
 .red { color: #ff7a6a; }

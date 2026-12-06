@@ -33,7 +33,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-VERSION = "0.3.0"
+VERSION = "0.5.0"
 PROTO = 1
 PORT = 47830
 DEFAULT_SERVER = os.environ.get("EARTH_RAID_ONLINE", "https://earth-raid-online.beamng-earth-raid.workers.dev")
@@ -239,21 +239,26 @@ class Companion:
     def player_get(self, req):
         m = self.me()
         return {"ok": True, "registered": bool(m), "nick": m and m.get("nick"), "playerId": m and m.get("playerId"),
+                "country": m and m.get("country"), "number": m and m.get("number"),
                 "pending": len(self._read(self.pending_file, []))}
 
     def player_nick(self, req):
         nick = str(req.get("nick") or "").strip()
+        # (0.5.0, 6-dic) país y dorsal del piloto: se mandan si el mod los da (dorsal vacío = el servidor asigna uno libre)
+        extra = {k: req[k] for k in ("country", "number") if req.get(k) not in (None, "")}
         with self.me_lock:
             m = self.me()
             if m:
-                r = self.server.post("/v1/player/nick", {"playerId": m["playerId"], "key": m["key"], "nick": nick})
+                r = self.server.post("/v1/player/nick", dict(extra, playerId=m["playerId"], key=m["key"], nick=nick or m.get("nick")))
                 if r.get("ok"):
                     m["nick"] = r.get("nick", nick)
+                    m["country"], m["number"] = r.get("country"), r.get("number")
                     self._write(self.me_file, m)
             else:
-                r = self.server.post("/v1/player/register", {"nick": nick})
+                r = self.server.post("/v1/player/register", dict(extra, nick=nick))
                 if r.get("ok"):
-                    self._write(self.me_file, {"playerId": r["playerId"], "key": r["key"], "nick": r["nick"]})
+                    self._write(self.me_file, {"playerId": r["playerId"], "key": r["key"], "nick": r["nick"],
+                                               "country": r.get("country"), "number": r.get("number")})
         out = {k: v for k, v in r.items() if k != "key"}      # la clave no sale del companion
         if r.get("ok"):
             self.flush_pending()
