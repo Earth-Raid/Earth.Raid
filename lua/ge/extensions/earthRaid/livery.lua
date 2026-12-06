@@ -16,6 +16,14 @@ M.EMBLEM = '/art/earthRaid/brand/er_escudo.png'
 M.DIR = '/temp/earthRaid/livery/'
 M.SIZE = { 4096, 2048 }
 M.FLAGS = '/earthRaid/flags/'
+M.SPONSORS = '/art/earthRaid/brand/sponsors/'
+-- pegatinas: las del mod y, si existe, la copia del jugador (editable, sobrevive a las actualizaciones)
+M.STICKERS = { '/settings/earthRaid/stickers.json', '/vehicles/sunburst2/earthraid/stickers.json' }
+-- zonas de la plantilla (px): laterales 972..3102 de largo; izquierdo y 1330..2019, derecho y 29..718 (girado 180°);
+-- techo x 1842..3036, y 734..1314 (x+ = hacia atrás; mitad de abajo = lado izquierdo del coche)
+M.SIDE = { x0 = 972, len = 2130, h = 689, yL = 1330, yR = 29 }
+M.ROOF = { x0 = 1842, len = 1194, cy = 1024, h = 580 }
+M.STRETCH = 1.3   -- el lateral se estira en horizontal sobre el coche: lo que se pinta en él se hace 1,3 veces más alto
 -- Puerta delantera (lateral: 2130x689 px en la textura). Como en las decoraciones del juego: la línea de nombres de
 -- piloto y copiloto con sus banderas justo bajo la ventanilla (46 % del alto, algo adelantada para no pisar la banda
 -- diagonal) y debajo el panel del rally (67 %).
@@ -48,6 +56,46 @@ local function skinOf(veh)
   return skin and M.SKINS[skin] and skin or nil
 end
 
+-- Tamaño (ancho, alto) de un PNG o JPG leyendo su cabecera; nil si no se reconoce
+local sizeCache = {}
+function M.imageSize(path)
+  if sizeCache[path] then return sizeCache[path][1], sizeCache[path][2] end
+  local d = path and readFile(path)
+  if not d or #d < 24 then return nil end
+  local w, h
+  if d:sub(2, 4) == 'PNG' then
+    local function u32(i) local a, b, c, e = d:byte(i, i + 3) return ((a * 256 + b) * 256 + c) * 256 + e end
+    w, h = u32(17), u32(21)
+  elseif d:byte(1) == 0xFF and d:byte(2) == 0xD8 then
+    local i = 3
+    while i < #d - 8 do
+      if d:byte(i) ~= 0xFF then break end
+      local m = d:byte(i + 1)
+      local len = d:byte(i + 2) * 256 + d:byte(i + 3)
+      if m >= 0xC0 and m <= 0xCF and m ~= 0xC4 and m ~= 0xC8 and m ~= 0xCC then
+        h = d:byte(i + 5) * 256 + d:byte(i + 6)
+        w = d:byte(i + 7) * 256 + d:byte(i + 8)
+        break
+      end
+      i = i + 2 + len
+    end
+  end
+  if not (w and h and w > 0 and h > 0) then return nil end
+  sizeCache[path] = { w, h }
+  return w, h
+end
+
+-- Encaja una imagen en la caja (left, top, bw, bh) sin deformarla (con el estiramiento del lateral), centrada
+local function fitImage(src, left, top, bw, bh, stretch)
+  local iw, ih = M.imageSize(src)
+  local w, h = bw, bh
+  if iw then
+    local ar = ih * (stretch or 1) / iw
+    if bw * ar <= bh then w, h = bw, bw * ar else w, h = bh / ar, bh end
+  end
+  return { type = 'image', src = src, style = { position = 'absolute', left = left + (bw - w) / 2, top = top + (bh - h) / 2, width = w, height = h } }
+end
+
 -- Grupo absoluto centrado en (cx, cy). El giro del motor Skia solo funciona en cada elemento (no en un grupo): para la
 -- puerta girada 180° cada elemento se coloca en espejo dentro del grupo y se gira sobre sí mismo.
 local function place(kids, cx, cy, w, h, rot)
@@ -69,8 +117,7 @@ local function panelNode(d, s, logo, nick)
     { type = 'box', radius = 16, color = s.panel, style = { position = 'absolute', left = 7, top = 7, right = 7, bottom = 7 } },
   }
   local logoH = nick and h * 0.52 or h * 0.80
-  kids[#kids + 1] = { type = 'image', src = logo or M.EMBLEM,
-    style = { position = 'absolute', left = w * 0.08, top = 16, width = w * 0.84, height = logoH } }
+  kids[#kids + 1] = fitImage(logo or M.EMBLEM, w * 0.08, 16, w * 0.84, logoH, M.STRETCH)
   if nick then
     kids[#kids + 1] = { type = 'text', text = nick, font = M.FONT, fontSize = 74, color = s.ink, fit = 'shrink', textAlign = 'center',
       style = { position = 'absolute', left = w * 0.06, top = 16 + logoH + 2, width = w * 0.88, height = h - logoH - 26 } }
@@ -93,13 +140,61 @@ local function namesNode(d, s, crew)
     x = (i - 1) * half
     local fl = flagFile(p.country)
     if fl then
-      kids[#kids + 1] = { type = 'image', src = fl, style = { position = 'absolute', left = x, top = h * 0.18, width = h * 0.95, height = h * 0.64 } }
+      kids[#kids + 1] = fitImage(fl, x, h * 0.1, h * 0.95, h * 0.8, M.STRETCH)
     end
     local tx = x + (fl and h * 1.1 or 0)
     kids[#kids + 1] = { type = 'text', text = p.name, font = M.FONT, fontSize = 36, color = s.names, fit = 'shrink', textAlign = 'left',
       style = { position = 'absolute', left = tx, top = 0, width = half - (tx - x) - 12, height = h } }
   end
   return place(kids, d.names[1], d.names[2], w, h, d.rot)
+end
+
+-- Pegatinas de stickers.json (ver la ayuda dentro del archivo)
+local function stickerList()
+  for _, f in ipairs(M.STICKERS) do
+    if FS:fileExists(f) then
+      local d = jsonReadFile(f)
+      if type(d) == 'table' and type(d.stickers) == 'table' then return d.stickers, f end
+      log('W', TAG, 'invalid stickers file: ' .. f)
+    end
+  end
+  return {}
+end
+
+local function stickerNodes(s)
+  local out = {}
+  local ink = (s.names == '#FFFFFF') and 'w' or 'd'
+  for _, st in ipairs(stickerList()) do
+    local name = type(st.logo) == 'string' and st.logo:gsub('{ink}', ink) or nil
+    local src = name and (name:find('/', 1, true) and name or (M.SPONSORS .. 'sp_' .. name .. '.png'))
+    local iw, ih
+    if src and FS:fileExists(src) then iw, ih = M.imageSize(src) end
+    local f, wf = tonumber(st.f), tonumber(st.w)
+    if iw and f and wf then
+      if st.zone == 'roof' then
+        local sep = (tonumber(st.s) or 0.6) * M.ROOF.h / 2
+        local w = wf * M.ROOF.len
+        local h = w * ih / iw
+        local cx = M.ROOF.x0 + f * M.ROOF.len
+        out[#out + 1] = place({ { type = 'image', src = src, style = { position = 'absolute', left = 0, top = 0, width = w, height = h } } },
+          cx, M.ROOF.cy + sep, w, h, 0)
+        out[#out + 1] = place({ { type = 'image', src = src, style = { position = 'absolute', left = 0, top = 0, width = w, height = h } } },
+          cx, M.ROOF.cy - sep, w, h, 180)
+      else
+        local y = tonumber(st.y) or 0.6
+        local w = wf * M.SIDE.len
+        local h = w * ih / iw * M.STRETCH
+        local cx = M.SIDE.x0 + f * M.SIDE.len
+        out[#out + 1] = place({ { type = 'image', src = src, style = { position = 'absolute', left = 0, top = 0, width = w, height = h } } },
+          cx, M.SIDE.yL + y * M.SIDE.h, w, h, 0)
+        out[#out + 1] = place({ { type = 'image', src = src, style = { position = 'absolute', left = 0, top = 0, width = w, height = h } } },
+          cx, M.SIDE.yR + (1 - y) * M.SIDE.h, w, h, 180)
+      end
+    else
+      log('W', TAG, 'sticker skipped: ' .. tostring(st.logo))
+    end
+  end
+  return out
 end
 
 local function logoOf(ev)
@@ -140,6 +235,13 @@ end
 -- opts (para pruebas): { logo = ruta, nick = texto, country = 'es', codriver = { name, country } }
 function M.apply(ev, opts)
   opts = opts or {}
+  -- sin evento (al subir al coche o con Ctrl+R): el del tramo en curso, si lo hay; si no, el escudo de Earth.Raid
+  if ev then
+    M.lastEv = ev
+  else
+    local ok, active = pcall(function() return require('earthRaid/stage').active() end)
+    if ok and active then ev = M.lastEv end
+  end
   if type(templateRenderPng) ~= 'function' then return false, 'no skia' end
   local veh = be:getPlayerVehicle(0)
   local skin = skinOf(veh)
@@ -152,7 +254,7 @@ function M.apply(ev, opts)
   if nick then crew[#crew + 1] = { name = nick, country = opts.country or countryOf() } end
   local co = opts.codriver or M.codriver()
   if co then crew[#crew + 1] = co end
-  local kids = {}
+  local kids = stickerNodes(s)
   for _, d in ipairs(M.DOORS) do
     kids[#kids + 1] = panelNode(d, s, logo, nick)
     if #crew > 0 then kids[#kids + 1] = namesNode(d, s, crew) end

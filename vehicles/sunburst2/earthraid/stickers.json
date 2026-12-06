@@ -1,0 +1,22 @@
+{
+  "_ayuda": [
+    "Pegatinas del coche Earth.Raid (Hirochi Sunburst). El mod las dibuja al subir al coche y al empezar cada tramo.",
+    "Para cambiarlas sin perderlas al actualizar el mod: copia este archivo a <carpeta de usuario>/settings/earthRaid/stickers.json y edita la copia.",
+    "Después pulsa Ctrl+R (recargar el coche) para verlas.",
+    "logo: nombre de un logo de art/earthRaid/brand/sponsors (sp_<nombre>.png) o la ruta completa de un PNG. {ink} = w (blanco) o d (oscuro), según el fondo de la decoración.",
+    "zone: side = los dos laterales (en espejo); roof = el techo, a los dos lados de la franja central.",
+    "f: posición a lo largo del coche, 0 = morro, 1 = cola.",
+    "y (side): altura, 0 = línea del techo, 1 = bajos. La ventanilla llega hasta 0.43: por encima no se ve.",
+    "s (roof): separación desde el centro del techo, 0 = centro, 1 = borde.",
+    "w: ancho de la pegatina (fracción del largo del coche). La altura sale sola, sin deformar el logo.",
+    "Logos disponibles: gripall, rotopad, okudai, folk, driftgear, blastr, eshock, hirochi_w, hirochi_d."
+  ],
+  "stickers": [
+    { "logo": "rotopad",      "zone": "side", "f": 0.12,  "y": 0.48, "w": 0.09 },
+    { "logo": "okudai",       "zone": "side", "f": 0.12,  "y": 0.565, "w": 0.09 },
+    { "logo": "folk",         "zone": "side", "f": 0.50,  "y": 0.88, "w": 0.09 },
+    { "logo": "blastr",       "zone": "side", "f": 0.63,  "y": 0.88, "w": 0.07 },
+    { "logo": "gripall",      "zone": "side", "f": 0.875, "y": 0.47, "w": 0.10 },
+    { "logo": "hirochi_{ink}", "zone": "roof", "f": 0.50, "s": 0.62, "w": 0.45 }
+  ]
+}

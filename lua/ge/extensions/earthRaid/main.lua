@@ -1873,6 +1873,17 @@ local function cleanLayouts()
 end
 M.cleanLayouts = cleanLayouts
 
+-- (6-dic) coche Earth.Raid: pegatinas, nombres y panel de las puertas también al subir al coche o al recargarlo (Ctrl+R),
+-- no solo al empezar un tramo. Medio segundo después: los datos del vehículo aún no están listos al aparecer.
+function M.onVehicleSpawned(vid)
+  local v = be:getPlayerVehicle(0)
+  if not (v and v:getID() == vid) then return end
+  pcall(function() core_jobsystem.create(function(job)
+    job.sleep(0.5)
+    pcall(function() require('earthRaid/livery').apply(nil) end)
+  end, 1) end)
+end
+
 function M.onExtensionLoaded()
   pcall(guide.restoreBlueLine)
   pcall(function()
