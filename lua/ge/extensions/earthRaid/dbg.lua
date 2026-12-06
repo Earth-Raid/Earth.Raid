@@ -466,9 +466,27 @@ local function camTick(dt)
   local o = K.o
   K.t = K.t + dt
   local p, d = veh:getPosition(), veh:getDirectionVector()
+  -- (6-dic, el usuario: «la imagen va dando saltos, el coche avanza y retrocede») la posición del coche llega a golpes
+  -- de la física, no en cada fotograma: seguirla tal cual hacía temblar la imagen. Se sigue una posición propia que
+  -- avanza con la velocidad del coche y solo se corrige poco a poco hacia la real; igual con el rumbo. MARK:cam-smooth
+  local vel = veh:getVelocity()
+  if K.sp and (p - K.sp):length() < 8 then
+    K.sp = K.sp + vel * dt
+    K.sp = K.sp + (p - K.sp) * math.min(1, dt * 5)
+  else
+    K.sp = vec3(p)
+  end
+  p = vec3(K.sp)
   d.z = 0
   if d:length() < 0.01 then return end
   d:normalize()
+  if K.sd then
+    K.sd = K.sd + (d - K.sd) * math.min(1, dt * 4)
+    if K.sd:length() > 0.01 then K.sd:normalize() end
+  else
+    K.sd = vec3(d)
+  end
+  d = vec3(K.sd)
   local r = vec3(d.y, -d.x, 0)
   local want, look = nil, p + vec3(0, 0, 0.7)
   if K.mode == 'chase' then
@@ -491,7 +509,7 @@ local function camTick(dt)
   end
   if not want then return end
   -- steadycam: la posición y el punto de mira siguen al objetivo con retraso (más suave cuanto menor es `stiff`)
-  local kp = 1 - math.exp(-dt * (K.mode == 'tripod' and 50 or (o.stiff or 4.5)))
+  local kp = 1 - math.exp(-dt * (K.mode == 'tripod' and 50 or (o.stiff or 9)))
   local kl = 1 - math.exp(-dt * (o.lookStiff or 7))
   K.cur = K.cur and (K.cur + (want - K.cur) * kp) or want
   K.look = K.look and (K.look + (look - K.look) * kl) or look
