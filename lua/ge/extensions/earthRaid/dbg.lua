@@ -264,6 +264,7 @@ local function plan(st, veh, along)
 end
 
 function M.tick(dt)
+  if M.directTick then pcall(M.directTick, dt) end
   if M.camTick then pcall(M.camTick, dt) end
   if not (P and P.on) then return end
   local st = stage().state()
@@ -399,6 +400,7 @@ function M.cine(on)
     if C.gmSet then core_groundMarkers.setPath = C.gmSet end
     if C.inject then guide.inject = C.inject end
   end)
+  M.direct(false)
   M.cam('off')
   if C.rlAvail then guide.racingLineAvailable = C.rlAvail end
   if C.rlLoaded then pcall(extensions.load, 'racingline') end
@@ -428,6 +430,14 @@ local function groundZ(x, y, zHint)
   if d and d > 0 and d < 200 then return from.z - d end
   return zHint or 0
 end
+-- ¿se ve b desde a? (rayo contra lo estático: muros, guardarraíles, taludes, edificios)
+local function sees(a, b)
+  local d = b - a
+  local len = d:length()
+  if len < 0.5 then return true end
+  local hit = castRayStatic(a, d / len, len)
+  return not (hit and hit > 0 and hit < len - 0.6)
+end
 function M.cam(mode, o)
   if mode == 'off' or not mode then
     if K then K = nil pcall(core_camera.setByName, 0, 'orbit') end
@@ -454,6 +464,33 @@ function M.cam(mode, o)
     end
     base = base or (p + d * (o.ahead or 45) + r * (o.side or 4))
     base.z = groundZ(base.x, base.y, p.z) + (o.h or 1.0)
+    -- (6-dic, tarde: un trípode quedó detrás de un talud y otro disparó sin coche) el sitio tiene que ver el trazado
+    -- por donde llega el coche (25 m y 8 m antes de la cámara): se prueba el lado pedido, el otro y más alto.
+    -- MARK:cam-los
+    if st and st.track and st.along and a then
+      local ah = o.ahead or 45
+      local s0 = math.min(st.track.total, st.along + ah)
+      local t1 = trackPoint(a, st.track, math.max(0, s0 - 25), p.z)
+      local t2 = trackPoint(a, st.track, math.max(0, s0 - 8), p.z)
+      local tp = trackPoint(a, st.track, s0, p.z)
+      local tq = trackPoint(a, st.track, math.min(st.track.total, s0 + 4), p.z)
+      if t1 and t2 and tp and tq then
+        t1.z = groundZ(t1.x, t1.y, p.z) + 0.9
+        t2.z = groundZ(t2.x, t2.y, p.z) + 0.9
+        local dd = (tq - tp) dd.z = 0 dd:normalize()
+        local rr = vec3(dd.y, -dd.x, 0)
+        local found
+        for _, h in ipairs({ o.h or 1.0, 2.2, 3.8 }) do
+          for _, sd in ipairs({ o.side or 4, -(o.side or 4), (o.side or 4) * 0.55, -(o.side or 4) * 0.55 }) do
+            local c = tp + rr * sd
+            c.z = groundZ(c.x, c.y, p.z) + h
+            if sees(c, t1) and sees(c, t2) then found = c break end
+          end
+          if found then break end
+        end
+        if found then base = found else K.blind = true end
+      end
+    end
     K.pos = base
   end
   pcall(commands.setFreeCamera)
@@ -508,6 +545,18 @@ local function camTick(dt)
     want = K.pos
   end
   if not want then return end
+  -- (6-dic, tarde: el lateral rodaba detrás de un guardarraíl) cada medio segundo se mira si la cámara ve el coche;
+  -- si no, el lateral y el frontal cambian de lado y la de persecución sube
+  if K.mode ~= 'tripod' and K.mode ~= 'drone' then
+    K.losT = (K.losT or 0) - dt
+    if K.losT <= 0 then
+      K.losT = 0.5
+      if not sees(want, p + vec3(0, 0, 0.9)) then
+        if K.mode == 'chase' then o.h = math.min((o.h or 0.9) + 0.8, 4)
+        else o.side = -(o.side or ({ side = 5, front = 1.5 })[K.mode] or 2) end
+      end
+    end
+  end
   -- steadycam: la posición y el punto de mira siguen al objetivo con retraso (más suave cuanto menor es `stiff`)
   local kp = 1 - math.exp(-dt * (K.mode == 'tripod' and 50 or (o.stiff or 9)))
   local kl = 1 - math.exp(-dt * (o.lookStiff or 7))
@@ -527,5 +576,38 @@ local function camTick(dt)
   pcall(core_camera.setFOV, 0, fov)
 end
 M.camTick = camTick
+
+-- realización automática (6-dic): dbg.direct(true) va cambiando de cámara sola, como en la tele; dbg.direct(false) para.
+-- dbg.direct(true, { { 'chase', {…}, segundos }, … }) con una lista propia. Un trípode sin visión se salta. MARK:cam-director
+M.DIRECT_SEQ = {
+  { 'chase', { back = 6.5, side = 2, h = 0.8, fov = 42 }, 7 },
+  { 'tripod', { ahead = 85, side = 4.5, h = 1.0, fov = 28 }, 8 },
+  { 'side', { side = -7, ahead = 1.5, h = 0.7, fov = 44 }, 6 },
+  { 'drone', { r = 17, h = 9, spin = 9, start = 150, fov = 55 }, 8 },
+  { 'front', { ahead = 9, side = 2.4, h = 0.5, fov = 36 }, 6 },
+  { 'tripod', { ahead = 95, side = -4.5, h = 1.2, fov = 26 }, 8 },
+}
+local D
+function M.direct(on, seq)
+  if not on then D = nil return 'director off' end
+  D = { i = 0, t = 0, seq = seq or M.DIRECT_SEQ }
+  return 'director on'
+end
+function M.directing() return D and D.name or nil end
+local function directTick(dt)
+  if not D then return end
+  D.t = D.t - dt
+  if D.t > 0 and not (K and K.blind) then return end
+  for _ = 1, #D.seq do
+    D.i = D.i % #D.seq + 1
+    local sh = D.seq[D.i]
+    local o = {}
+    for k, v in pairs(sh[2] or {}) do o[k] = v end
+    M.cam(sh[1], o)
+    D.t, D.name = sh[3] or 7, sh[1]
+    if not (K and K.blind) then break end
+  end
+end
+M.directTick = directTick
 
 return M
