@@ -773,6 +773,7 @@ function M.uiSetSetting(key, value)
   settings.set(key, value)
   if key == 'radiusKm' then S.seen = {} end
   if key == 'online' then online.setEnabled(settings.get().online == true) end
+  if key == 'country' then pcall(function() require('earthRaid/livery').apply(nil) end) end
   M.publishState()
 end
 -- ---- importar (menú) ----

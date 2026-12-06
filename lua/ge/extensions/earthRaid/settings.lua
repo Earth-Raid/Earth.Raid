@@ -27,7 +27,8 @@ M.DEFAULTS = {
   notesSafe = false,             -- notas prudentes: cada curva un grado más cerrada
   startHour = -1,                -- (26-nov) hora del rally al empezar: -1 la del juego; 0..23 esa hora (no obligar a correr de noche)
   online = false,                -- (4-dic) Earth.Raid Online: conectar con el companion (opt-in; nada se envía si está apagado)
-  performance = 'auto',          -- objetos con física (phys.lua): auto (según la calidad de BeamNG.Earth), low, medium, high
+  performance = 'auto',
+  country = '',                  -- (6-dic) país del jugador (ISO de 2 letras): su bandera en la puerta del coche y en la clasificación          -- objetos con física (phys.lua): auto (según la calidad de BeamNG.Earth), low, medium, high
 }
 M.ENUMS = { performance = { auto = true, low = true, medium = true, high = true } }
 M.NUMBERS = { radiusKm = { 5, 20000 }, notesLeadS = { 2, 9 }, startHour = { -1, 23 } }
@@ -120,6 +121,10 @@ function M.set(key, value)
     if not value then return false end
     local r = M.NUMBERS[key]
     if r then value = math.max(r[1], math.min(r[2], value)) end
+  end
+  if key == 'country' then
+    value = tostring(value or ''):lower()
+    if value ~= '' and not value:match('^%a%a$') then return false end
   end
   if M.ENUMS[key] then
     value = tostring(value)

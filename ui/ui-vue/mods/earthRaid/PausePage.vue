@@ -79,6 +79,16 @@
         <button v-if="onl.state !== 'ready'" class="erp-chip" @click="call('uiOnlineRetry')">{{ t("onlineRetry") }}</button>
       </div>
       <p class="dim small" v-if="set.online && onl.error">{{ onl.error }}</p>
+      <!-- (6-dic) país del jugador: bandera en la puerta del coche -->
+      <div class="erp-nick">
+        <span class="small">{{ t("country") }}</span>
+        <img v-if="set.country" :src="flag(set.country)" class="erp-flag" alt="" />
+        <select :value="set.country || ''" @change="call('uiSetSetting', 'country', $event.target.value)">
+          <option value="">{{ t("countryNone") }}</option>
+          <option v-for="c in countries" :key="c.code" :value="c.code">{{ c.name }}</option>
+        </select>
+      </div>
+      <p class="dim small">{{ t("countryHelp") }}</p>
       <!-- (5-dic, F3b) clasificaciones online: el apodo (sin él no se envía nada) y borrar mis datos -->
       <template v-if="set.online && onl.state === 'ready'">
         <div class="erp-nick">
@@ -102,7 +112,7 @@ import { computed, onMounted, ref } from "vue"
 import { BngButton, ACCENTS } from "@/common/components/base"
 import { useEvents } from "@/services/events"
 
-import { state, call, onState, list, t, km, dist, typing } from "./store.js"
+import { state, call, onState, list, t, km, dist, typing, flag, COUNTRIES, countryName } from "./store.js"
 
 const props = defineProps({ page: { type: String, default: "events" } })
 useEvents().on("EarthRaidState", m => onState(m))
@@ -122,6 +132,10 @@ const toggles = computed(() => {
 
 const onl = computed(() => (s.value && s.value.online) || { state: "off" })
 const perfLevels = ["auto", "low", "medium", "high"]
+const countries = computed(() => {
+  const lang = s.value && s.value.lang === "es" ? "es" : "en"
+  return COUNTRIES.map(code => ({ code, name: countryName(code, lang) })).sort((a, b) => a.name.localeCompare(b.name, lang))
+})
 const nick = ref("")
 function saveNick() { const n = nick.value.trim(); if (n) { call("uiOnlineNick", n); nick.value = "" } }
 function clock(sec) { const m = Math.floor(sec / 60), r = (sec - m * 60).toFixed(2).padStart(5, "0"); return m + ":" + r }
@@ -166,6 +180,8 @@ onMounted(refresh)
 .erp-chips { display: flex; gap: 4px; }
 .erp-nick { display: flex; align-items: center; gap: 8px; padding: 2px;
   input { flex: 1; min-width: 0; color: #fff; background: rgba(0, 0, 0, 0.35); border: 1px solid rgba(255, 255, 255, 0.2); border-radius: 4px; padding: 3px 8px; } }
+.erp-nick select { flex: 1; min-width: 0; color: #fff; background: rgba(0, 0, 0, 0.6); border: 1px solid rgba(255, 255, 255, 0.2); border-radius: 4px; padding: 3px 6px; }
+.erp-flag { height: 14px; border-radius: 2px; }
 .erp-del { align-self: flex-start; &.armed { border-color: #d04040; background: rgba(208, 64, 64, 0.25); } }
 .red { color: #ff7a6a; }
 .erp-chip { color: inherit; cursor: pointer; background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.14); border-radius: 4px; padding: 3px 10px;
