@@ -849,8 +849,12 @@ end
 local function playerAsk()
   OP.asked = true
   online.request('player.get', {}, function(r)
+    local before = OP.player and OP.player.nick
     OP.player = r and r.ok and r.nick and { nick = r.nick } or nil
     M.publishState()
+    -- el apodo llega del servidor después de subir al coche: repintar la puerta con él
+    local now = OP.player and OP.player.nick
+    if now ~= before then pcall(function() require('earthRaid/livery').apply(nil) end) end
   end)
 end
 
@@ -865,6 +869,7 @@ function M.uiOnlineNick(nick)
   local sent = online.request('player.nick', { nick = nick }, function(r)
     if r and r.ok then
       OP.player = { nick = r.nick or nick }
+      pcall(function() require('earthRaid/livery').apply(nil) end)
       onlineMsg((spanish() and '✓ Apodo guardado: ' or '✓ Nickname saved: ') .. (r.nick or nick))
     elseif r and (r.http == 409 or tostring(r.error):find('taken')) then
       onlineMsg(spanish() and 'Ese apodo ya lo usa otro piloto' or 'That nickname is taken', true)
