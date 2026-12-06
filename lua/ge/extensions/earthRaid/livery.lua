@@ -35,16 +35,19 @@ M.STRETCH = 1.3   -- el lateral se estira en horizontal sobre el coche: lo que s
 -- piloto y copiloto con sus banderas justo bajo la ventanilla y dentro de la puerta delantera (f 0,26-0,48; la puerta va
 -- de 0,23 a 0,50) y debajo el panel con el escudo del rally (el apodo ya va en la línea de nombres).
 -- Más alto que ancho en la textura: el lateral se estira en horizontal sobre el coche.
-M.PANEL = { h = 210, minW = 260, maxW = 440, pad = 14 }   -- el ancho se ajusta a la forma del logo del rally
+-- (6-dic) menos fondo blanco alrededor y el escudo del rally más grande (pad 14 → 5, panel algo más alto)
+M.PANEL = { h = 210, minW = 240, maxW = 460, pad = 5 }   -- el ancho se ajusta a la forma del logo del rally
 M.NAMES = { w = 470, h = 46 }
 -- posición por defecto (fracciones del lateral; stickers.json -> doors las cambia): nombres y panel del rally
-M.DOOR_DEFAULTS = { names = { f = 0.37, y = 0.465, w = 0.22 }, panel = { f = 0.37, y = 0.66, h = 0.305 } }
+M.DOOR_DEFAULTS = { names = { f = 0.37, y = 0.465, w = 0.22 }, panel = { f = 0.37, y = 0.665, h = 0.33 } }
 
 -- decoraciones del coche Earth.Raid: textura base, colores del panel y de la línea de nombres
 M.SKINS = {
   earthraid_asphalt = { base = '/vehicles/sunburst2/earthraid/er_asphalt_b.color.png', panel = '#FFFFFF', ink = '#2B2D33', edge = '#FF6A00', names = '#FFFFFF' },
-  earthraid_gravel  = { base = '/vehicles/sunburst2/earthraid/er_gravel_b.color.png',  panel = '#FFFFFF', ink = '#2B2D33', edge = '#2B2D33', names = '#2B2D33', ring = 'w' },
-  earthraid_snow    = { base = '/vehicles/sunburst2/earthraid/er_snow_b.color.png',    panel = '#FFFFFF', ink = '#2B2D33', edge = '#FF6A00', names = '#2B2D33' },
+  -- (6-dic, el usuario, viendo los carteles: «el coche de blanco a naranja sobre nieve y el blanco para la tierra») el
+  -- naranja de la marca destaca sobre la nieve; el blanco se perdía. MARK:livery-swap
+  earthraid_gravel  = { base = '/vehicles/sunburst2/earthraid/er_gravel_w.color.png',  panel = '#FFFFFF', ink = '#2B2D33', edge = '#FF6A00', names = '#2B2D33' },
+  earthraid_snow    = { base = '/vehicles/sunburst2/earthraid/er_snow_o.color.png',    panel = '#FFFFFF', ink = '#2B2D33', edge = '#2B2D33', names = '#2B2D33', ring = 'w' },
 }
 
 local seq = 0

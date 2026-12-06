@@ -50,7 +50,7 @@
       },
       {
         "ambientOcclusionMap":"/vehicles/sunburst2/sunburst2_main_ao.data.png",
-        "baseColorMap":"/vehicles/sunburst2/earthraid/er_gravel_b.color.png",
+        "baseColorMap":"/vehicles/sunburst2/earthraid/er_gravel_w.color.png",
         "clearCoatFactor":1,
         "clearCoatMap":"/vehicles/sunburst2/sunburst2_main_cc.data.png",
         "detailNormalMap":"/vehicles/common/orange_peel_n.normal.png",
@@ -89,7 +89,7 @@
       },
       {
         "ambientOcclusionMap":"/vehicles/sunburst2/sunburst2_main_ao.data.png",
-        "baseColorMap":"/vehicles/sunburst2/earthraid/er_snow_b.color.png",
+        "baseColorMap":"/vehicles/sunburst2/earthraid/er_snow_o.color.png",
         "clearCoatFactor":1,
         "clearCoatMap":"/vehicles/sunburst2/sunburst2_main_cc.data.png",
         "detailNormalMap":"/vehicles/common/orange_peel_n.normal.png",
