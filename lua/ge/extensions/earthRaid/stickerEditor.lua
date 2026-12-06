@@ -41,7 +41,7 @@ end
 -- valores de partida al cambiar de zona
 local DEFAULTS = {
   side = { f = 0.5, y = 0.6, w = 0.08 }, roof = { f = 0.34, s = 0.64, w = 0.30 },
-  front = { pos = 0.5, y = 0.45, w = 0.22 }, rear = { pos = 0.5, y = 0.68, w = 0.24 },
+  front = { pos = 0.5, y = 0.12, w = 0.2 }, rear = { pos = 0.5, y = 0.68, w = 0.24 },
   hood = { f = 0.56, pos = 0.5, w = 0.4 }, spoiler = { f = 0.6, y = 0.5, w = 0.7 },
 }
 
@@ -72,11 +72,14 @@ end
 local function notify(text) msg, msgT = text, 3 end
 
 local function preview()
-  local ok, err = pcall(function() return livery().apply(nil, { stickers = list, doors = doors, preview = true }) end)
+  local ok, err = pcall(function() return livery().apply(nil, { stickers = list, doors = doors, preview = true, highlight = type(sel) == 'number' and sel or nil }) end)
   if not ok then log('W', TAG, tostring(err)) end
 end
 
 local function changed() dirty, wait, saved = true, 0.35, false end
+-- solo repintar (p. ej. al elegir otra pegatina, para mover el marco), sin marcar cambios
+local function refresh() dirty, wait = true, 0.2 end
+local lastSel
 
 local function load()
   list = deepcopy(livery().stickers() or {})
@@ -174,6 +177,7 @@ end
 local function draw()
   im.SetNextWindowSize(im.ImVec2(380, 560), im.Cond_FirstUseEver)
   if im.Begin(T('Earth.Raid · Pegatinas del coche', 'Earth.Raid · Car stickers') .. '###earthRaidStickers', open) then
+    if sel ~= lastSel then lastSel = sel refresh() end
     if not livery().isEarthRaidCar() then
       im.TextWrapped(T('Sube a un Sunburst con una configuración Earth.Raid para ver los cambios en el coche.',
         'Get in a Sunburst with an Earth.Raid configuration to see the changes on the car.'))
@@ -235,6 +239,12 @@ local function draw()
       im.SameLine()
       if bigButton(T('+ Más grande', '+ Bigger'), 170) then resize(1) end
       im.Checkbox(T('Pasos finos', 'Fine steps') .. '##fine', fine)
+      im.SameLine()
+      if im.Button(T('Al centro de la zona', 'Centre in zone') .. '##ctr') then
+        for k, v in pairs(DEFAULTS[st.zone or 'side']) do if k ~= 'w' then st[k] = v end end
+        changed()
+      end
+      im.TextDisabled(T('La elegida sale con un marco rosa (solo mientras editas).', 'The selected one has a pink frame (only while editing).'))
     elseif st then
       -- 2. logo y zona
       im.Text(T('2. Qué logo y dónde:', '2. Which logo and where:'))
@@ -251,6 +261,8 @@ local function draw()
             for k in pairs(st) do st[k] = nil end
             st.logo, st.edge, st.zone = logo, edge, z
             for k, v in pairs(DEFAULTS[z]) do st[k] = v end
+            -- aparece en el centro de la zona y encima de las demás, para que se vea
+            if sel < #list then table.remove(list, sel) list[#list + 1] = st sel = #list end
             changed()
           end
         end
@@ -277,6 +289,12 @@ local function draw()
       im.SameLine()
       if bigButton(T('+ Más grande', '+ Bigger'), 170) then resize(1) end
       im.Checkbox(T('Pasos finos', 'Fine steps') .. '##fine', fine)
+      im.SameLine()
+      if im.Button(T('Al centro de la zona', 'Centre in zone') .. '##ctr') then
+        for k, v in pairs(DEFAULTS[st.zone or 'side']) do if k ~= 'w' then st[k] = v end end
+        changed()
+      end
+      im.TextDisabled(T('La elegida sale con un marco rosa (solo mientras editas).', 'The selected one has a pink frame (only while editing).'))
     else
       im.TextWrapped(T('No hay pegatinas. Pulsa «Añadir».', 'No stickers. Press "Add".'))
     end

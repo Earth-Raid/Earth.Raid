@@ -27,7 +27,8 @@ M.ROOF = { x0 = 1842, len = 1194, cy = 1024, h = 580 }   -- solo se ve de f 0,07
 -- x+ = hacia abajo. En los dos el ancho del coche va a lo largo de y.
 M.HOOD = { x0 = 848, len = 639, y0 = 638, wid = 772, rot = 90 }   -- capó: x+ = hacia atrás; girado 90° se lee desde delante
 M.SPOILER = { L = { x0 = 846, x1 = 1037, y0 = 1442, y1 = 1594 }, R = { x0 = 26, x1 = 213, y0 = 1495, y1 = 1648 } }   -- tapas del alerón
-M.FRONT = { xTop = 432, xBot = 16, y0 = 461, y1 = 1587, rot = 90 }
+-- paragolpes delantero de rally: isla 5 de la plantilla (comprobado con cuadrícula). x+ = arriba en el coche, y+ = hacia la derecha vista de frente
+M.FRONT = { xTop = 824, xBot = 568, y0 = 433, y1 = 1614, rot = 90 }
 M.REAR  = { xTop = 3544, xBot = 3838, y0 = 329, y1 = 1719, rot = -90 }
 M.STRETCH = 1.3   -- el lateral se estira en horizontal sobre el coche: lo que se pinta en él se hace 1,3 veces más alto
 -- Puerta delantera (lateral: 2130x689 px en la textura). Como en las decoraciones del juego: la línea de nombres de
@@ -201,13 +202,34 @@ function M.stickers() return stickerList() end
 function M.doorsConfig() local _, _, d = stickerList() return d and d.doors or nil end
 function M.isEarthRaidCar() return skinOf(be:getPlayerVehicle(0)) ~= nil end
 
-local function stickerNodes(s, list)
+-- marco de color alrededor de la pegatina elegida en el editor (solo en la vista previa)
+M.HL_COLOR, M.HL_PAD, M.HL_LINE = '#FF00D4', 14, 8
+local function stickerNodes(s, list, hl)
   local out = {}
+  local cur = false
   local ink = (s.names == '#FFFFFF') and 'w' or 'd'
   local ring = s.ring or 'o'   -- escudo: borde naranja, o blanco sobre fondo naranja
   -- una pegatina de w x h (tal como se ve) centrada en (cx, cy) de la textura y girada rot; edge = fondo/borde opcional
   local function add(src, cx, cy, w, h, rot, edge)
     local kids = {}
+    if cur then
+      -- caja más grande con 4 barras magenta; la pegatina va dentro, desplazada
+      local m, t, c = M.HL_PAD, M.HL_LINE, M.HL_COLOR
+      local W, H = w + 2 * m, h + 2 * m
+      local inner = {}
+      if edge then
+        inner[#inner + 1] = { type = 'box', radius = 10, color = edge, style = { position = 'absolute', left = m, top = m, width = w, height = h } }
+        inner[#inner + 1] = { type = 'image', src = src, style = { position = 'absolute', left = m + 6, top = m + 6, width = w - 12, height = h - 12 } }
+      else
+        inner[#inner + 1] = { type = 'image', src = src, style = { position = 'absolute', left = m, top = m, width = w, height = h } }
+      end
+      inner[#inner + 1] = { type = 'box', color = c, style = { position = 'absolute', left = 0, top = 0, width = W, height = t } }
+      inner[#inner + 1] = { type = 'box', color = c, style = { position = 'absolute', left = 0, top = H - t, width = W, height = t } }
+      inner[#inner + 1] = { type = 'box', color = c, style = { position = 'absolute', left = 0, top = 0, width = t, height = H } }
+      inner[#inner + 1] = { type = 'box', color = c, style = { position = 'absolute', left = W - t, top = 0, width = t, height = H } }
+      out[#out + 1] = place(inner, cx, cy, W, H, rot)
+      return
+    end
     if edge then
       kids[#kids + 1] = { type = 'box', radius = 10, color = edge, style = { position = 'absolute', left = 0, top = 0, width = w, height = h } }
       kids[#kids + 1] = { type = 'image', src = src, style = { position = 'absolute', left = 6, top = 6, width = w - 12, height = h - 12 } }
@@ -216,7 +238,8 @@ local function stickerNodes(s, list)
     end
     out[#out + 1] = place(kids, cx, cy, w, h, rot)
   end
-  for _, st in ipairs(list or stickerList()) do
+  for idx, st in ipairs(list or stickerList()) do
+    cur = (hl == idx)
     local name = type(st.logo) == 'string' and st.logo:gsub('{ink}', ink):gsub('{ring}', ring) or nil
     local src = name and (name:find('/', 1, true) and name or (M.SPONSORS .. 'sp_' .. name .. '.png'))
     local iw, ih
@@ -343,7 +366,7 @@ function M.apply(ev, opts)
   if nick then crew[#crew + 1] = { name = nick, country = opts.country or countryOf() } end
   local co = opts.codriver or M.codriver()
   if co then crew[#crew + 1] = co end
-  local kids = stickerNodes(s, opts.stickers)   -- opts.stickers: vista previa del editor (sin guardar)
+  local kids = stickerNodes(s, opts.stickers, opts.preview and opts.highlight or nil)   -- opts.stickers: vista previa del editor (sin guardar)
   local D = doorsFrom(opts.doors or M.doorsConfig())
   for i = 1, 2 do
     kids[#kids + 1] = panelNode(D[i], s, logo, D.panelH)

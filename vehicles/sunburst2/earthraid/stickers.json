@@ -9,7 +9,7 @@
     "   Medidas del lateral: ventanilla hasta y 0.40; paso de rueda delantero f 0.00-0.24 y trasero f 0.68-0.88 (arco hasta y 0.55);",
     "   puerta delantera f 0.23-0.50 (nombres y panel del rally, no poner pegatinas); puerta trasera f 0.50-0.70; bajos libres f 0.26-0.66, y 0.85-0.92.",
     "zone roof = techo, a los dos lados de la franja central. f: 0.07-0.60 es lo que se ve; s: 0 = centro, 1 = borde; w: fracción del largo del techo.",
-    "zone front / rear = paragolpes delantero / trasero. pos: 0.5 = centro a lo ancho; y: 0 = arriba, 1 = abajo; w: fracción del ancho.",
+    "zone front / rear = paragolpes delantero / trasero. pos: 0.5 = centro a lo ancho; y: 0 = arriba, 1 = abajo; w: fracción del ancho. Delante se ve bien: franja sobre la matrícula (y 0.12), labio inferior (y 0.88) y junto a las rejillas laterales (pos 0.15 / 0.85, y 0.4).",
     "zone hood = capó (f: 0 = delante, 1 = junto al parabrisas; pos: 0.5 = centro; w: fracción del ancho). zone spoiler = las dos tapas del alerón (f, y, w).",
     "zone roof con s = 0: una sola pegatina en el centro del techo.",
     "doors: posición de la línea de nombres (names: f, y, w) y del panel con el escudo del rally (panel: f, y, h = alto) en la puerta delantera.",
@@ -92,7 +92,7 @@
       "logo": "folk",
       "zone": "front",
       "pos": 0.5,
-      "y": 0.45,
+      "y": 0.12,
       "w": 0.22
     },
     {
