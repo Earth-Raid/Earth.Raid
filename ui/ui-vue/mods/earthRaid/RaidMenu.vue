@@ -15,6 +15,7 @@
             <button class="xbtn imp" @click="call('uiImportOpen', true)" :title="t('importTitle')">⤓ {{ t("import") }}</button>
             <button v-if="onlineOn" class="xbtn imp" @click="openOnline" :title="t('onlTitle')">🌐 {{ t("onlBtn") }}</button>
             <button class="xbtn" @click="call('uiReload')" :title="t('reload')">↻</button>
+            <button class="xbtn" @click="call('uiStickerEditor')" :title="t('stickersTitle')">🏷 {{ t("stickers") }}</button>
             <button class="xbtn" @click="close" :title="t('close')">✕</button>
           </header>
 

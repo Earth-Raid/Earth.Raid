@@ -168,7 +168,10 @@ local function stickerList()
   return {}
 end
 
-local function stickerNodes(s)
+function M.stickers() return stickerList() end
+function M.isEarthRaidCar() return skinOf(be:getPlayerVehicle(0)) ~= nil end
+
+local function stickerNodes(s, list)
   local out = {}
   local ink = (s.names == '#FFFFFF') and 'w' or 'd'
   -- una pegatina de w x h (tal como se ve) centrada en (cx, cy) de la textura y girada rot; edge = fondo/borde opcional
@@ -182,7 +185,7 @@ local function stickerNodes(s)
     end
     out[#out + 1] = place(kids, cx, cy, w, h, rot)
   end
-  for _, st in ipairs(stickerList()) do
+  for _, st in ipairs(list or stickerList()) do
     local name = type(st.logo) == 'string' and st.logo:gsub('{ink}', ink) or nil
     local src = name and (name:find('/', 1, true) and name or (M.SPONSORS .. 'sp_' .. name .. '.png'))
     local iw, ih
@@ -258,7 +261,7 @@ function M.codriver()
 end
 
 -- Pinta el panel y los nombres en el coche del jugador si lleva una decoración Earth.Raid.
--- opts (para pruebas): { logo = ruta, nick = texto, country = 'es', codriver = { name, country } }
+-- opts: { logo = ruta, nick = texto, country = 'es', codriver = { name, country }, stickers = lista (vista previa) }
 function M.apply(ev, opts)
   opts = opts or {}
   -- sin evento (al subir al coche o con Ctrl+R): el del tramo en curso, si lo hay; si no, el escudo de Earth.Raid
@@ -280,7 +283,7 @@ function M.apply(ev, opts)
   if nick then crew[#crew + 1] = { name = nick, country = opts.country or countryOf() } end
   local co = opts.codriver or M.codriver()
   if co then crew[#crew + 1] = co end
-  local kids = stickerNodes(s)
+  local kids = stickerNodes(s, opts.stickers)   -- opts.stickers: vista previa del editor (sin guardar)
   for _, d in ipairs(M.DOORS) do
     kids[#kids + 1] = panelNode(d, s, logo)
     if #crew > 0 then kids[#kids + 1] = namesNode(d, s, crew) end

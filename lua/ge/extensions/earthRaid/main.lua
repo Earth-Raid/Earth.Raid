@@ -1873,6 +1873,12 @@ local function cleanLayouts()
 end
 M.cleanLayouts = cleanLayouts
 
+-- (6-dic) editor sencillo de pegatinas del coche Earth.Raid (ventana del juego): botón del panel
+function M.uiStickerEditor()
+  if not earthRaid_stickerEditor then extensions.load('earthRaid_stickerEditor') end
+  if earthRaid_stickerEditor then earthRaid_stickerEditor.open() end
+end
+
 -- (6-dic) coche Earth.Raid: pegatinas, nombres y panel de las puertas también al subir al coche o al recargarlo (Ctrl+R),
 -- no solo al empezar un tramo. Medio segundo después: los datos del vehículo aún no están listos al aparecer.
 function M.onVehicleSpawned(vid)
