@@ -204,6 +204,24 @@ function M.isEarthRaidCar() return skinOf(be:getPlayerVehicle(0)) ~= nil end
 
 -- marco de color alrededor de la pegatina elegida en el editor (solo en la vista previa)
 M.HL_COLOR, M.HL_PAD, M.HL_LINE = '#FF00D4', 14, 8
+local basePath
+-- el motor guarda en memoria cada imagen por su ruta: si la base del mod cambia con el juego abierto seguiría
+-- usando la vieja (p. ej. con los escudos que antes iban pintados). Se dibuja sobre una copia con nombre nuevo
+-- por sesión y por versión del archivo.
+local baseCopies = {}
+basePath = function(src)
+  if baseCopies[src] then return baseCopies[src] end
+  local out = src
+  pcall(function()
+    local data = readFile(src)
+    if not data then return end
+    local dst = string.format('%sbase_%s_%d_%d.png', M.DIR, src:match('([^/]+)%.png$') or 'b', #data, os.time())
+    if writeFile(dst, data) and FS:fileExists(dst) then out = dst end
+  end)
+  baseCopies[src] = out
+  return out
+end
+
 local function stickerNodes(s, list, hl)
   local out = {}
   local cur = false
@@ -372,7 +390,7 @@ function M.apply(ev, opts)
     kids[#kids + 1] = panelNode(D[i], s, logo, D.panelH)
     if #crew > 0 then kids[#kids + 1] = namesNode(D[i], s, crew, D.namesW, D.scaleNames) end
   end
-  local tpl = { size = M.SIZE, background = s.base, root = { children = kids } }
+  local tpl = { size = M.SIZE, background = basePath(s.base), root = { children = kids } }
   -- opts.preview: el editor pide vistas previas a mitad de resolución (unas 4 veces más rápidas)
   if opts.preview then
     tpl.size = { M.SIZE[1] / 2, M.SIZE[2] / 2 }
