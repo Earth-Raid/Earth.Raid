@@ -23,8 +23,8 @@ M.DRV_STEP_M = 10
 M.DRV_ROAD_M = 15
 M.DRV_MIN_OK = 0.85
 M.DRV_GAP_MAX_M = 400
-M.DRV_NEAR_M = 300
-M.DRV_WAIT_S = 25
+M.DRV_NEAR_M = 80
+M.DRV_WAIT_S = 60
 M.DRV_REACH_M = 520
 M.SETTLE_S = 30              -- espera tras un viaje para que carguen carreteras y terreno
 M.JOBS_S = 130               -- espera máxima a que se monte la zona (tras soltar los trabajos retenidos)
@@ -670,6 +670,7 @@ function M.update(dt)
     local x, y = geo.at(t, math.min(t.total, D.s))
     local la, lo = geo.toGeo(t, x, y)
     local a = api()
+    D.jla, D.jlo = la, lo
     A.teleported = false
     local ok = a.teleport(la, lo, 'audit')
     if not ok then D.k = D.k - 1 A.t = -3 return end   -- otra vez en 3 s
@@ -679,31 +680,34 @@ function M.update(dt)
     if not ((A.teleported and A.t > 2 and a.ready and a.ready()) or A.t > 120) then return end
     A.step, A.t = 'drvGraph', 0
     A.drv.nodes, A.drv.same, A.drv.check = -1, 0, 0
+    -- tras el viaje (BeamNG.Earth puede haber movido el origen de coordenadas)
+    A.drv.jx, A.drv.jy = api().toGame(A.drv.jla, A.drv.jlo, 0)
   elseif A.step == 'drvGraph' then
     local D = A.drv
     D.check = D.check + (dt or 0)
     if D.check < 1 then return end
     D.check = 0
-    -- (7-dic) el grafo de la zona nueva tarda en llegar: el número de nodos quieto no basta (seguían los de la zona
-    -- anterior, a 600-1000 m). Se espera a tener carretera a menos de DRV_NEAR_M del coche; si no llega, a que el grafo
-    -- haya cambiado y lleve 6 s quieto (zona de verdad sin carreteras), como mucho DRV_WAIT_S.
-    local nodes, nearN = 0, 0
-    local cp = be:getPlayerVehicle(0) and be:getPlayerVehicle(0):getPosition()
+    -- (7-dic) el grafo de la zona nueva tarda en llegar (20-30 s; con el número de nodos quieto se medía con el grafo
+    -- de la zona anterior y salía todo «sin carretera»): se espera a tener un nodo a menos de DRV_NEAR_M del punto del
+    -- salto, y si no llega en DRV_WAIT_S, ese trozo es de verdad sin carreteras.
+    local nodes, best = 0, 1e9
+    local jx, jy = D.jx, D.jy
     for _, nd in pairs(map.getMap().nodes or {}) do
       nodes = nodes + 1
-      if cp and (nd.pos.x - cp.x) ^ 2 + (nd.pos.y - cp.y) ^ 2 < M.DRV_NEAR_M ^ 2 then nearN = nearN + 1 end
+      if jx then
+        local dd = (nd.pos.x - jx) ^ 2 + (nd.pos.y - jy) ^ 2
+        if dd < best then best = dd end
+      end
     end
     if nodes > 0 and nodes == D.nodes then D.same = D.same + 1 else D.same = 0 end
-    if D.nodes0 == nil then D.nodes0 = nodes end
     D.nodes = nodes
-    local ready = (nearN > 0 and D.same >= 2) or (nodes ~= D.nodes0 and D.same >= 3)
+    local ready = best < M.DRV_NEAR_M ^ 2 and D.same >= 2
     if not ready and A.t < M.DRV_WAIT_S then return end
-    D.nodes0 = nil
     local S = st.state()
     if not S then add(A.res, 'stage lost during the drivability sweep') finishStage(A.res) return end
     local t = S.track
     local a = api()
-    local cp0 = be:getPlayerVehicle(0) and be:getPlayerVehicle(0):getPosition()
+    local cp0 = D.jx and vec3(D.jx, D.jy, 0) or (be:getPlayerVehicle(0) and be:getPlayerVehicle(0):getPosition())
     local s0 = math.max(0, D.s - M.DRV_SPAN_M / 2)
     local s1 = math.min(t.total, D.s + M.DRV_SPAN_M / 2)
     for sv = s0, s1, M.DRV_STEP_M do
