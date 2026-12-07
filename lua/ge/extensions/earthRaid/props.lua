@@ -585,14 +585,51 @@ end
 -- NORMA (22-nov): nada se mueve a la vista. A menos de M.NEAR_FREEZE_M del jugador solo se corrige lo que nunca tuvo suelo
 -- o ha quedado a más de 1 m de él (flotando o enterrado se ve peor); `free` = pantalla de carga, se corrige todo.
 M.NEAR_FREEZE_M = 130
+-- (7-dic, noche, pasada de rendimiento en Kefalari: un tirón de ~120 ms cada 1,5 s con el coche parado) el repaso de altura
+-- medía el suelo con varios rayos de CADA objeto a menos de 900 m (262 objetos = 90 ms) cada 1,5 s. Ahora, fuera de la
+-- pantalla de carga, la medida completa solo se hace con los objetos cuyo terreno ha cambiado (consulta barata de la
+-- altura del terreno, la que cambia cuando BeamNG.Earth afina el relieve), los pendientes y unos pocos por turno
+-- (REGROUND_RR) para no perder los parches de Earth por encima del terreno; como mucho REGROUND_MAX por llamada.
+-- MARK:reground-budget
+M.REGROUND_RR = 10
+M.REGROUND_MAX = 30
+M.REGROUND_TH_EPS = 0.05
+local rrCursor = 0
+local function cheapTh(it)
+  local a = api()
+  if not (a and a.toGame) then return nil end
+  local x, y = a.toGame(it.lat, it.lon, 0)
+  if not (x and y) then return nil end
+  local th = core_terrain and core_terrain.getTerrainHeight and core_terrain.getTerrainHeight(vec3(x, y, 0))
+  return type(th) == 'number' and th or nil
+end
 function M.reground(lat, lon, radiusM, free)
   local k = math.cos(math.rad(lat))
   local n, trees = 0, 0
-  for _, it in ipairs(items) do
+  local full, rr = 0, 0
+  local N = #items
+  if N == 0 then return 0, 0 end
+  rrCursor = rrCursor % N
+  for idx = 1, N do
+    local i = (rrCursor + idx - 1) % N + 1
+    local it = items[i]
     local dx = (it.lon - lon) * 111195 * k
     local dy = (it.lat - lat) * 111195
     local d2 = dx * dx + dy * dy
+    local go = false
     if (it.obj or it.line) and d2 < radiusM * radiusM then
+      if free or it.pending or it._th == nil then go = true
+      else
+        local th = cheapTh(it)
+        if th and math.abs(th - it._th) > M.REGROUND_TH_EPS then go = true
+        elseif rr < M.REGROUND_RR then go = true rr = rr + 1 end
+      end
+      if go and not free and full >= M.REGROUND_MAX then go = false end
+    end
+    if go then
+      full = full + 1
+      it._th = cheapTh(it)
+      if not free then rrCursor = i end
       local _, _, z, ok = M.ground(it.lat, it.lon)
       local tol = (free or d2 > M.NEAR_FREEZE_M * M.NEAR_FREEZE_M) and 0.25 or 1.0
       if ok and (it.pending or math.abs((it.z or 0) - z) > tol) then

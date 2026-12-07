@@ -486,7 +486,11 @@ function M.enable()
   pcall(M.snowDust, true)
   local w = extensions.beamngEarth_weather
   if w and w.setPreset then
-    saved.preset = w.preset and w.preset() or nil
+    -- (7-dic, noche: en Grecia seguía nevando) preset() devuelve el último preset manual aunque el tiempo esté en real;
+    -- se guarda también el modo y, si era real, al quitar la nieve se vuelve a real (y se deja guardado así en los
+    -- ajustes de BeamNG.Earth, para que no arranque nevando la próxima vez). MARK:winter-weather-mode
+    local mode = w.getMode and w.getMode() or nil
+    saved.preset = (mode ~= 'real') and (w.preset and w.preset() or nil) or nil
     pcall(w.setPreset, 'snow')
   end
   -- el color de otoño de las hojas (seasonlook) se congela mientras dura la nieve; después vuelve a ir solo
@@ -565,7 +569,14 @@ function M.disable(force)
   if sl and s.seasonUpdate then sl.update = s.seasonUpdate end
   local w = extensions.beamngEarth_weather
   -- (7-dic) sin preset guardado el tiempo vuelve al real de BeamNG.Earth (setPreset('real') no existe y lo dejaba en manual)
-  if w and s.preset and w.setPreset then pcall(w.setPreset, s.preset) elseif w and w.setMode then pcall(w.setMode, 'real') end
+  if w and s.preset and w.setPreset then pcall(w.setPreset, s.preset)
+  else
+    if w and w.setMode then pcall(w.setMode, 'real') end
+    pcall(function()
+      local es = beamngEarth_settings
+      if es and es.get('weatherMode') ~= 'real' then es.set('weatherMode', 'real') if es.save then es.save() end end
+    end)
+  end
   log('I', TAG, 'winter off')
   return true
 end

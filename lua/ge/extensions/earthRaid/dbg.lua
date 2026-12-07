@@ -150,10 +150,42 @@ local function smoothInputs(on)
   ]]):format(k.gasUp, k.gasDown, k.brakeUp, k.brakeDown))
 end
 
+-- (7-dic, noche: «parece que solo va en primera»; en Kefalari se quedó en punto muerto) el volante del usuario tiene una
+-- palanca H (botones gear1..gear8, gearR) y el pedal de embrague: la palanca manda la marcha aunque conduzca la IA (en
+-- primera = solo primera; en punto muerto = parado con el motor a tope). Mientras conduce el piloto se bloquean las
+-- acciones de marchas, embrague y pedales del jugador; al devolver el coche se desbloquean. MARK:pilot-block-player
+M.PLAYER_ACTIONS = { 'gear1', 'gear2', 'gear3', 'gear4', 'gear5', 'gear6', 'gear7', 'gear8', 'gearR', 'gearN', 'shiftUp',
+  'shiftDown', 'clutch', 'accelerate', 'brake', 'accelerate_brake', 'parkingbrake', 'steering', 'steer_left', 'steer_right' }
+local blocked = false
+local function blockPlayer(on)
+  local f = rawget(_G, 'core_input_actionFilter')
+  if not (f and f.setGroup and f.addAction) then return end
+  if on == blocked then return end
+  pcall(function()
+    if on then f.setGroup('earthRaid_pilot', M.PLAYER_ACTIONS) end
+    f.addAction(0, 'earthRaid_pilot', on)
+  end)
+  blocked = on
+  -- y la caja en automático (arcade): al tocar la palanca H el juego la pasa a «realista» y la IA no cambia de marcha
+  -- (se quedaba en primera o en punto muerto); al devolver el coche, el modo que tenía el jugador
+  local v = be:getPlayerVehicle(0)
+  if v then
+    if on then
+      v:queueLuaCommand("local mc = controller and controller.mainController if mc and mc.setGearboxMode then "
+        .. "__erGbMode = __erGbMode or electrics.values.gearboxMode pcall(mc.setGearboxMode, 'arcade') end")
+    else
+      v:queueLuaCommand("local mc = controller and controller.mainController if mc and mc.setGearboxMode and __erGbMode then "
+        .. "pcall(mc.setGearboxMode, __erGbMode) end __erGbMode = nil")
+    end
+  end
+end
+M.blockPlayer = blockPlayer
+
 local P
 function M.handBack()
   -- (28-nov) el piloto de pruebas seguía replanificando tras devolver el coche: se apaga también
   if P then P.on = false end
+  blockPlayer(false)
   smoothInputs(false)
   M.aiOff()
   if commands and commands.isFreeCamera and commands.isFreeCamera() then pcall(core_camera.setByName, 0, 'orbit') end
@@ -193,6 +225,7 @@ function M.pilot(opts)
     opts.alat, opts.acc, opts.brake, opts.vmax = opts.alat * 1.3, opts.acc * 1.3, opts.brake * 1.3, opts.vmax * 1.35
   end
   smoothInputs(opts.smooth ~= false)
+  blockPlayer(true)
   P = { on = true, safe = opts.safe, alat = opts.alat or 3.0, acc = opts.acc or 2.2, brake = opts.brake or 4.0, vmax = opts.vmax or 30,
     maxOff = 0, offTime = 0, offEvents = 0, time = 0, dist = 0, plans = 0, worst = {}, vTop = 0 }
   return true
@@ -205,7 +238,7 @@ function M.pilotReport()
   if not P then return 'sin piloto' end
   local w = {}
   for _, e in ipairs(P.worst) do w[#w + 1] = ('%.0fm:%.1f'):format(e[1], e[2]) end
-  return ('piloto on=%s fin=%s tiempo=%.1fs dist=%.0fm media=%.0f km/h punta=%.0f km/h planes=%d sepMax=%.1fm fuera=%.1fs (%d veces) daño=%s crono=%s rescates=%s | peores: %s')
+  return ('piloto on=%s fin=%s desatascos=' .. tostring(P.unstuck or 0) .. ' tiempo=%.1fs dist=%.0fm media=%.0f km/h punta=%.0f km/h planes=%d sepMax=%.1fm fuera=%.1fs (%d veces) daño=%s crono=%s rescates=%s | peores: %s')
     :format(tostring(P.on), tostring(P.finished), P.time, P.dist, P.time > 0 and P.dist / P.time * 3.6 or 0, P.vTop * 3.6, P.plans, P.maxOff,
       P.offTime, P.offEvents, tostring(P.damage), tostring(P.stageTime), P.rescues and table.concat(P.rescues, ',') or '0', table.concat(w, ' '))
 end
@@ -370,6 +403,28 @@ function M.tick(dt)
   -- (23-nov, el usuario: «si el piloto se queda atascado más de 10 s fuera de la calzada, devuélvelo al centro») atascado =
   -- casi parado o fuera de la línea más de RESCUE_S segundos seguidos en carrera: se coloca en el centro de la calzada, unos
   -- metros por delante, mirando en el sentido de marcha, y se vuelve a planificar. Cada rescate queda en el informe.
+  -- (7-dic, noche, pasada en Kefalari km 0,59: el coche se quedó en punto muerto a 7400 rpm con el gas a fondo y no
+  -- avanzaba; el rescate lo movía 6 m y volvía a pasar) parado más de 3 s con gas: se suelta todo, se mete primera y se
+  -- vuelve a planificar 1,5 s después, como haría un piloto. Si a la tercera sigue igual, el rescate de siempre.
+  -- MARK:pilot-unstick
+  if P.hold then
+    P.hold = P.hold - dt
+    if P.hold > 0 then return end
+    P.hold, P.planAt = nil, nil
+  end
+  if st.phase == 'running' and P.time > 4 then
+    if sp < 0.8 then P.lowT = (P.lowT or 0) + dt else P.lowT, P.unsticks = 0, 0 end
+    if P.lowT > 3 and (P.unsticks or 0) < 3 then
+      P.lowT, P.unsticks = 0, (P.unsticks or 0) + 1
+      M.aiOff()
+      veh:queueLuaCommand("input.event('throttle', 0, 2) input.event('brake', 0, 2) "
+        .. "local mc = controller and controller.mainController if mc and mc.setGearboxMode then pcall(mc.setGearboxMode, 'arcade') end "
+        .. "if mc and mc.shiftToGearIndex then pcall(mc.shiftToGearIndex, 1) end")
+      P.hold = 1.5
+      P.unstuck = (P.unstuck or 0) + 1
+      return
+    end
+  end
   if st.phase == 'running' and P.time > 8 then
     local off = P.pts and (function()
       local best = 1e9
@@ -532,10 +587,14 @@ end
 function M.cam(mode, o)
   if mode == 'off' or not mode then
     if K then K = nil pcall(core_camera.setByName, 0, 'orbit') end
+    -- (7-dic, el usuario: «cuando vayamos a hacer tomas se active el modo cine y desactive cuando termine») si el modo
+    -- cine lo puso una toma, se quita al acabar; si lo puso alguien a mano, se queda. MARK:cine-auto
+    if C and C.auto and not C.closing then C.closing = true M.cine(false) end
     return 'cam off'
   end
   local veh = be:getPlayerVehicle(0)
   if not veh then return 'sin coche' end
+  if not C then M.cine(true) if C then C.auto = true end end
   o = o or {}
   K = { mode = mode, o = o, t = 0 }
   if mode == 'tripod' then
@@ -702,7 +761,12 @@ M.HERO_SEQ = {
 }
 local D
 function M.direct(on, seq)
-  if not on then D = nil return 'director off' end
+  if not on then
+    local was = D ~= nil
+    D = nil
+    if was and K then M.cam('off') end   -- MARK:cine-auto (al parar el director se acaba la toma)
+    return 'director off'
+  end
   D = { i = 0, t = 0, seq = seq or M.DIRECT_SEQ }
   return 'director on'
 end

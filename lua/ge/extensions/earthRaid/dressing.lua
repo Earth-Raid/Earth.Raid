@@ -1726,6 +1726,40 @@ local function chordChain(P, L, cb)
     ax, ay, px, py, i = bx, by, bx, by, j
   end
 end
+-- (7-dic, el usuario: «cuando existan quitamiedos o muros en los laterales de la calzada, evita colocar objetos para no
+-- saturar innecesariamente el juego») entre el sitio de la pieza y la calzada se lanza un rayo a 0,3 m y a 0,7 m de
+-- altura hacia el eje de la carretera más cercana: si choca con algo antes del borde (quitamiedos, muro, talud de roca),
+-- la pieza no se pone. MARK:guardrail-skip
+M.GUARD_RAY_PAD_M = 0.4
+local function guardedEdge(cx, cy, z)
+  local ok, hit = pcall(function()
+    local p = vec3(cx, cy, z)
+    local n1, n2, d = map.findClosestRoad(p)
+    local m = map.getMap()
+    if not (n1 and n2 and d and d < 15 and m.nodes[n1] and m.nodes[n2]) then return false end
+    local A, B = m.nodes[n1].pos, m.nodes[n2].pos
+    local sx, sy = B.x - A.x, B.y - A.y
+    local L2 = sx * sx + sy * sy
+    if L2 < 0.01 then return false end
+    local u = math.max(0, math.min(1, ((cx - A.x) * sx + (cy - A.y) * sy) / L2))
+    local qx, qy = A.x + sx * u, A.y + sy * u
+    local r = (m.nodes[n1].radius or 3) * (1 - u) + (m.nodes[n2].radius or 3) * u
+    local dx, dy = qx - cx, qy - cy
+    local dist = math.sqrt(dx * dx + dy * dy)
+    if dist < 0.5 then return false end
+    local len = dist - r + M.GUARD_RAY_PAD_M
+    if len <= 0.2 or len > 8 then return false end
+    local dir = vec3(dx / dist, dy / dist, 0)
+    for _, hgt in ipairs({ 0.3, 0.7 }) do
+      local o = vec3(cx, cy, z + hgt)
+      local hd = castRayStatic(o, dir, len)
+      if hd and hd < len - 0.05 then return true end
+    end
+    return false
+  end)
+  return ok and hit == true
+end
+M.guardedEdge = guardedEdge
 -- barreras rojas y blancas + malla naranja por el borde real exterior. Devuelve false si el grafo aún no está (reintentar).
 local function edgeFences(t, from, to, sideSign)
   if M.dry then
@@ -1745,6 +1779,10 @@ local function edgeFences(t, from, to, sideSign)
       return 'skip'
     end
     local z = core_terrain and core_terrain.getTerrainHeight and core_terrain.getTerrainHeight(vec3(cx, cy, 0)) or 0
+    if guardedEdge(cx, cy, z) then
+      M.guardSkips = (M.guardSkips or 0) + 1
+      return 'skip'
+    end
     local la, lo = a.toGeo(cx, cy, z)
     if not la then return nil end
     -- (3-dic, Sierra Morena SS1: el piloto se atascaba en la horquilla del bulevar) ni cerca del trazado en ninguna otra

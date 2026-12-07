@@ -188,16 +188,43 @@ local function emit(from, to, joinPrev, joinNext)
   M.stats.sections = M.stats.sections + 1
   log('I', TAG, ('pathgen: hueco sin camino %.0f-%.0f m'):format(from, to))
 end
+-- (7-dic, Kefalari km 1,59: la línea azul y el piloto cruzaban el campo en una curva de 2) el trazado de rally-maps corta
+-- las curvas cerradas (puntos espaciados): se separaba hasta 18 m de la carretera y aquí se veía un «hueco sin camino» y
+-- se generaba un camino por el campo. Un hueco corto que vuelve a la carretera y en el que la carretera del juego nunca
+-- se aleja más de CUT_ROAD_M no es una pista sin cartografiar: es la carretera, y no se genera nada (la línea del GPS se
+-- pega a ella, guide.lua). MARK:pathgen-corner-cut
+M.CUT_MAX_M = 250
+M.CUT_ROAD_M = 30
+local trackRef
+local function cornerCut(from, to)
+  if not trackRef or to - from > M.CUT_MAX_M then return false end
+  local ok, res = pcall(function()
+    for s2 = from, to, 4 do
+      local x, y = gpos(trackRef, s2)
+      if not x then return false end
+      local z = core_terrain.getTerrainHeight(vec3(x, y, 0)) or 0
+      local _, _, d = map.findClosestRoad(vec3(x, y, z))
+      if not d or d > M.CUT_ROAD_M then return false end
+    end
+    return true
+  end)
+  return ok and res == true
+end
 local function closeRun(endS)
   if not run then return end
   local from, to = run.from, run.to or endS
   local joined = run.joined
   run = nil
+  if not joined and cornerCut(from, to) then
+    log('I', TAG, ('pathgen: %.0f-%.0f m es la carretera (el trazado corta la curva), sin camino generado'):format(from, to))
+    return
+  end
   if to - from >= M.MIN_GAP_M or (joined and to - from > 2) then emit(from, to, joined, false) end
 end
 
 -- clasifica en orden, desde la salida, lo que queda cerca del coche
 local function classify(t, tb, along, cx, cy)
+  trackRef = t
   local step = M.SCAN_STEP_M
   local total = endAt(t)
   local kMax = math.floor(total / step)
@@ -1696,6 +1723,17 @@ function M.centerAt(t, along)
   return nil
 end
 
+-- ¿en `along` el camino generado va por un puente, su rampa o agua? (ahí la línea de guía va por el camino generado)
+function M.bridgeAt(t, along)
+  if t ~= T then return false end
+  for _, sec in ipairs(sections) do
+    if sec.built and sec.S and along >= sec.S[1].s and along <= sec.S[#sec.S].s then
+      local p = sec.S[math.max(1, math.min(#sec.S, math.floor((along - sec.S[1].s) / M.STEP_M + 0.5) + 1))]
+      return p and (p.bridge or p.ramp or p.water or p.ice) and true or false
+    end
+  end
+  return false
+end
 function M.sections() return sections end
 -- ¿hay celda del camino generado en esta casilla entera? (los bancos de nieve no la tocan)
 function M.hasCell(x, y) return cells[math.floor(x + 0.5) .. ':' .. math.floor(y + 0.5)] ~= nil end

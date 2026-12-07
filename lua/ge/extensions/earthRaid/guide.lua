@@ -66,21 +66,31 @@ end
 -- de unos 500 m alrededor del coche y el planificador evita las pistas estrechas, así que una ruta puesta en la salida con
 -- un punto cada 340 m se iba por otras calles (incluso cortadas). Durante el tramo la ruta se renueva sobre la marcha: un
 -- punto cada ROLL_STEP_M sobre el trazado para los próximos ~650 m, y se vuelve a poner cada ROLL_EVERY_M recorridos.
-M.ROLL_STEP_M = 15           -- un punto de la línea cada esto
+M.ROLL_STEP_M = 10           -- un punto de la línea cada esto (7-dic: 15 → 10, sigue mejor las curvas de la carretera)
 M.ROLL_AHEAD_M = 650         -- la línea llega hasta aquí por delante del coche
 M.ROLL_EVERY_M = 250         -- y se rehace cada esto recorrido
-M.ROLL_SNAP_M = 12           -- un punto se pega al eje de la carretera del juego si la hay a menos de esto y va paralela
+M.ROLL_SNAP_M = 16           -- un punto se pega al eje de la carretera del juego si la hay a menos de esto y va paralela
+M.ROLL_KEEP_M = 25           -- (7-dic) y si no, al tramo de carretera por el que iba la línea (o los que le siguen), si está a menos de esto
+M.ROLL_PARALLEL = 0.7
 -- La línea del tramo NO sale de ningún planificador de rutas. Ni el GPS de BeamNG.Earth (calcula por la red de carreteras
 -- reales, evita las pistas) ni el del juego (su grafo tiene huecos: partes del tramo sin carretera, y entonces da un rodeo
 -- de cientos de metros) garantizan seguir el tramo. Se construye con los puntos del PROPIO TRAZADO (pegados al eje de la
 -- carretera del juego donde existe) y se entrega ya hecha al dibujante de la línea del juego (core_groundMarkers), que es
 -- también de donde la toma el mod Racing Line. Así siempre hay línea y siempre va por el tramo.
+local keep          -- el último tramo de carretera por el que iba la línea { n1, n2, s }
 local function linePoint(a, t, s)
   -- por un camino generado (pathgen): su eje (en un puente va por el centro del tablero, no por el trazado)
   local pg = package.loaded['earthRaid/pathgen']
+  local genC
   if pg and pg.centerAt then
     local okC, c = pcall(pg.centerAt, t, s)
-    if okC and c then return c end
+    if okC and c then genC = c end
+  end
+  -- (7-dic) un puente generado manda; si no, la carretera del juego cercana va antes que el camino generado (en las
+  -- curvas que corta el trazado se generaba un camino por el campo y la línea se iba por él). MARK:gps-road-first
+  if genC and pg.bridgeAt then
+    local okB, br = pcall(pg.bridgeAt, t, s)
+    if okB and br then return genC end
   end
   local x, y = geo.at(t, s)
   local lat, lon = geo.toGeo(t, x, y)
@@ -94,15 +104,56 @@ local function linePoint(a, t, s)
   local ok, p = pcall(function()
     local n1, n2, d = map.findClosestRoad(vec3(gx, gy, z))
     local m = map.getMap()
-    if not (n1 and n2 and d and d <= M.ROLL_SNAP_M and m.nodes[n1] and m.nodes[n2]) or dl < 0.1 then return nil end
-    local A, B = m.nodes[n1].pos, m.nodes[n2].pos
-    local sx, sy = B.x - A.x, B.y - A.y
-    local L2 = sx * sx + sy * sy
-    if L2 < 0.01 or math.abs(sx * dx + sy * dy) / (math.sqrt(L2) * dl) < 0.8 then return nil end
-    local u = math.max(0, math.min(1, ((gx - A.x) * sx + (gy - A.y) * sy) / L2))
-    return vec3(A.x + sx * u, A.y + sy * u, A.z + (B.z - A.z) * u)
+    local function proj(i1, i2)
+      local A, B = m.nodes[i1].pos, m.nodes[i2].pos
+      local sx, sy = B.x - A.x, B.y - A.y
+      local L2 = sx * sx + sy * sy
+      if L2 < 0.01 then return nil end
+      local u = math.max(0, math.min(1, ((gx - A.x) * sx + (gy - A.y) * sy) / L2))
+      return vec3(A.x + sx * u, A.y + sy * u, A.z + (B.z - A.z) * u), sx, sy, L2
+    end
+    if n1 and n2 and d and d <= M.ROLL_SNAP_M and m.nodes[n1] and m.nodes[n2] and dl >= 0.1 then
+      local q, sx, sy, L2 = proj(n1, n2)
+      if q and math.abs(sx * dx + sy * dy) / (math.sqrt(L2) * dl) >= M.ROLL_PARALLEL then
+        keep = { n1 = n1, n2 = n2, s = s }
+        return q
+      end
+    end
+    -- (7-dic, el usuario: «la línea azul va por fuera de la calzada y el piloto se sale; que siga siempre la calzada salvo
+    -- que sea una salida de pista a posta») en un cruce o una curva cerrada el tramo de carretera más cercano no va
+    -- paralelo al trazado (o el trazado de rally-maps se separa del eje) y el punto se quedaba en el trazado, fuera de la
+    -- calzada. Si hace poco la línea iba por una carretera, sigue por ella o por los tramos que salen de sus nodos, si
+    -- están a menos de ROLL_KEEP_M. Donde no hay carretera cerca (pista sin cartografiar) sigue el trazado. MARK:gps-keep-road
+    if keep and dl >= 0.1 and math.abs(s - keep.s) < 60 and m.nodes[keep.n1] and m.nodes[keep.n2] then
+      local best, bd, be1, be2
+      local seen = {}
+      local function try(i1, i2)
+        local k = i1 < i2 and (i1 .. '|' .. i2) or (i2 .. '|' .. i1)
+        if seen[k] or not (m.nodes[i1] and m.nodes[i2]) then return end
+        seen[k] = true
+        local q, sx, sy, L2 = proj(i1, i2)
+        -- que vaya más o menos en el sentido del trazado: si el tramo se sale a una pista a posta, la línea se va con él
+        if q and math.abs(sx * dx + sy * dy) / (math.sqrt(L2) * dl) >= 0.5 then
+          local dd = (q.x - gx) ^ 2 + (q.y - gy) ^ 2
+          if not bd or dd < bd then best, bd, be1, be2 = q, dd, i1, i2 end
+        end
+      end
+      try(keep.n1, keep.n2)
+      for _, n in ipairs({ keep.n1, keep.n2 }) do
+        for nb in pairs(m.nodes[n].links or {}) do
+          try(n, nb)
+          for nb2 in pairs((m.nodes[nb] and m.nodes[nb].links) or {}) do try(nb, nb2) end
+        end
+      end
+      if best and bd <= M.ROLL_KEEP_M * M.ROLL_KEEP_M then
+        keep = { n1 = be1, n2 = be2, s = s }
+        return best
+      end
+    end
+    return nil
   end)
-  return (ok and p) or vec3(gx, gy, z)
+  if ok and p then return p end
+  return genC or vec3(gx, gy, z)
 end
 M.linePoint = linePoint
 function M.roll(t, along)
@@ -363,6 +414,7 @@ function M.liaison(hardcore)
 end
 
 function M.clear()
+  keep = nil
   racingLineOff()
   local a = api() if a and a.gpsClear then pcall(a.gpsClear) end
   -- y la ruta puesta al planificador del juego durante el tramo (M.roll)
