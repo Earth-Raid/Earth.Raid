@@ -13,6 +13,16 @@ local phys = require('earthRaid/phys')
 M.FILE = '/settings/earthRaid/audit.json'
 M.LINE_OK_M = 1.6            -- el centro de una línea, a menos de esto del eje de la carretera
 M.ALIGN_OK = 0.6             -- 1 - |coseno| entre la línea y la carretera (1 = cruzada del todo)
+-- (7-dic, el usuario tras Kefalari: «la mitad del tramo va por el monte... actualiza el auditor para verificar si el tramo es
+-- conducible») recorrido del tramo entero a saltos: el coche viaja cada DRV_SPAN_M (BeamNG.Earth carga allí el suelo y las
+-- carreteras) y se mira cada DRV_STEP_M del trazado si hay carretera del mapa a menos de DRV_ROAD_M. Menos de DRV_MIN_OK
+-- del tramo con carretera, o un trozo seguido sin ella de más de DRV_GAP_MAX_M = no conducible. MARK:audit-drivable
+M.DRIVABLE = true
+M.DRV_SPAN_M = 1000
+M.DRV_STEP_M = 10
+M.DRV_ROAD_M = 15
+M.DRV_MIN_OK = 0.85
+M.DRV_GAP_MAX_M = 400
 M.SETTLE_S = 30              -- espera tras un viaje para que carguen carreteras y terreno
 M.JOBS_S = 130               -- espera máxima a que se monte la zona (tras soltar los trabajos retenidos)
 M.BUILD_S = 12               -- y un momento más para que se creen los objetos
@@ -410,6 +420,7 @@ function M.update(dt)
     end
     if A.t < 8 then return end
     A.atLine = nil
+    if A.onlyDrivable then A.drv = nil A.step, A.t = 'drvNext', 0 return end
     local S = st.state()
     local t = S.track
     local a = api()
@@ -629,8 +640,84 @@ function M.update(dt)
     A.res.finishOnRoad = #onRoad
     A.res.after = t.after and math.floor(t.after.total) or 0
     A.res.finishCut = t.finishCut == true
+    if M.DRIVABLE then A.drv = nil A.step, A.t = 'drvNext', 0 return end
     finishStage(A.res)
+  elseif A.step == 'drvNext' then
+    if A.t < 0 then return end
+    local S = st.state()
+    if not S then add(A.res, 'stage lost during the drivability sweep') finishStage(A.res) return end
+    local t = S.track
+    A.drv = A.drv or { k = 0, on = 0, n = 0, run = 0, gap = 0, gapAt = 0, chunks = 0 }
+    local D = A.drv
+    D.k = D.k + 1
+    D.s = (D.k - 0.5) * M.DRV_SPAN_M
+    if D.s - M.DRV_SPAN_M / 2 > t.total then
+      local pct = D.n > 0 and D.on / D.n or 0
+      A.res.drivable = math.floor(pct * 100 + 0.5)
+      A.res.offRoadLongest = math.floor(D.gap)
+      if D.n > 0 and (pct < M.DRV_MIN_OK or D.gap > M.DRV_GAP_MAX_M) then
+        add(A.res, ('NOT DRIVABLE: %d%% of the stage with a road nearby, longest stretch without road %d m (from km %.1f)')
+          :format(A.res.drivable, A.res.offRoadLongest, D.gapAt / 1000))
+      end
+      log('I', TAG, ('audit drivable: %s/%s %d%% road, longest gap %d m'):format(tostring(A.res.event), tostring(A.res.stage), A.res.drivable, A.res.offRoadLongest))
+      A.drv = nil
+      finishStage(A.res)
+      return
+    end
+    local x, y = geo.at(t, math.min(t.total, D.s))
+    local la, lo = geo.toGeo(t, x, y)
+    local a = api()
+    A.teleported = false
+    local ok = a.teleport(la, lo, 'audit')
+    if not ok then D.k = D.k - 1 A.t = -3 return end   -- otra vez en 3 s
+    A.step, A.t = 'drvWait', 0
+  elseif A.step == 'drvWait' then
+    local a = api()
+    if not ((A.teleported and A.t > 2 and a.ready and a.ready()) or A.t > 120) then return end
+    A.step, A.t = 'drvGraph', 0
+    A.drv.nodes, A.drv.same, A.drv.check = -1, 0, 0
+  elseif A.step == 'drvGraph' then
+    local D = A.drv
+    D.check = D.check + (dt or 0)
+    if D.check < 1 then return end
+    D.check = 0
+    local nodes = 0
+    for _ in pairs(map.getMap().nodes or {}) do nodes = nodes + 1 end
+    if nodes > 0 and nodes == D.nodes then D.same = D.same + 1 else D.same = 0 end
+    D.nodes = nodes
+    if D.same < 3 and A.t < 30 then return end
+    local S = st.state()
+    if not S then add(A.res, 'stage lost during the drivability sweep') finishStage(A.res) return end
+    local t = S.track
+    local a = api()
+    local s0 = math.max(0, D.s - M.DRV_SPAN_M / 2)
+    local s1 = math.min(t.total, D.s + M.DRV_SPAN_M / 2)
+    for sv = s0, s1, M.DRV_STEP_M do
+      local x, y = geo.at(t, sv)
+      local la, lo = geo.toGeo(t, x, y)
+      local gx, gy = a.toGame(la, lo, 0)
+      if gx then
+        local z = core_terrain.getTerrainHeight(vec3(gx, gy, 0)) or 0
+        local _, _, d = map.findClosestRoad(vec3(gx, gy, z))
+        D.n = D.n + 1
+        if d and d <= M.DRV_ROAD_M then
+          D.on = D.on + 1
+          D.run = 0
+        else
+          if D.run == 0 then D.runFrom = sv end
+          D.run = D.run + M.DRV_STEP_M
+          if D.run > D.gap then D.gap, D.gapAt = D.run, D.runFrom end
+        end
+      end
+    end
+    A.step, A.t = 'drvNext', 0
   end
+end
+-- solo la prueba de conducible (sin medir salida ni meta): audit.runDrivable(lista)
+function M.runDrivable(list)
+  local ok = M.run(list)
+  if ok and A then A.onlyDrivable = true end
+  return ok
 end
 
 return M
