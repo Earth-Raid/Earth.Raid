@@ -15,6 +15,7 @@ Descarga / Download: https://github.com/Earth-Raid/Earth.Raid/releases/latest
 ## Coche Earth.Raid / Earth.Raid car
 - Decoraciones, logo y placas propios de Earth.Raid sobre el Hirochi Sunburst del juego. / Own liveries, logo and plates on the game's Hirochi Sunburst.
 - Letra / Font: **Montserrat Black Italic** (Julieta Ulanovsky y colaboradores), SIL Open Font License 1.1 — `art/earthRaid/brand/fonts/OFL.txt`.
+- Neumáticos de invierno, clavos y hielo: modelos y estructura del juego; valores de agarre tomados como referencia del mod «Winter, Rally Tires» (sin archivos suyos). / Winter, studded and ice tires: the game's meshes and structure; grip values referenced from the «Winter, Rally Tires» mod (none of its files).
 - Logos de patrocinadores: marcas ficticias del propio BeamNG.drive (Gripall, Rotopad, Okudai, Folk, DriftGear, Blastr, Hirochi). / Sponsor logos: BeamNG.drive's own fictional brands.
 - Compatible con / Works with **Hands On The Wheel** (1Matzh): si está instalado, Earth.Raid sienta un copiloto usando solo su API pública; el mod no se incluye ni se modifica. / If installed, Earth.Raid seats a co-driver through its public API only; the mod is not bundled or modified.
 
