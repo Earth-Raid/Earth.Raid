@@ -254,6 +254,8 @@ function M.start(ev, fromRun, hooks)
     local w = require('earthRaid/winter')
     w.hold(true)
     pcall(w.enable)
+  else
+    pcall(function() require('earthRaid/winter').wxHold(true) end)   -- MARK:rally-weather
   end
   return true
 end
@@ -274,6 +276,7 @@ function M.stop()
   pcall(function() require('earthRaid/hotwCodriver').remove() end)   -- (7-dic) fin del rally: fuera el copiloto de HOTW
   -- fin o cancelación del rally: la nieve que se mantenía entre tramos se quita (MARK:winter-hold-v1)
   pcall(function() local w = require('earthRaid/winter') if w.held() then w.hold(false) w.disable(true) end end)
+  pcall(function() local w = require('earthRaid/winter') if w.wxHeld then w.wxHold(false) end end)
   stage.trafficBack()
   pcall(tz.clear)
   guide.clear()

@@ -68,6 +68,14 @@
         </span>
       </div>
       <p class="dim small">{{ t("perfHelp") }}</p>
+      <!-- (7-dic) el tiempo en los tramos: el del rally real o el de hoy -->
+      <div class="erp-perf">
+        <span>{{ t("weather") }}</span>
+        <span class="erp-chips">
+          <button v-for="p in ['rally', 'real']" :key="p" class="erp-chip" :class="{ on: (set.weather || 'rally') === p }" @click="call('uiSetSetting', 'weather', p)">{{ t("wx_" + p) }}</button>
+        </span>
+      </div>
+      <p class="dim small">{{ t("wxHelp") }}</p>
       <!-- (4-dic) Earth.Raid Online: el enlace con el companion -->
       <div class="erp-toggle" @click="toggle('online')">
         <span>{{ t("online") }}</span>

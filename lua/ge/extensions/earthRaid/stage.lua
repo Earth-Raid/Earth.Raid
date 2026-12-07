@@ -1328,7 +1328,7 @@ function M.start(ev, st, info)
   S.startLater = startLater
   -- el trazado (con sus accesos) cuenta como calzada donde el juego no tiene carretera: caminos de tierra, pistas
   dressing.surface = dressing.normSurface(S.surface)
-  winter.forStage(dressing.surface == 'snow')   -- nevada + agarre de nieve + suelo blanco (solo tramos de nieve)
+  winter.forStage(dressing.surface == 'snow', { online = S.session ~= nil })   -- nevada + agarre de nieve + suelo blanco (solo tramos de nieve); fuera de la nieve, el tiempo del rally
   S.setVirtual = function()
     local a = extensions.beamngEarth_api
     local hw = dressing.defaultHalfWidth()

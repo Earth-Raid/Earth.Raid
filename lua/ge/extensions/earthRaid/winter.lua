@@ -40,6 +40,7 @@ local function roadGroundReady()
 end
 -- (7-dic) lo que se cambió en los materiales se guarda también en disco: si el mod se recarga con la nieve puesta, al quitarla
 -- se puede volver a dejar el mundo como estaba (antes la nieve se quedaba pegada al siguiente tramo, sin nieve). MARK:winter-saved-file
+local wxRestore   -- (7-dic) el tiempo del rally, más abajo (MARK:rally-weather)
 M.SAVED_FILE = '/temp/earthRaid/winter_saved.json'   -- (23-nov) Rock = la calzada sobre río helado   -- (23-nov, 5.ª, el usuario) los bancos son MUD blanco: ruedas enterradas, frena, levanta barro
 M.PLAIN_MAT = 1              -- bngEarthGroundGrass (SNOW): lo que sustituye al barro de Earth cerca de la calzada sin banco
 M.BANK_MAT = 4               -- material del terreno con el que se pintan los bancos (nieve sucia con barro)
@@ -537,6 +538,7 @@ function M.hold(on) held = on == true end
 function M.held() return held end
 
 function M.disable(force)
+  if not M.wxHeld then pcall(wxRestore) end
   pcall(ice.clear)
   if held and not force then
     pcall(restoreBanks)
@@ -584,8 +586,66 @@ end
 function M.toggle() if saved then return M.disable() else return M.enable() end end
 
 -- Llamada por el tramo: snow = true si su superficie es nieve
-function M.forStage(isSnow)
-  if isSnow then M.enable() elseif not held then M.disable() end
+-- ---- el tiempo del rally (7-dic) ------------------------------------------------------------------------------------------
+-- (7-dic, el usuario, viendo nieve en Kefalari en diciembre: el tiempo real de BeamNG.Earth era −4 °C y nevada; el Acrópolis
+-- se corre en junio) Ajuste «weather»: 'rally' (por defecto) pone en los tramos que no son de nieve el tiempo del rally
+-- (despejado y seco) y al terminar vuelve al tiempo real; 'real' deja el de hoy. En una prueba online siempre el del
+-- rally, para que los tiempos se puedan comparar. Lo que había se guarda en disco (como la nieve). MARK:rally-weather
+M.WX_FILE = '/temp/earthRaid/weather_saved.json'
+M.WX_DRY = 'clear'
+local wxSaved
+wxRestore = function()
+  if not wxSaved then
+    local f = jsonReadFile(M.WX_FILE)
+    if type(f) == 'table' and f.mode then wxSaved = f end
+  end
+  if not wxSaved then return false end
+  local s = wxSaved
+  wxSaved = nil
+  pcall(FS.removeFile, FS, M.WX_FILE)
+  local w = extensions.beamngEarth_weather
+  if not w then return false end
+  if s.mode ~= 'real' and s.preset and w.setPreset then pcall(w.setPreset, s.preset)
+  else
+    if w.setMode then pcall(w.setMode, 'real') end
+    pcall(function()
+      local es = beamngEarth_settings
+      if es and es.get('weatherMode') ~= 'real' then es.set('weatherMode', 'real') if es.save then es.save() end end
+    end)
+  end
+  log('I', TAG, 'weather: back to ' .. tostring(s.mode == 'real' and 'real' or s.preset))
+  return true
+end
+M.wxRestore = wxRestore
+local function wxApply(preset, opts)
+  local want = 'rally'
+  pcall(function() want = require('earthRaid/settings').get().weather or 'rally' end)
+  if want == 'real' and not (opts and opts.online) then return false end
+  local w = extensions.beamngEarth_weather
+  if not (w and w.setPreset and w.getMode) then return false end
+  if not wxSaved then
+    local mode = w.getMode()
+    wxSaved = { mode = mode, preset = (mode ~= 'real') and (w.preset and w.preset() or nil) or nil }
+    pcall(jsonWriteFile, M.WX_FILE, wxSaved, true)
+  end
+  pcall(w.setPreset, preset)
+  log('I', TAG, 'weather: rally (' .. preset .. ')')
+  return true
+end
+-- un rally sin nieve: el tiempo del rally desde la carga hasta el final (también en los enlaces)
+function M.wxHold(on, opts)
+  if on then M.wxHeld = wxApply(M.WX_DRY, opts) == true
+  else M.wxHeld = false pcall(wxRestore) end
+end
+function M.forStage(isSnow, opts)
+  if isSnow then
+    M.wxHeld = false
+    wxRestore()   -- la nieve guarda y repone el tiempo por su cuenta
+    M.enable()
+  else
+    if not held then M.disable() end
+    wxApply(M.WX_DRY, opts)
+  end
 end
 
 return M

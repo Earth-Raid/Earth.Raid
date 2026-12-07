@@ -31,9 +31,10 @@ M.DEFAULTS = {
   performance = 'auto',          -- objetos con física (phys.lua): auto (según la calidad de BeamNG.Earth), low, medium, high
   country = '',                  -- (6-dic) país del jugador (ISO de 2 letras): su bandera en la puerta del coche y en la clasificación
   ghost = true,                  -- (7-dic) coche fantasma del mejor tiempo (el del líder online o el tuyo)
-  welcomeDone = false,           -- (7-dic) asistente de primera vez visto (Ajustes > «Asistente de inicio» lo vuelve a abrir)
+  welcomeDone = false,
+  weather = 'rally',             -- (7-dic) tiempo en los tramos: 'rally' (el del rally real: fecha y superficie) o 'real' (el de hoy en BeamNG.Earth)           -- (7-dic) asistente de primera vez visto (Ajustes > «Asistente de inicio» lo vuelve a abrir)
 }
-M.ENUMS = { performance = { auto = true, low = true, medium = true, high = true } }
+M.ENUMS = { performance = { auto = true, low = true, medium = true, high = true }, weather = { rally = true, real = true } }
 M.NUMBERS = { radiusKm = { 5, 20000 }, notesLeadS = { 2, 9 }, startHour = { -1, 23 } }
 
 local raw = nil
