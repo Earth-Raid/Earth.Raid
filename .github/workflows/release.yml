@@ -68,6 +68,7 @@ jobs:
           unzip -l earth_raid.zip | grep -q " lua/ge/extensions/earthRaid/main.lua$"
           unzip -l earth_raid.zip | grep -q " ui/ui-vue/mods/earthRaid/index.js$"
           unzip -l earth_raid.zip | grep -q " scripts/earth_raid/modScript.lua$"
+          unzip -l earth_raid.zip | grep -q " vehicles/sunburst2/earthraid_asfalto.pc$"   # el coche Earth.Raid (7-dic)
       - uses: softprops/action-gh-release@v2
         if: steps.ver.outputs.skip != 'true'
         with:
