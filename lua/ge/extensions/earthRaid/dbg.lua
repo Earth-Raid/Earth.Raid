@@ -267,6 +267,7 @@ end
 function M.tick(dt)
   if M.directTick then pcall(M.directTick, dt) end
   if M.camTick then pcall(M.camTick, dt) end
+  if M.cineGuard then pcall(M.cineGuard, dt) end
   if not (P and P.on) then return end
   local st = stage().state()
   local veh = be:getPlayerVehicle(0)
@@ -348,6 +349,16 @@ end
 --  · fuera el contador de FPS.
 -- `dbg.cine(false)` lo devuelve todo como estaba. MARK:cine-mode
 local C
+-- (7-dic) en la pasada de Suecia se coló un trozo de línea verde: el mod Racing Line se volvió a cargar con el modo cine
+-- puesto. Mientras dure el modo cine se comprueba cada segundo y se descarga otra vez. MARK:cine-guard
+local guardT = 0
+function M.cineGuard(dt)
+  if not C then return end
+  guardT = guardT + (dt or 0)
+  if guardT < 1 then return end
+  guardT = 0
+  if extensions.isExtensionLoaded('racingline') then pcall(function() extensions.unload('racingline') end) end
+end
 function M.cine(on)
   local guide = require('earthRaid/guide')
   if on then
