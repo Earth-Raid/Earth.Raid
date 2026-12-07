@@ -16,8 +16,8 @@
       "country":"mc",
       "dates":"2026-01-22/2026-01-25",
       "description":{
-        "en":"94th edition and the WRC season opener: Alpine mountain tarmac with patches of ice and snow, service park in Gap and the finale in Monaco.",
-        "es":"94.ª edición y primera prueba del Mundial: asfalto de montaña en los Alpes franceses con tramos de hielo y nieve, servicio en Gap y final en Mónaco."
+        "en":"94th edition and the WRC season opener: Alpine mountain tarmac, service park in Gap and the finale in Monaco. As in 2026, Esclangon, La Bréole–Bellaffaire and the Col de Turini (Moulinet) are run on snow and ice.",
+        "es":"94.ª edición y primera prueba del Mundial: asfalto de montaña en los Alpes franceses, servicio en Gap y final en Mónaco. Como en 2026, Esclangon, La Bréole–Bellaffaire y el Col de Turini (Moulinet) se corren con nieve y hielo."
       },
       "file":"events/imp-rallye-monte-carlo-2026.json",
       "id":"imp-rallye-monte-carlo-2026",
@@ -189,7 +189,7 @@
   ],
   "format":1,
   "importKey":"rallye-monte-carlo-2026",
-  "importSig":"Rallye-Monte-Carlo-2026.kml:2314640:1796651859|event.json:607:1796651859|logo.png:53975:1796651859",
+  "importSig":"Rallye-Monte-Carlo-2026.kml:2314640:1796651859|event.json:1283:1796661854|logo.png:53975:1796651859",
   "name":"import",
   "report":{
     "eventPoints":12,

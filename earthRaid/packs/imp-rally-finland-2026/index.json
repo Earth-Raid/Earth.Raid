@@ -16,8 +16,8 @@
       "country":"fi",
       "dates":"2026-07-30/2026-08-02",
       "description":{
-        "en":"The 'Grand Prix of rallying' in Earth.Raid's winter version: Jyväskylä's fast roads in Finland's Lakeland, covered in snow. Blind crests, huge jumps and record speeds.",
-        "es":"El «Gran Premio del rally» en versión invernal de Earth.Raid: las pistas rápidas de Jyväskylä, en la región de los lagos de Finlandia central, cubiertas de nieve. Rasantes ciegos, saltos enormes y velocidades de récord."
+        "en":"The 'Grand Prix of rallying': 75th edition on the fast gravel roads around Jyväskylä, in Finland's Lakeland. Blind crests, huge jumps and record average speeds.",
+        "es":"El «Gran Premio del rally»: 75.ª edición sobre las pistas de tierra rápidas de Jyväskylä, en la región de los lagos de Finlandia central. Rasantes ciegos, saltos enormes y velocidades medias de récord."
       },
       "file":"events/imp-rally-finland-2026.json",
       "id":"imp-rally-finland-2026",
@@ -186,14 +186,14 @@
           "title":"Himos – Jämsä"
         }
       ],
-      "surface":"snow",
+      "surface":"gravel",
       "type":"rally",
       "year":2026
     }
   ],
   "format":1,
   "importKey":"rally-finland-2026",
-  "importSig":"Rally-Finland-2026.kmz:1266951:1796651857|event.json:717:1796658573|logo.png:105620:1796652130",
+  "importSig":"Rally-Finland-2026.kmz:1266951:1796651857|event.json:695:1796661853|logo.png:105620:1796652130",
   "name":"import",
   "report":{
     "eventPoints":5,

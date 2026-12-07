@@ -318,7 +318,7 @@ end
 -- Norma (16-nov): en la calzada solo conos en el eje. Distancia mínima del centro de cada objeto a la línea de borde
 -- (el radio de la carretera más cercana del juego, sea la del tramo o una que cruce); nil: puede ir en la calzada
 -- (29-nov, auditoría: conos amarillos de peligro en la calzada de Sierra Morena SS1) coneY va en la cuneta: 0,5 m
-M.CLEAR_M = { hayBale = 1.4, hayBale2 = 1.4, meshBarricade = 0.5, plasticBarrier = 0.8, plasticBarrierW = 0.8, barrel = 0.6, cone = false, coneS = false, coneY = 0.5, tapeY = false, markY = false, lamp = 2.0, sndCrowd = false, sndCheer = false, sndGenerator = false, gazebo3x3 = 2.0, gazebo3x6 = 2.0, gazebo3x6b = 2.0, table = 0.9, chair = 0.9, tree = 0.8,
+M.CLEAR_M = { hayBale = 1.4, hayBale2 = 1.4, meshBarricade = 0.5, plasticBarrier = 0.8, plasticBarrierW = 0.8, barrel = 0.6, cone = false, coneS = false, coneY = 0.5, tapeY = false, markY = 0.5, lamp = 2.0, sndCrowd = false, sndCheer = false, sndGenerator = false, gazebo3x3 = 2.0, gazebo3x6 = 2.0, gazebo3x6b = 2.0, table = 0.9, chair = 0.9, tree = 0.8,
   cushion = 0.8, ambulance = 1.6, extinguisher = 0.3, laptop = false, specTape = 1.5, specGrid = 1.5, specGridA = 1.5, specGridB = 1.5, specTapeBigA = 1.5, specTapeBigB = 1.5, specTapeBigCenter = 1.5, specTarpAngle = 1.5, meshBarricade = 1.5, specTarp = 2.0, specTarp2 = 2.0, specTarp3 = 2.0 }
 local function clearOf(kind)
   local c = M.CLEAR_M[kind]
@@ -466,6 +466,7 @@ M.EDGE_SIGN_MARGIN_M, M.EDGE_SIGN_TARGET_M = 0.25, 0.4
 -- (29-nov, auditoría) también el aviso amarillo del TC (norma del 28-nov: todos los carteles de línea); y desde 0,7 m, para
 -- que ninguno quede a más de 1 m midiendo el borde con otro tramo del grafo. MARK:sign-edge-std
 M.BOARD_PULL = { start = true, finish = true, stop = true, tc = true, endArea = true, finishEntry = true, tcEntry = true }
+M.WARN_FAR_HIDE = { tcEntry = true, finishEntry = true }   -- avisos que se quitan si quedan lejos de toda carretera
 M.BOARD_PULL_MIN_M, M.BOARD_PULL_MAX_M = 0.7, 8.0   -- (28-nov) a más de 1 m del borde se acercan (antes 2); 29-nov: 0,7
 -- el puesto de un control o de un médico se coloca con su propia lógica (carpa libre, calle cortada): no se toca
 M.POST_KINDS = { gazebo3x3 = true, gazebo3x6 = true, gazebo3x6b = true, table = true, chair = true,
@@ -515,6 +516,11 @@ function M.edgeGuard(plat, plon)
                 it.roadOk, it.checks = nil, nil   -- (29-nov) MARK:edge-guard-recheck: que offRoad mire el sitio nuevo (cruces)
                 moved = moved + 1
               end
+            elseif M.WARN_FAR_HIDE[it.kind] and d >= r + M.BOARD_PULL_MAX_M and d2 < 300 * 300 then
+              -- (7-dic, auditoría de Finlandia SS19 y Monte-Carlo SS6) un aviso puesto sobre el eje del archivo donde este
+              -- se aparta de la carretera queda a 20 m, en el campo: mejor sin aviso que un cartel perdido. MARK:warn-far-hide
+              props.hide(it) hidden = hidden + 1
+              log('I', 'earthRaid', ('edgeGuard: %s at %.0f m from the road, hidden'):format(it.kind, d - r))
             elseif d < r + margin then
               local row = M.ROW_KINDS[it.kind] or tostring(it.kind):find('^fence')
               if row or d < 0.3 then
