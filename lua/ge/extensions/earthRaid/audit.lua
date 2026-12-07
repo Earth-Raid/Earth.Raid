@@ -24,6 +24,16 @@ M.DRV_ROAD_M = 15
 M.DRV_MIN_OK = 0.85
 M.DRV_GAP_MAX_M = 400
 M.DRV_NEAR_M = 80
+-- (7-dic, decisión de Ramiro: «monte y bosque») un trozo sin carretera solo cuenta en contra si va por pendiente o
+-- bosque: sobre un río helado o terreno llano y abierto el camino generado vale (Suecia SS2). Se marca «difícil» el
+-- punto sin carretera con pendiente a lo largo > DRV_GRADE, ladera de través > DRV_CROSS, o DRV_TREES árboles a menos
+-- de DRV_TREE_R. No conducible: más de DRV_HARD_GAP_M seguidos difíciles o más de DRV_HARD_PCT del tramo. MARK:audit-hard-ground
+M.DRV_GRADE = 0.12
+M.DRV_CROSS = 0.25
+M.DRV_TREES = 2
+M.DRV_TREE_R = 6
+M.DRV_HARD_GAP_M = 300
+M.DRV_HARD_PCT = 0.10
 M.DRV_WAIT_S = 60
 M.DRV_REACH_M = 520
 M.SETTLE_S = 30              -- espera tras un viaje para que carguen carreteras y terreno
@@ -366,6 +376,32 @@ function M.onTeleported() if A then A.teleported = true end end
 function M.active() return A ~= nil end
 function M.state() return A and { i = A.i, n = #A.list, step = A.step, results = #A.results, pausedS = A.pausedS } or nil end
 
+local function hardGround(t, sv, gx, gy)
+  local a = api()
+  local function hAt(s2, side)
+    local x, y = geo.at(t, math.max(0, math.min(t.total, s2)))
+    if side ~= 0 then
+      local dx, dy = geo.dirAt(t, s2)
+      x, y = x - dy * side, y + dx * side
+    end
+    local la, lo = geo.toGeo(t, x, y)
+    local qx, qy = a.toGame(la, lo, 0)
+    return qx and core_terrain.getTerrainHeight(vec3(qx, qy, 0)) or nil
+  end
+  local h1, h2 = hAt(sv - 5, 0), hAt(sv + 5, 0)
+  if h1 and h2 and math.abs(h2 - h1) / 10 > M.DRV_GRADE then return true, 'grade' end
+  local l, r = hAt(sv, -6), hAt(sv, 6)
+  if l and r and math.abs(r - l) / 12 > M.DRV_CROSS then return true, 'cross' end
+  local n = 0
+  for _, name in ipairs(scenetree.findClassObjects('Forest') or {}) do
+    local f = scenetree.findObject(name)
+    local ok, items = pcall(function() return f:getData():getItemsCircle(vec3(gx, gy, 0), M.DRV_TREE_R) end)
+    if ok and items then n = n + #items end
+    if n >= M.DRV_TREES then return true, 'trees' end
+  end
+  return false
+end
+
 function M.update(dt)
   if not A then return end
   -- BeamNG.Earth pausa el juego mientras carga el terreno (depende del PC y la conexión): ese tiempo no cuenta y no
@@ -658,11 +694,18 @@ function M.update(dt)
       local pct = D.n > 0 and D.on / D.n or 0
       A.res.drivable = math.floor(pct * 100 + 0.5)
       A.res.offRoadLongest = math.floor(D.gap)
-      if D.n > 0 and (pct < M.DRV_MIN_OK or D.gap > M.DRV_GAP_MAX_M) then
-        add(A.res, ('NOT DRIVABLE: %d%% of the stage with a road nearby, longest stretch without road %d m (from km %.1f)')
-          :format(A.res.drivable, A.res.offRoadLongest, D.gapAt / 1000))
+      local hpct = D.n > 0 and (D.hard or 0) / D.n or 0
+      A.res.hardPct = math.floor(hpct * 100 + 0.5)
+      A.res.hardLongest = math.floor(D.hgap or 0)
+      A.res.hardWhy = D.why
+      if D.n > 0 and (hpct > M.DRV_HARD_PCT or (D.hgap or 0) > M.DRV_HARD_GAP_M) then
+        add(A.res, ('NOT DRIVABLE: %d%% of the stage off-road over slope or forest, longest such stretch %d m (from km %.1f); road nearby %d%%')
+          :format(A.res.hardPct, A.res.hardLongest, (D.hgapAt or 0) / 1000, A.res.drivable))
+      elseif D.n > 0 and (pct < M.DRV_MIN_OK or D.gap > M.DRV_GAP_MAX_M) then
+        A.res.generated = true   -- se conduce por camino generado sobre terreno llano o hielo (como Suecia SS2)
       end
-      log('I', TAG, ('audit drivable: %s/%s %d%% road, longest gap %d m'):format(tostring(A.res.event), tostring(A.res.stage), A.res.drivable, A.res.offRoadLongest))
+      log('I', TAG, ('audit drivable: %s/%s %d%% road, longest gap %d m, hard %d%% (longest %d m) %s'):format(tostring(A.res.event),
+        tostring(A.res.stage), A.res.drivable, A.res.offRoadLongest, A.res.hardPct, A.res.hardLongest, dumps(D.why or {}):gsub('%s+', ' ')))
       A.drv = nil
       finishStage(A.res)
       return
@@ -721,11 +764,22 @@ function M.update(dt)
         D.n = D.n + 1
         if d and d <= M.DRV_ROAD_M then
           D.on = D.on + 1
-          D.run = 0
+          D.run, D.hrun = 0, 0
         else
           if D.run == 0 then D.runFrom = sv end
           D.run = D.run + M.DRV_STEP_M
           if D.run > D.gap then D.gap, D.gapAt = D.run, D.runFrom end
+          local okH, hard, why = pcall(hardGround, t, sv, gx, gy)
+          if okH and hard then
+            D.hard = (D.hard or 0) + 1
+            D.why = D.why or {}
+            D.why[why] = (D.why[why] or 0) + 1
+            if (D.hrun or 0) == 0 then D.hrunFrom = sv end
+            D.hrun = (D.hrun or 0) + M.DRV_STEP_M
+            if D.hrun > (D.hgap or 0) then D.hgap, D.hgapAt = D.hrun, D.hrunFrom end
+          else
+            D.hrun = 0
+          end
         end
       end
     end
