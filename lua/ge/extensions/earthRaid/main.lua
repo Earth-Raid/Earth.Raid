@@ -3,7 +3,7 @@
 -- menú (catálogo, ficha del rally, ajustes, clasificaciones) y arranca los tramos (stage.lua).
 local M = {}
 local TAG = 'earthRaid'
-M.VERSION = '0.11.0'
+M.VERSION = '0.11.1'
 M.NEEDS = { 'pose', 'gps', 'teleport', 'notify', 'events', 'options' }
 M.INDEX = '/earthRaid/index.json'
 -- Más paquetes de eventos: carpetas con su index.json (mismo formato) dentro del mod o en la carpeta del jugador, y
@@ -613,7 +613,7 @@ local function buildModel()
     racingLineMod = guide.racingLineAvailable(), hotwMod = M.hasHotw(), recMods = M.recommendedState(),
     earthMap3d = rawget(_G, 'beamngEarth_map3d') ~= nil and type(beamngEarth_map3d.flyTo) == 'function',
     importDir = M.IMPORT_DIR, packDirs = M.PACK_DIRS, imports = U.importOpen and M.importsModel() or nil,
-    importOpen = U.importOpen or false, pre = S.pre and { kind = S.pre.kind, eventId = S.pre.eventId, stageId = S.pre.stageId, reverse = S.pre.reverse,
+    busy = M.busy(), importOpen = U.importOpen or false, pre = S.pre and { kind = S.pre.kind, eventId = S.pre.eventId, stageId = S.pre.stageId, reverse = S.pre.reverse,
       circuit = S.pre.circuit, laps = S.pre.laps, lapKm = S.pre.lapKm, maxLaps = stage.MAX_LAPS } or nil }
   local q = lower(U.q)
   local seen = { country = {}, type = {}, category = {}, surface = {}, status = {} }
@@ -2576,7 +2576,35 @@ local function loadMute(on)
 end
 M.loadMute = loadMute
 
+-- (7-dic) el minimapa del juego lo pinta Lua encima de la interfaz: ocultar las apps con CSS no lo quitaba y se veía
+-- sobre la pantalla de carga. Mientras hay pantalla de carga se oculta (ui_apps_minimap_minimap.hide) y se ignoran sus
+-- colocaciones; al terminar se vuelve a poner donde la app lo pidió por última vez
+local MM = { hiding = false, last = nil, orig = nil, patched = nil }
+local function minimapTick()
+  local mm = rawget(_G, 'ui_apps_minimap_minimap')
+  if not mm or type(mm.setDrawTransform) ~= 'function' then return end
+  if MM.patched ~= mm.setDrawTransform then
+    local orig = mm.setDrawTransform
+    MM.orig = orig
+    MM.patched = function(x, y, w, h, ...)
+      MM.last = { x, y, w, h }
+      if MM.hiding then return end
+      return orig(x, y, w, h, ...)
+    end
+    mm.setDrawTransform = MM.patched
+  end
+  local want = loader.active()
+  if want and not MM.hiding then
+    MM.hiding = true
+    pcall(mm.hide)
+  elseif not want and MM.hiding then
+    MM.hiding = false
+    if MM.last and MM.orig then pcall(MM.orig, MM.last[1], MM.last[2], MM.last[3], MM.last[4]) end
+  end
+end
+
 function M.onUpdate(dtReal, dtSim)
+  pcall(minimapTick)
   pcall(online.tick, dtReal)   -- (antes del corte por repetición: el enlace con el companion sigue vivo)
   pcall(mpevent.tick, dtReal)  -- (5-dic) BeamMP: registra los mensajes del plugin de eventos en cuanto existen
   pcall(earthMapTick)          -- (5-dic) el mapa 3D de BeamNG.Earth, volando al rally cuando termina de abrirse

@@ -64,7 +64,7 @@
                 <b>🏆 {{ t("chalTitle") }}</b>
                 <span class="dim small">&nbsp;· {{ chalLeft }}</span>
                 <div class="grow"></div>
-                <button v-if="chal.installed && !(s && (s.stageActive || s.rallyActive))" class="xbtn imp chalgo" @click="call('uiPlay', chal.eventId, chal.stageId)">▶ {{ t("chalRun") }}</button>
+                <button v-if="chal.installed && !anyActive" class="xbtn imp chalgo" @click="call('uiPlay', chal.eventId, chal.stageId)">▶ {{ t("chalRun") }}</button>
                 <button class="xbtn imp" @click="open(chal.eventId)">{{ t("chalSheet") }}</button>
               </div>
               <div class="chalbody">
@@ -247,6 +247,10 @@
           <div v-if="mode === 'stage' && anyActive" class="go-row bottom">
             <button class="go-btn" @click="call('uiRestartStage')">{{ t("restartStage") }}</button>
             <button class="go-btn danger" @click="call('uiAbandon')">{{ t("abandonStage") }}<template v-if="!isRunning(pick)"> · {{ activeLabel }}</template></button>
+          </div>
+          <!-- (7-dic) en la ficha de otro rally con algo montado: no se carga otro encima, primero se abandona -->
+          <div v-else-if="mode !== 'stage' && anyActive && !rallyHere" class="go-row bottom">
+            <button class="go-btn danger" @click="call('uiAbandon')">{{ t("abandonStage") }}<template v-if="activeLabel"> · {{ activeLabel }}</template></button>
           </div>
           <button v-else-if="mode === 'stage'" class="go-btn bottom" :disabled="!pick || !s.pos" @click="startPick">{{ t("start") }}</button>
           <button v-else class="go-btn bottom" :disabled="!s.pos || !itinerary.length || rallyHere || anyActive" @click="startRally">{{ rallyHere ? t("rallyRunning", { l: s.rallyActive.label || '' }) : t("startRally") }}</button>
@@ -747,7 +751,7 @@ function isRunning(st) {
   return !!(st && a && sel.value && a.eventId === sel.value.id && (a.stageId === st.id || a.stageId === st.id + "R"))
 }
 // un tramo en marcha (de este evento o de otro): se preselecciona y no se puede iniciar otro
-const anyActive = computed(() => !!(s.value && (s.value.stageActive || s.value.rallyActive || s.value.pre)))
+const anyActive = computed(() => !!(s.value && (s.value.busy || s.value.stageActive || s.value.rallyActive || s.value.pre)))
 const activeLabel = computed(() => (s.value && s.value.stageActive && s.value.stageActive.title) || "")
 function selectActive() {
   const a = s.value && s.value.stageActive
