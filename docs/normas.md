@@ -33,7 +33,7 @@ El tramo de referencia es **Obejo** (43 Rally Sierra Morena 2026), comprobado en
 - **Reloj LED:** la hora real y la cuenta atrás hasta la hora de salida fijada en el TC.
 
 ## Banderas
-`earthRaid/flags/*.png` (30×20): banderas de países por código ISO 3166-1 alfa-2, para el menú. Las banderas nacionales son de dominio público.
+`earthRaid/flags/*.png` (30×20): banderas por código ISO 3166-1 alfa-2, generadas desde flag-icons (MIT, ver CREDITS.md). `--` y `unk` = sin país. No copiar banderas de otros mods.
 
 ## Control horario y vallas (21-nov)
 - **Carpa del TC siempre visible y sin edificio encima:** `dressing.tcPost` prueba hasta 23 m a cada lado, en su lado y en el otro; la planta 3x3 se comprueba con rayos hacia abajo (`tentFree`) y la vista desde la calzada 12 m antes (`tentSeen`). Sin sitio libre no se pone carpa (antes se metía en el edificio). El TC0 usa la misma búsqueda sin las comprobaciones de calzada.
