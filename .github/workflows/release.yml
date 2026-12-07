@@ -58,7 +58,7 @@ jobs:
       - name: Checks
         if: steps.ver.outputs.skip != 'true'
         run: |
-          sudo apt-get install -y -q luajit >/dev/null
+          sudo apt-get update -q >/dev/null && sudo apt-get install -y -q luajit >/dev/null
           mkdir -p /tmp/ercheck && (cd /tmp/ercheck && npm init -y >/dev/null && npm i --silent @vue/compiler-sfc@3)
           sh tools/ci_check.sh
       - name: Package
