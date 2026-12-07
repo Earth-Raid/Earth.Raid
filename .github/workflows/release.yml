@@ -53,6 +53,14 @@ jobs:
           curl -fsSL --retry 3 --max-time 60 -o /tmp/es.onnx.json "$B/es_ES-davefx-medium.onnx.json"
           python tools/voicepack/make_voicepack.py --phrases tools/voicepack/es.json --engine piper --model /tmp/es.onnx \
             --id raidearth_es_davefx --persona "Copiloto en español (Piper)" --dialect es-ES --out .
+      # (7-dic) Comprobaciones antes de empaquetar: sintaxis Lua (LuaJIT) y Vue, JSON, contenido del zip, versión y
+      # bloqueos (tools/ci_check.sh). Si falla, no se publica.
+      - name: Checks
+        if: steps.ver.outputs.skip != 'true'
+        run: |
+          sudo apt-get install -y -q luajit >/dev/null
+          mkdir -p /tmp/ercheck && (cd /tmp/ercheck && npm init -y >/dev/null && npm i --silent @vue/compiler-sfc@3)
+          sh tools/ci_check.sh
       - name: Package
         if: steps.ver.outputs.skip != 'true'
         run: sh tools/package.sh earth_raid.zip
