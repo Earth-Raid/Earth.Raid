@@ -67,7 +67,7 @@ sh tools/package.sh /tmp/ci_check.zip >/dev/null
 L=$(unzip -l /tmp/ci_check.zip)
 for need in lua/ge/extensions/earthRaid/main.lua ui/ui-vue/mods/earthRaid/index.js scripts/earth_raid/modScript.lua \
             vehicles/sunburst2/earthraid_asfalto.pc vehicles/sunburst2/earthraid/stickers.json \
-            vehicles/common/earthraid_sunstrip/earthraid_sunstrip.jbeam earthRaid/index.json \
+            vehicles/common/earthraid_sunstrip/earthraid_sunstrip.jbeam earthRaid/index.json levels/beamng_earth/groundModels/earthraid.json \
             earthRaid/flags/LICENSE-flag-icons.txt art/earthRaid/brand/fonts/OFL.txt CREDITS.md LICENSE mod_info/earthraid/info.json; do
   printf '%s' "$L" | grep -q " $need\$" || { say "  FALTA en el zip: $need"; fail=1; }
 done

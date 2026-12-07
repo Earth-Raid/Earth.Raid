@@ -26,8 +26,21 @@ M.GROUNDMODEL = 'SNOW'
 -- (27-nov, el usuario: «los caminos de tierra se comportan como hielo; quiero tierra mojada, como MUD pero no tan exagerado,
 -- el barro que deja la nieve») los materiales de camino (tierra suelta, tierra, barro) pasan a GRAVEL_WET (agarre 0,6, sin
 -- hundirse); fuera de la calzada la hierba sigue siendo nieve (SNOW). El río ya no depende del fondo: lleva su losa de hielo.
-M.GROUNDMODELS = { bngEarthGroundMud = alpha.TERRAIN_EDIT and 'MUD' or 'GRAVEL_WET', bngEarthGroundLoose = 'GRAVEL_WET',
-  beamngEarthDirt = 'GRAVEL_WET', bngEarthGroundRock = alpha.TERRAIN_EDIT and 'ICE' or 'GRAVEL_WET' }   -- (23-nov) Rock = la calzada sobre río helado   -- (23-nov, 5.ª, el usuario) los bancos son MUD blanco: ruedas enterradas, frena, levanta barro
+-- (7-dic, el usuario: «la tierra en nieve suena a hielo al frenar; debe sonar a barro y agarrar como barro húmedo») los
+-- caminos pasan a ER_SNOWMUD, un suelo propio del mod (levels/beamng_earth/groundModels/earthraid.json): sonido de barro
+-- (collisiontype MUD), agarre de barro húmedo (0,60/0,56) y casi sin hundirse (2 cm, el MUD del juego hunde 15). Si no está
+-- cargado, se cae al GRAVEL_WET de antes. MARK:snow-mud-ground
+M.ROAD_GM = 'ER_SNOWMUD'
+M.GROUNDMODELS = { bngEarthGroundMud = alpha.TERRAIN_EDIT and 'MUD' or 'ER_SNOWMUD', bngEarthGroundLoose = 'ER_SNOWMUD',
+  beamngEarthDirt = 'ER_SNOWMUD', bngEarthGroundRock = alpha.TERRAIN_EDIT and 'ICE' or 'ER_SNOWMUD' }
+local function roadGroundReady()
+  if be:getGroundModelIDByName(M.ROAD_GM) >= 0 then return true end
+  pcall(function() core_environment.reloadGroundModels() end)
+  return be:getGroundModelIDByName(M.ROAD_GM) >= 0
+end
+-- (7-dic) lo que se cambió en los materiales se guarda también en disco: si el mod se recarga con la nieve puesta, al quitarla
+-- se puede volver a dejar el mundo como estaba (antes la nieve se quedaba pegada al siguiente tramo, sin nieve). MARK:winter-saved-file
+M.SAVED_FILE = '/temp/earthRaid/winter_saved.json'   -- (23-nov) Rock = la calzada sobre río helado   -- (23-nov, 5.ª, el usuario) los bancos son MUD blanco: ruedas enterradas, frena, levanta barro
 M.PLAIN_MAT = 1              -- bngEarthGroundGrass (SNOW): lo que sustituye al barro de Earth cerca de la calzada sin banco
 M.BANK_MAT = 4               -- material del terreno con el que se pintan los bancos (nieve sucia con barro)
 M.BANK_DETAIL = { 1, 1 }      -- (23-nov, 4.ª) blanco del todo como el suelo: con 0,8 el barro oscuro se veía negro y no parecía nieve
@@ -451,6 +464,7 @@ function M.enable()
   local tb = terrain()
   if not tb then log('W', TAG, 'no terrain block (bngEarthTerrain): no winter') return false end
   saved = { mats = {}, preset = nil }
+  local roadOk = roadGroundReady()
   local useTex = FS:fileExists(M.TEXTURE)
   if not useTex then log('W', TAG, 'missing ' .. M.TEXTURE .. ': snow grip and weather only') end
   for _, n in ipairs(M.MATERIALS) do
@@ -458,7 +472,9 @@ function M.enable()
     if m then
       local s = m.baseColorDetailStrength
       saved.mats[n] = { tex = m.baseColorDetailTex, sx = s and s.x or 0.25, sy = s and s.y or 0, gm = m.groundmodelName }
-      m.groundmodelName = M.GROUNDMODELS[n] or M.GROUNDMODEL
+      local gm = M.GROUNDMODELS[n] or M.GROUNDMODEL
+      if gm == M.ROAD_GM and not roadOk then gm = 'GRAVEL_WET' end
+      m.groundmodelName = gm
       if useTex then
         m.baseColorDetailTex = M.TEXTURE
         local ds = (n == 'bngEarthGroundMud') and M.BANK_DETAIL or M.DETAIL_STRENGTH
@@ -477,7 +493,8 @@ function M.enable()
   local sl = extensions.beamngEarth_seasonlook
   if sl and sl.update then saved.seasonUpdate = sl.update sl.update = function() end end
   if useTex then snowVeg() end
-  log('I', TAG, 'winter on (' .. (useTex and 'white ground' or 'no texture') .. ')')
+  pcall(jsonWriteFile, M.SAVED_FILE, { mats = saved.mats, veg = saved.veg, wet = saved.wet, preset = saved.preset }, true)
+  log('I', TAG, 'winter on (' .. (useTex and 'white ground' or 'no texture') .. ', roads ' .. (roadOk and M.ROAD_GM or 'GRAVEL_WET') .. ')')
   return true
 end
 
@@ -523,8 +540,13 @@ function M.disable(force)
     return false
   end
   pcall(M.snowDust, false)
+  if not saved then
+    local f = jsonReadFile(M.SAVED_FILE)
+    if type(f) == 'table' and type(f.mats) == 'table' then saved = f log('I', TAG, 'winter: restoring from ' .. M.SAVED_FILE) end
+  end
   if not saved then return false end
   local s = saved
+  pcall(FS.removeFile, FS, M.SAVED_FILE)
   saved = nil
   local tb = terrain()
   for n, o in pairs(s.mats) do
@@ -542,7 +564,8 @@ function M.disable(force)
   local sl = extensions.beamngEarth_seasonlook
   if sl and s.seasonUpdate then sl.update = s.seasonUpdate end
   local w = extensions.beamngEarth_weather
-  if w and w.setPreset then pcall(w.setPreset, s.preset or 'real') end
+  -- (7-dic) sin preset guardado el tiempo vuelve al real de BeamNG.Earth (setPreset('real') no existe y lo dejaba en manual)
+  if w and s.preset and w.setPreset then pcall(w.setPreset, s.preset) elseif w and w.setMode then pcall(w.setMode, 'real') end
   log('I', TAG, 'winter off')
   return true
 end

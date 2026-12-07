@@ -1,234 +1,234 @@
 {
-  "events":[
+ "events": [
+  {
+   "bbox": [
+    37.33632,
+    22.20849,
+    38.59999,
+    23.73131
+   ],
+   "centre": [
+    37.96815,
+    22.9699
+   ],
+   "championship": "WRC",
+   "city": "Loutraki",
+   "country": "gr",
+   "dates": "2026-06-25/2026-06-28",
+   "description": "El «Rally de los Dioses» entra en una nueva era en 2026 al trasladar su sede a la localidad costera de Loutraki.\n\nEsta prueba, que constituirá la octava ronda del campeonato del 25 al 28 de junio, regresa al golfo de Corinto por primera vez en más de una década. Aunque este cambio acerca el WRC a la capital, Atenas, el reto sigue siendo tan implacable como siempre.\n\nEl recorrido de 2026 es un",
+   "file": "events/imp-wrc-eko-acropolis-rally-greece.json",
+   "id": "imp-wrc-eko-acropolis-rally-greece",
+   "liaisonKm": 0,
+   "link": "https://www.wrc.com/en/events/wrc-eko-acropolis-rally-greece-2026",
+   "logo": "logo.png",
+   "name": "EKO Acropolis Rally Greece 2026",
+   "radiusKm": 97.1,
+   "region": "Corintia",
+   "short": "Acropolis Rally",
+   "source": "import",
+   "stageCount": 13,
+   "stageKm": 316,
+   "stages": [
     {
-      "bbox":[
-        37.33632,
-        22.20849,
-        38.59999,
-        23.73131
-      ],
-      "centre":[
-        37.96815,
-        22.9699
-      ],
-      "championship":"WRC",
-      "city":"Loutraki",
-      "country":"gr",
-      "dates":"2026-06-25/2026-06-28",
-      "description":"El «Rally de los Dioses» entra en una nueva era en 2026 al trasladar su sede a la localidad costera de Loutraki.\n\nEsta prueba, que constituirá la octava ronda del campeonato del 25 al 28 de junio, regresa al golfo de Corinto por primera vez en más de una década. Aunque este cambio acerca el WRC a la capital, Atenas, el reto sigue siendo tan implacable como siempre.\n\nEl recorrido de 2026 es un",
-      "file":"events/imp-wrc-eko-acropolis-rally-greece.json",
-      "id":"imp-wrc-eko-acropolis-rally-greece",
-      "liaisonKm":0,
-      "link":"https://www.wrc.com/en/events/wrc-eko-acropolis-rally-greece-2026",
-      "logo":"logo.jpeg",
-      "name":"EKO Acropolis Rally Greece 2026",
-      "radiusKm":97.1,
-      "region":"Corintia",
-      "short":"Acropolis Rally",
-      "source":"import",
-      "stageCount":13,
-      "stageKm":316,
-      "stages":[
-        {
-          "id":"shakedown-loutraki",
-          "kind":"shakedown",
-          "km":3.35,
-          "runs":{},
-          "start":[
-            37.9599,
-            23.033862
-          ],
-          "title":"Shakedown (Loutraki)"
-        },
-        {
-          "id":"ss01",
-          "kind":"ss",
-          "km":0.83,
-          "runs":[
-            1
-          ],
-          "start":[
-            37.897332,
-            23.73053
-          ],
-          "title":"EKO SSS"
-        },
-        {
-          "id":"ss02",
-          "kind":"ss",
-          "km":22.99,
-          "runs":[
-            2
-          ],
-          "start":[
-            38.451549,
-            22.418624
-          ],
-          "title":"Bauxites"
-        },
-        {
-          "id":"ss03",
-          "kind":"ss",
-          "km":22.09,
-          "runs":[
-            3
-          ],
-          "start":[
-            38.569038,
-            22.437495
-          ],
-          "title":"Parnassos Mt"
-        },
-        {
-          "id":"ss04",
-          "kind":"ss",
-          "km":23.98,
-          "runs":[
-            4,
-            6
-          ],
-          "start":[
-            38.445565,
-            22.694934
-          ],
-          "title":"Stiri"
-        },
-        {
-          "id":"ss05",
-          "kind":"ss",
-          "km":17.63,
-          "runs":[
-            5
-          ],
-          "start":[
-            38.351925,
-            22.956485
-          ],
-          "title":"Elikon Mt"
-        },
-        {
-          "id":"ss07",
-          "kind":"ss",
-          "km":17.82,
-          "runs":[
-            7
-          ],
-          "start":[
-            38.310472,
-            23.406049
-          ],
-          "title":"Thiva"
-        },
-        {
-          "id":"ss08",
-          "kind":"ss",
-          "km":19.69,
-          "runs":[
-            8
-          ],
-          "start":[
-            37.811517,
-            22.515614
-          ],
-          "title":"Ghymno 1"
-        },
-        {
-          "id":"ss09",
-          "kind":"ss",
-          "km":21.31,
-          "runs":[
-            9
-          ],
-          "start":[
-            37.359241,
-            22.379637
-          ],
-          "title":"Kolines"
-        },
-        {
-          "id":"ss10",
-          "kind":"ss",
-          "km":14.61,
-          "runs":[
-            10,
-            13
-          ],
-          "start":[
-            37.688101,
-            22.210245
-          ],
-          "title":"Menalo Mt"
-        },
-        {
-          "id":"ss11",
-          "kind":"ss",
-          "km":18.08,
-          "runs":[
-            11
-          ],
-          "start":[
-            37.918977,
-            22.517474
-          ],
-          "title":"Kefalari"
-        },
-        {
-          "id":"ss12",
-          "kind":"ss",
-          "km":15.12,
-          "runs":[
-            12
-          ],
-          "start":[
-            37.787429,
-            22.508087
-          ],
-          "title":"Ghymno 2"
-        },
-        {
-          "id":"ss14",
-          "kind":"ss",
-          "km":25.15,
-          "runs":[
-            14,
-            16
-          ],
-          "start":[
-            37.982183,
-            23.179089
-          ],
-          "title":"Aghii Theodori"
-        },
-        {
-          "id":"ss15",
-          "kind":"ss",
-          "km":16.49,
-          "runs":[
-            15,
-            17
-          ],
-          "start":[
-            38.018972,
-            22.989162
-          ],
-          "title":"Loutraki"
-        }
-      ],
-      "surface":"gravel",
-      "type":"rally",
-      "year":2026
+     "id": "shakedown-loutraki",
+     "kind": "shakedown",
+     "km": 3.35,
+     "runs": {},
+     "start": [
+      37.9599,
+      23.033862
+     ],
+     "title": "Shakedown (Loutraki)"
+    },
+    {
+     "id": "ss01",
+     "kind": "ss",
+     "km": 0.83,
+     "runs": [
+      1
+     ],
+     "start": [
+      37.897332,
+      23.73053
+     ],
+     "title": "EKO SSS"
+    },
+    {
+     "id": "ss02",
+     "kind": "ss",
+     "km": 22.99,
+     "runs": [
+      2
+     ],
+     "start": [
+      38.451549,
+      22.418624
+     ],
+     "title": "Bauxites"
+    },
+    {
+     "id": "ss03",
+     "kind": "ss",
+     "km": 22.09,
+     "runs": [
+      3
+     ],
+     "start": [
+      38.569038,
+      22.437495
+     ],
+     "title": "Parnassos Mt"
+    },
+    {
+     "id": "ss04",
+     "kind": "ss",
+     "km": 23.98,
+     "runs": [
+      4,
+      6
+     ],
+     "start": [
+      38.445565,
+      22.694934
+     ],
+     "title": "Stiri"
+    },
+    {
+     "id": "ss05",
+     "kind": "ss",
+     "km": 17.63,
+     "runs": [
+      5
+     ],
+     "start": [
+      38.351925,
+      22.956485
+     ],
+     "title": "Elikon Mt"
+    },
+    {
+     "id": "ss07",
+     "kind": "ss",
+     "km": 17.82,
+     "runs": [
+      7
+     ],
+     "start": [
+      38.310472,
+      23.406049
+     ],
+     "title": "Thiva"
+    },
+    {
+     "id": "ss08",
+     "kind": "ss",
+     "km": 19.69,
+     "runs": [
+      8
+     ],
+     "start": [
+      37.811517,
+      22.515614
+     ],
+     "title": "Ghymno 1"
+    },
+    {
+     "id": "ss09",
+     "kind": "ss",
+     "km": 21.31,
+     "runs": [
+      9
+     ],
+     "start": [
+      37.359241,
+      22.379637
+     ],
+     "title": "Kolines"
+    },
+    {
+     "id": "ss10",
+     "kind": "ss",
+     "km": 14.61,
+     "runs": [
+      10,
+      13
+     ],
+     "start": [
+      37.688101,
+      22.210245
+     ],
+     "title": "Menalo Mt"
+    },
+    {
+     "id": "ss11",
+     "kind": "ss",
+     "km": 18.08,
+     "runs": [
+      11
+     ],
+     "start": [
+      37.918977,
+      22.517474
+     ],
+     "title": "Kefalari"
+    },
+    {
+     "id": "ss12",
+     "kind": "ss",
+     "km": 15.12,
+     "runs": [
+      12
+     ],
+     "start": [
+      37.787429,
+      22.508087
+     ],
+     "title": "Ghymno 2"
+    },
+    {
+     "id": "ss14",
+     "kind": "ss",
+     "km": 25.15,
+     "runs": [
+      14,
+      16
+     ],
+     "start": [
+      37.982183,
+      23.179089
+     ],
+     "title": "Aghii Theodori"
+    },
+    {
+     "id": "ss15",
+     "kind": "ss",
+     "km": 16.49,
+     "runs": [
+      15,
+      17
+     ],
+     "start": [
+      38.018972,
+      22.989162
+     ],
+     "title": "Loutraki"
     }
-  ],
-  "format":1,
-  "importKey":"wrc-eko-acropolis-rally-greece",
-  "importSig":"Acropolis-Rally-Greece-2026.kmz:2786622:1796538970|event.json:738:1796651880|logo.jpeg:33705:1796538970",
-  "name":"import",
-  "report":{
-    "eventPoints":8,
-    "liaisons":0,
-    "lines":14,
-    "points":40,
-    "stages":14,
-    "warnings":{}
+   ],
+   "surface": "gravel",
+   "type": "rally",
+   "year": 2026
   }
+ ],
+ "format": 1,
+ "importKey": "wrc-eko-acropolis-rally-greece",
+ "importSig": "Acropolis-Rally-Greece-2026.kmz:2786622:1796538970|event.json:738:1796651880|logo.jpeg:33705:1796538970",
+ "name": "import",
+ "report": {
+  "eventPoints": 8,
+  "liaisons": 0,
+  "lines": 14,
+  "points": 40,
+  "stages": 14,
+  "warnings": {}
+ }
 }

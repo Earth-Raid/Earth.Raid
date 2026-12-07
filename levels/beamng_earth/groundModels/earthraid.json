@@ -1,0 +1,18 @@
+{
+  "ER_SNOWMUD": {
+    "collisiontype": "MUD",
+    "defaultDepth": 0.02,
+    "dragAnisotropy": 0.6,
+    "flowBehaviorIndex": 0.6,
+    "flowConsistencyIndex": 2500,
+    "fluidDensity": 9000,
+    "hydrodynamicFriction": 0.009,
+    "roughnessCoefficient": 0.45,
+    "shearStrength": 4500,
+    "skidMarks": false,
+    "slidingFrictionCoefficient": 0.56,
+    "staticFrictionCoefficient": 0.6,
+    "strength": 1,
+    "stribeckVelocity": 6
+  }
+}
