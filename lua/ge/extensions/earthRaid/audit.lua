@@ -18,14 +18,14 @@ M.ALIGN_OK = 0.6             -- 1 - |coseno| entre la línea y la carretera (1 =
 -- carreteras) y se mira cada DRV_STEP_M del trazado si hay carretera del mapa a menos de DRV_ROAD_M. Menos de DRV_MIN_OK
 -- del tramo con carretera, o un trozo seguido sin ella de más de DRV_GAP_MAX_M = no conducible. MARK:audit-drivable
 M.DRIVABLE = true
-M.DRV_SPAN_M = 800
+M.DRV_SPAN_M = 1000
 M.DRV_STEP_M = 10
 M.DRV_ROAD_M = 15
 M.DRV_MIN_OK = 0.85
 M.DRV_GAP_MAX_M = 400
 M.DRV_NEAR_M = 300
-M.DRV_WAIT_S = 45
-M.DRV_REACH_M = 480
+M.DRV_WAIT_S = 25
+M.DRV_REACH_M = 520
 M.SETTLE_S = 30              -- espera tras un viaje para que carguen carreteras y terreno
 M.JOBS_S = 130               -- espera máxima a que se monte la zona (tras soltar los trabajos retenidos)
 M.BUILD_S = 12               -- y un momento más para que se creen los objetos
@@ -696,7 +696,7 @@ function M.update(dt)
     if nodes > 0 and nodes == D.nodes then D.same = D.same + 1 else D.same = 0 end
     if D.nodes0 == nil then D.nodes0 = nodes end
     D.nodes = nodes
-    local ready = (nearN > 0 and D.same >= 2) or (nodes ~= D.nodes0 and D.same >= 6)
+    local ready = (nearN > 0 and D.same >= 2) or (nodes ~= D.nodes0 and D.same >= 3)
     if not ready and A.t < M.DRV_WAIT_S then return end
     D.nodes0 = nil
     local S = st.state()
