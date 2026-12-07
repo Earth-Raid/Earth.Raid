@@ -114,10 +114,47 @@ function M.aiOff()
   end
 end
 
+-- (7-dic, el usuario: «va dando golpes de gas y freno, se ve y se oye raro») el guiado por trayectoria del juego pisa a
+-- fondo o suelta de golpe para clavar la hora de cada punto. Mientras conduce el piloto, el gas y el freno que pide pasan
+-- por un filtro en el coche: suben y bajan poco a poco (el freno, algo más deprisa al pisar). MARK:pilot-smooth
+M.SMOOTH = { gasUp = 0.05, gasDown = 0.09, brakeUp = 0.14, brakeDown = 0.07 }
+local function smoothInputs(on)
+  local v = be:getPlayerVehicle(0)
+  if not v then return end
+  if not on then
+    v:queueLuaCommand("if __erSm then __erSm.on = false end")
+    return
+  end
+  local k = M.SMOOTH
+  v:queueLuaCommand(([[
+    if not __erSm then
+      __erSm = { t = 0, b = 0 }
+      local ev = input.event
+      __erSm.ev = ev
+      input.event = function(name, val, ...)
+        local s = __erSm
+        if s.on and type(val) == 'number' then
+          if name == 'throttle' then
+            s.t = s.t + (val - s.t) * (val > s.t and s.gu or s.gd)
+            val = s.t
+          elseif name == 'brake' then
+            s.b = s.b + (val - s.b) * (val > s.b and s.bu or s.bd)
+            val = s.b
+          end
+        end
+        return ev(name, val, ...)
+      end
+    end
+    __erSm.on, __erSm.t, __erSm.b = true, 0, 0
+    __erSm.gu, __erSm.gd, __erSm.bu, __erSm.bd = %g, %g, %g, %g
+  ]]):format(k.gasUp, k.gasDown, k.brakeUp, k.brakeDown))
+end
+
 local P
 function M.handBack()
   -- (28-nov) el piloto de pruebas seguía replanificando tras devolver el coche: se apaga también
   if P then P.on = false end
+  smoothInputs(false)
   M.aiOff()
   if commands and commands.isFreeCamera and commands.isFreeCamera() then pcall(core_camera.setByName, 0, 'orbit') end
   return true
@@ -142,6 +179,7 @@ function M.pilot(opts)
   -- despacio y no baja de 3 m/s en las horquillas. En nieve usar siempre el prudente. MARK:pilot-safe
   -- perfiles de rodaje: dbg.pilot({ profile = 'snow' | 'gravel' | 'asphalt' }) (6-dic, tarde: en nieve con 1,5 m/s² de
   -- lateral aún se dio en el km 1,2 de SS1 Umeå; se baja a 1,2). `vmax` se puede dar aparte, sin pasar del tope del perfil.
+  local fast = opts.fast == true
   local prof = opts.profile or ((opts.safe or opts.snow) and 'snow') or nil
   -- (6-dic, 16 h: en nieve con 1,2 iba a 20 km/h de media, sin ritmo para el vídeo; asfalto con 3,0 se salió en Obejo)
   local PROF = { snow = { 1.6, 1.6, 1.6, 17 }, gravel = { 1.9, 2.0, 2.4, 20 }, asphalt = { 2.5, 2.4, 3.4, 23 } }
@@ -149,6 +187,12 @@ function M.pilot(opts)
     local q = PROF[prof]
     opts = { alat = q[1], acc = q[2], brake = q[3], vmax = math.min(opts.vmax or q[4], q[4] + 3), safe = true }
   end
+  -- (7-dic, «para pasadas impresionantes debería ir rápido») dbg.pilot({ profile = ..., fast = true }): un 30 % más de
+  -- agarre lateral, aceleración y frenada, y un 35 % más de velocidad punta que el perfil prudente. MARK:pilot-fast
+  if fast and opts.alat and opts.acc and opts.brake and opts.vmax then
+    opts.alat, opts.acc, opts.brake, opts.vmax = opts.alat * 1.3, opts.acc * 1.3, opts.brake * 1.3, opts.vmax * 1.35
+  end
+  smoothInputs(opts.smooth ~= false)
   P = { on = true, safe = opts.safe, alat = opts.alat or 3.0, acc = opts.acc or 2.2, brake = opts.brake or 4.0, vmax = opts.vmax or 30,
     maxOff = 0, offTime = 0, offEvents = 0, time = 0, dist = 0, plans = 0, worst = {}, vTop = 0 }
   return true
@@ -244,6 +288,21 @@ local function plan(st, veh, along)
       end
     end
     v[i] = math.max(P.safe and 3 or 5, vi)
+  end
+  -- (7-dic) el radio medido punto a punto sale con dientes de sierra y el coche aceleraba y frenaba entre dos puntos
+  -- seguidos: en cada punto, lo más lento de sus vecinos (±2) y después una media (±2). MARK:pilot-smooth-speed
+  do
+    local m = {}
+    for i = 1, n do
+      local lo = v[i]
+      for j = math.max(1, i - 2), math.min(n, i + 2) do if v[j] < lo then lo = v[j] end end
+      m[i] = lo
+    end
+    for i = 1, n do
+      local sum, c = 0, 0
+      for j = math.max(1, i - 2), math.min(n, i + 2) do sum, c = sum + m[j], c + 1 end
+      v[i] = sum / c
+    end
   end
   -- al final de lo planificado: parado si es el STOP; si no, una velocidad prudente (aún no se ve lo que viene)
   v[n] = toEnd and 0.5 or math.min(v[n], 12)
@@ -348,6 +407,7 @@ end
 --  · fuera la línea de carrera (Racing Line descargado y el mod no lo vuelve a cargar) y la línea azul y las flechas del GPS;
 --  · fuera el contador de FPS.
 -- `dbg.cine(false)` lo devuelve todo como estaba. MARK:cine-mode
+M.BLUR = 0.6
 local C
 -- (7-dic) en la pasada de Suecia se coló un trozo de línea verde: el mod Racing Line se volvió a cargar con el modo cine
 -- puesto. Mientras dure el modo cine se comprueba cada segundo y se descarga otra vez. MARK:cine-guard
@@ -372,6 +432,17 @@ function M.cine(on)
       local flag = im.ConfigFlags_ViewportsEnable or 1024
       C.imFlags = tonumber(io.ConfigFlags)
       io.ConfigFlags = bit.band(C.imFlags, bit.bnot(flag))
+    end)
+    -- (7-dic, el usuario: «añádele desenfoque de movimiento, más cinematográfico») desenfoque de movimiento del juego
+    -- mientras dure el modo cine: el fondo y las ruedas se emborronan con la velocidad, el coche se queda nítido.
+    -- dbg.BLUR = fuerza (0 = no tocarlo). MARK:cine-blur
+    pcall(function()
+      if (M.BLUR or 0) <= 0 then return end
+      C.blur = { settings.getValue('PostFXMotionBlurEnabled'), settings.getValue('PostFXMotionBlurStrength'),
+        settings.getValue('PostFXMotionBlurPlayerVehicle') }
+      settings.setValue('PostFXMotionBlurEnabled', true)
+      settings.setValue('PostFXMotionBlurStrength', M.BLUR)
+      settings.setValue('PostFXMotionBlurPlayerVehicle', false)
     end)
     C.rlLoaded = extensions.isExtensionLoaded('racingline') == true
     C.rlAvail = guide.racingLineAvailable
@@ -416,6 +487,12 @@ function M.cine(on)
   end)
   M.direct(false)
   M.cam('off')
+  pcall(function()
+    if not C.blur then return end
+    settings.setValue('PostFXMotionBlurEnabled', C.blur[1] == true)
+    if C.blur[2] ~= nil then settings.setValue('PostFXMotionBlurStrength', C.blur[2]) end
+    settings.setValue('PostFXMotionBlurPlayerVehicle', C.blur[3] == true)
+  end)
   if C.rlAvail then guide.racingLineAvailable = C.rlAvail end
   if C.rlLoaded then pcall(extensions.load, 'racingline') end
   pcall(guide.hideNav, false)
@@ -604,6 +681,17 @@ M.DIRECT_SEQ = {
 -- (6-dic, el usuario: «las fotos muy alejadas, apenas se ve el coche; enfoca al coche y al nombre de Earth.Raid, que es
 -- lo que promocionamos») lista publicitaria: el coche llena el encuadre (60–75 % del ancho), teleobjetivo y cámara
 -- baja, con los laterales y el tres cuartos donde se lee EARTH.RAID. dbg.direct(true, dbg.HERO_SEQ). MARK:cam-hero
+-- (7-dic) planos de velocidad: cámara baja y cerca del suelo, gran angular en persecución y frontal, trípode pegado a
+-- la calzada. Con el desenfoque de movimiento el suelo y el fondo corren. dbg.direct(true, dbg.SPEED_SEQ). MARK:cam-speed
+M.SPEED_SEQ = {
+  { 'chase', { back = 4.4, side = 1.3, h = 0.5, fov = 62 }, 5 },
+  { 'tripod', { ahead = 55, side = 2.6, h = 0.4, fov = 28, frame = 3.2 }, 6 },
+  { 'side', { side = -6.5, ahead = 0.8, h = 0.5, fov = 42 }, 5 },
+  { 'front', { ahead = 5.8, side = 1.6, h = 0.42, fov = 58 }, 5 },
+  { 'tripod', { ahead = 60, side = -2.8, h = 0.45, fov = 30, frame = 3.2 }, 6 },
+  { 'chase', { back = 5.5, side = -2.6, h = 0.7, fov = 50 }, 5 },
+  { 'drone', { r = 8, h = 3.2, spin = 16, start = 150, fov = 50 }, 6 },
+}
 M.HERO_SEQ = {
   { 'side', { side = -10, ahead = 0.6, h = 0.75, fov = 32 }, 6 },          -- lateral con el rótulo
   { 'front', { ahead = 7.5, side = 3.6, h = 0.55, fov = 34 }, 6 },         -- tres cuartos delantero
