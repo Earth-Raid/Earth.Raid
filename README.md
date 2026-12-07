@@ -1,167 +1,309 @@
-# Earth.Raid
+<div align="center">
 
-![Earth.Raid: tramos de rally reales sobre carreteras reales](docs/img/banner.jpg)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="art/earthRaid/brand/er_logo.png">
+  <img src="art/earthRaid/brand/er_logo_oscuro.png" alt="Earth.Raid" width="420">
+</picture>
+
+### Rallies reales, en carreteras reales, en todo el mundo
+
+**Mod gratuito para BeamNG.drive + BeamNG.Earth**
+
+[![Versión](https://img.shields.io/github/v/release/Earth-Raid/Earth.Raid?label=versi%C3%B3n&color=ff6a00&style=for-the-badge)](https://github.com/Earth-Raid/Earth.Raid/releases/latest)
+[![Descargas](https://img.shields.io/github/downloads/Earth-Raid/Earth.Raid/total?label=descargas&color=2b2d33&style=for-the-badge)](https://github.com/Earth-Raid/Earth.Raid/releases)
+[![Licencia MIT](https://img.shields.io/github/license/Earth-Raid/Earth.Raid?label=licencia&color=2b2d33&style=for-the-badge)](LICENSE)
+
+[![BeamNG.drive 0.40+](https://img.shields.io/badge/BeamNG.drive-0.40%2B-f60?logo=steam&logoColor=white)](https://store.steampowered.com/app/284160/BeamNGdrive/)
+[![Necesita BeamNG.Earth](https://img.shields.io/badge/necesita-BeamNG.Earth-1f8f4e)](https://github.com/TecnaGamer/BeamNG.Earth)
+[![Online beta](https://img.shields.io/badge/online-beta-8a4fff)](#-online-explicado-fácil)
+[![Idiomas ES / EN](https://img.shields.io/badge/idiomas-ES%20%2F%20EN-2b2d33)](README.en.md)
+[![Fallos](https://img.shields.io/github/issues/Earth-Raid/Earth.Raid?label=fallos%20abiertos&color=2b2d33)](https://github.com/Earth-Raid/Earth.Raid/issues)
+
+[![YouTube](https://img.shields.io/badge/YouTube-@EarthRaidMod-red?logo=youtube&logoColor=white)](https://www.youtube.com/@EarthRaidMod)
+[![X](https://img.shields.io/badge/X-@EarthRaidMod-000?logo=x&logoColor=white)](https://x.com/EarthRaidMod)
+[![Instagram](https://img.shields.io/badge/Instagram-earthraidmod-E4405F?logo=instagram&logoColor=white)](https://www.instagram.com/earthraidmod/)
 
 **Español** · [English](README.en.md)
 
-Rallies, raids y el Dakar de verdad en **BeamNG.drive**, sobre el mundo real de **BeamNG.Earth**: los mismos tramos, con sus controles horarios, sus enlaces y su señalización según el reglamento de la FIA, y un copiloto que canta las notas.
+</div>
 
-> En desarrollo activo (v0.9). Se buscan probadores y colaboradores: mira [Colaborar](#colaborar).
+![Earth.Raid: rallies reales en todo el mundo](docs/img/hero.jpg)
 
-![Rally completo en marcha: carnet de ruta, siguiente control y reloj del evento](docs/img/05-rally-time-card.jpg)
+> **En una frase:** Earth.Raid convierte BeamNG.drive en un rally de verdad. Eliges un rally real (Suecia, Canarias, Córdoba…), el juego te lleva a la salida y corres **los mismos tramos, en las mismas carreteras**, con semáforo, copiloto, controles horarios, asistencia y clasificación online.
 
-## Galería
+<div align="center">
+
+### ⬇️ [Descargar Earth.Raid (earth_raid.zip)](https://github.com/Earth-Raid/Earth.Raid/releases/latest/download/earth_raid.zip)
+
+¿Primera vez? Sigue [**Instalar en 4 pasos**](#-instalar-en-4-pasos). Son 10 minutos.
+
+</div>
+
+---
+
+## 📑 Índice
+
+- [¿Qué necesito? (explicado desde cero)](#-qué-necesito-explicado-desde-cero)
+- [Instalar en 4 pasos](#-instalar-en-4-pasos)
+- [Tu primer rally en 6 pantallas](#-tu-primer-rally-en-6-pantallas)
+- [Qué tiene Earth.Raid](#-qué-tiene-earthraid)
+- [Rallies incluidos](#-rallies-incluidos)
+- [El coche Earth.Raid](#-el-coche-earthraid)
+- [Online explicado fácil](#-online-explicado-fácil)
+- [Copiloto y voces](#️-copiloto-y-voces)
+- [Mods recomendados](#-mods-recomendados)
+- [Galería](#-galería)
+- [Preguntas frecuentes y problemas](#-preguntas-frecuentes-y-problemas)
+- [Encontré un fallo](#-encontré-un-fallo)
+- [Añadir tu propio rally](#-añadir-tu-propio-rally)
+- [Hoja de ruta](#️-hoja-de-ruta)
+- [Créditos, licencia y colaborar](#-créditos-licencia-y-colaborar)
+
+---
+
+## 🧩 ¿Qué necesito? (explicado desde cero)
+
+Earth.Raid funciona encima de otras piezas. Si nunca has jugado a BeamNG, esta tabla es todo lo que tienes que saber:
+
+| Pieza | ¿Qué es? | ¿Hace falta? | ¿Cuánto cuesta? |
+|---|---|:---:|---|
+| 🚗 **[BeamNG.drive](https://store.steampowered.com/app/284160/BeamNGdrive/)** | El juego de coches. Su física es tan real que los coches se deforman de verdad al chocar. Se compra en Steam. | ✅ Sí | De pago (Steam) |
+| 🌍 **[BeamNG.Earth](https://github.com/TecnaGamer/BeamNG.Earth)** | Un mod que mete **el planeta entero** en BeamNG: carreteras, montañas y pueblos reales a tamaño real. Es un programa que se abre junto al juego. | ✅ Sí | Gratis |
+| 🏁 **Earth.Raid** (esto) | Pone **los rallies reales** encima de BeamNG.Earth: tramos, salidas, copiloto, cronómetro, asistencia… | ✅ Sí | Gratis |
+| 🌐 **Earth.Raid Online** | Un complemento de BeamNG.Earth para la **clasificación mundial**, tu dorsal, el reto semanal y descargar más rallies. | ⬜ Opcional | Gratis |
+| 👥 **BeamMP** | Un mod para jugar **varios a la vez** en el mismo mapa. Earth.Raid aún no lo usa para rallies (está en pruebas). | ⬜ No | Gratis |
+
+**Ordenador:** el que pide BeamNG.drive (Windows con tarjeta gráfica decente) y conexión a internet, porque BeamNG.Earth descarga el terreno mientras conduces. Se juega con teclado, mando o volante.
+
+---
+
+## 🚀 Instalar en 4 pasos
+
+> [!TIP]
+> Haz los pasos en orden. Si algo no sale, mira [Preguntas frecuentes](#-preguntas-frecuentes-y-problemas).
+
+**1. Compra e instala BeamNG.drive** en [Steam](https://store.steampowered.com/app/284160/BeamNGdrive/). Ábrelo una vez y ciérralo.
+
+**2. Instala BeamNG.Earth.** En su [página de descargas](https://github.com/TecnaGamer/BeamNG.Earth/releases/latest) baja el archivo de tu sistema:
+
+| Tu ordenador | Descarga | Después |
+|---|---|---|
+| Windows | el `.exe` | Con Steam abierto, haz doble clic. Si Windows avisa: *Más información → Ejecutar de todas formas*. Deja abierta la ventana negra. |
+| Linux / Steam Deck | el `.AppImage` | Dale permiso de ejecución y ábrelo con Steam abierto. |
+
+Se abre el juego. Entra en **Conducción libre** y elige el mapa **BeamNG.Earth**.
+
+**3. Instala Earth.Raid.** Elige una forma:
+
+- **Fácil (recomendada):** dentro del juego, pulsa **Esc → BeamNG.Earth → Add-ons → Add from GitHub**, escribe `Earth-Raid/Earth.Raid` y pulsa **Add**. Se instala solo y se actualiza solo.
+- **A mano:** descarga [`earth_raid.zip`](https://github.com/Earth-Raid/Earth.Raid/releases/latest/download/earth_raid.zip) y cópialo **sin descomprimir** a la carpeta de mods (en el juego: menú principal → **Mods** → **Abrir carpeta de mods**). Reinicia el juego.
+
+**4. Juega.** En el mapa de BeamNG.Earth pulsa **Esc → Earth.Raid**. La primera vez sale un **asistente** que en un minuto deja listo tu país, tu copiloto y tu coche.
+
+> [!IMPORTANT]
+> Ten **una sola copia** de Earth.Raid en la carpeta de mods. Si la instalaste por Add-ons **y** a mano, borra una.
+
+---
+
+## 🎬 Tu primer rally en 6 pantallas
+
+| | |
+|:---:|:---:|
+| **1. Eliges el rally.** Esc → Earth.Raid. Arriba salen los que tienes más cerca. | **2. La ficha.** Tramos, mapa y normas. Tramo suelto o rally completo, y en qué sentido. |
+| ![Menú de Earth.Raid con la lista de rallies](docs/img/paso-1-menu.jpg) | ![Ficha del rally con el mapa y los tramos](docs/img/paso-2-ficha.jpg) |
+| **3. La carga.** El juego te lleva a la salida y monta todo detrás de esta pantalla. | **4. Antes de salir.** Eliges copiloto, ayudas, sanciones o el modo hardcore. |
+| ![Pantalla de carga con el logo del rally](docs/img/paso-3-carga.jpg) | ![Pantalla de inicio con los ajustes del copiloto](docs/img/paso-4-inicio.jpg) |
+| **5. La salida.** Morro en la línea y cuenta atrás en el reloj, como en la tele. | **6. ¡A correr!** Copiloto cantando notas, crono, parciales y meta lanzada. |
+| ![Cuenta atrás en la salida del tramo](docs/img/paso-5-salida.jpg) | ![Coche en el tramo con el cronómetro](docs/img/paso-6-tramo.jpg) |
+
+**Teclas útiles:** `Esc` abre el menú · `Mayús + E` sale ya del control o la asistencia (no esperas al reloj) · `R` recupera el coche (+5 s de sanción en el tramo).
+
+---
+
+## ✨ Qué tiene Earth.Raid
 
 | | |
 |---|---|
-| ![Rally Sweden 2027: persecución en el bosque nevado](docs/img/gal-suecia-persecucion.jpg) | ![Rally Sweden 2027: vista aérea del tramo](docs/img/gal-suecia-aerea.jpg) |
-| ![Rally Islas Canarias: curva con barreras y malla](docs/img/gal-canarias-barreras.jpg) | ![Rally Islas Canarias: tramo de montaña junto al mar](docs/img/gal-canarias-aerea.jpg) |
+| 🗺️ **Rallies reales** | Los recorridos publicados por los organizadores, sobre las carreteras reales de BeamNG.Earth. |
+| ⏱️ **Como un rally de verdad** | Control horario (TC) con caseta, salida con reloj y cuenta atrás, meta lanzada, STOP y carné de ruta, con las sanciones del reglamento FIA. |
+| 🔁 **Tramo suelto o rally completo** | Rally completo con enlaces cronometrados, controles horarios, parque de asistencia y resultados. |
+| 🗣️ **Copiloto** | Notas de voz y en pantalla, medidas sobre la carretera real. Voces en español (una de ellas grabada por una persona) y las del juego en inglés. |
+| 🚧 **Montaje completo** | Carteles, vallas, conos, público, ambulancia, cortes de calles y sonido. Los objetos se caen si los tocas. |
+| ❄️ **Nieve y hielo** | Rally Sweden con nevada, agarre de nieve, río helado y neumáticos de clavos. |
+| 👻 **Coche fantasma** | Corre contra tu mejor pasada o la del líder online. |
+| 🌐 **Online** *(opcional)* | Clasificación mundial con bandera y dorsal, reto de la semana y más rallies para descargar. |
+| 🔥 **Modo hardcore** | Sin reparar el coche, sin línea azul ni notas en pantalla: solo la voz del copiloto. |
+| ⤓ **Tus propios rallies** | Importa KMZ, KML, GPX, GeoJSON u OSM, o dibuja tu ruta en Google My Maps. |
+| 🚫 **Sin trampas** | Cambiar de coche en mitad del tramo lo anula. |
 
-## Así se juega
+---
 
-### 1. Los eventos, en el menú de pausa
+## 🏆 Rallies incluidos
 
-Earth.Raid tiene su propia pestaña en el menú de pausa (**Esc → Earth.Raid**), junto a BeamNG.Earth y BeamMP. La lista enseña cada evento con su logo, lugar, campeonato y fechas, cuántos tramos tiene, los kilómetros cronometrados y a qué distancia estás. Desde ahí también se importan rutas y se cambian los ajustes.
+Vienen dentro del mod. Con [Online](#-online-explicado-fácil) puedes descargar más.
 
-![Pestaña Earth.Raid del menú de pausa con la lista de eventos](docs/img/01-pause-menu-events.jpg)
+| Rally | País | Superficie | Tramos |
+|---|:---:|---|:---:|
+| Rally Sweden 2027 (WRC) | 🇸🇪 | ❄️ Nieve y hielo | 9 + shakedown |
+| Rally Islas Canarias – Rally of Spain (WRC) | 🇪🇸 | 🛣️ Asfalto | 9 |
+| 43 Rally Sierra Morena 2026 (ERC) | 🇪🇸 | 🛣️ Asfalto | 7 |
+| 17º Rally de Asturias Histórico – Carlos Sainz Tribute | 🇪🇸 | 🛣️ Asfalto | 6 |
+| Rallye Cristian López 2026 | 🇪🇸 | 🛣️ Asfalto | 5 |
+| Trans Sierra Nevada | 🇪🇸 | 🟫 Tierra | 6 sectores |
+| Rally de Ourense | 🇪🇸 | 🛣️ Asfalto | test |
 
-### 2. La ficha del evento
+---
 
-Resumen del rally, distancias de tramos y enlaces, normas y un mapa con los tramos en rojo y los enlaces en azul (se puede elegir un tramo pulsándolo en el mapa). A la derecha, cada tramo con su dibujo, longitud, superficie, distancia a la salida y tu mejor tiempo.
+## 🚙 El coche Earth.Raid
 
-- **Tramo suelto o rally completo.**
-- **Sentido normal o tramo inverso**: el montaje es el mismo en los dos sentidos.
-- **Iniciar** (viaje con pantalla de carga) o **GPS a la salida** para ir conduciendo.
+Un Hirochi Sunburst del juego con la decoración de Earth.Raid, **tu bandera y tu apodo en la puerta**, tu dorsal en las placas y neumáticos para cada superficie. Sale en el selector de vehículos y en el asistente. Las pegatinas se cambian con el botón **Pegatinas** del menú.
 
-![Ficha del Rally Islas Canarias: resumen, mapa y lista de tramos](docs/img/02-event-sheet.jpg)
+| Asfalto | Tierra | Invierno | Nieve (clavos) | Hielo |
+|:---:|:---:|:---:|:---:|:---:|
+| ![Asfalto](vehicles/sunburst2/earthraid_asfalto.jpg) | ![Tierra](vehicles/sunburst2/earthraid_tierra.jpg) | ![Invierno](vehicles/sunburst2/earthraid_invierno.jpg) | ![Nieve](vehicles/sunburst2/earthraid_nieve.jpg) | ![Hielo](vehicles/sunburst2/earthraid_hielo.jpg) |
 
-### 3. La carga
+---
 
-Al iniciar, reiniciar o abandonar, primero aparece la pantalla de carga y, con ella puesta, pasa todo lo demás: el coche viaja a la zona de salida, BeamNG.Earth carga el terreno y las carreteras, se montan los controles, la salida y el público, y se coloca el coche. Nada se mueve a la vista y las apps de pantalla (minimapa incluido) quedan ocultas hasta que termina.
+## 🌐 Online explicado fácil
 
-![Pantalla de carga con el logo del evento y los pasos de la carga](docs/img/03-loading-screen.jpg)
+**¿Qué es?** Un complemento **opcional** que conecta Earth.Raid a internet. Sin él, el mod funciona igual, pero sin clasificación.
 
-### 4. La pantalla de inicio
+**¿Qué te da?**
 
-Tras la carga, con el coche parado en el box de asistencia o antes del control horario, eliges cómo quieres correr:
+- 🏅 **Clasificación mundial** de cada tramo, con tu bandera y tu dorsal. Dos tablas: **Stock** (coches de rally del juego sin tocar) y **Open** (cualquier coche).
+- 🔢 **Tu dorsal**: el número más bajo libre, o el que elijas si nadie lo tiene.
+- 📅 **Reto de la semana**: un tramo distinto cada lunes para todos.
+- 👻 **Fantasma del líder**: corre contra la mejor pasada del mundo.
+- ⤓ **Más rallies**: busca y descarga rallies del servidor con un clic.
+- 🐞 **Enviar fallos** directamente desde el juego.
 
-- **Copiloto**: voz (los copilotos del juego y el copiloto en español que trae el mod), antelación de las notas, notas visuales y notas prudentes (un grado más cerradas).
-- **Pantalla y líneas**: la trazada del mod Racing Line en vez de la línea azul del GPS.
-- **Sanciones**: salida en falso y penalización al recuperar el coche.
-- **Modo hardcore**: sin reparar ni restablecer el coche, sin líneas, sin notas en pantalla ni minimapa; solo la voz del copiloto y el HUD mínimo.
+**¿Por qué es un programa aparte?** El juego no deja que los mods salgan a internet. El complemento es un pequeño programa que BeamNG.Earth abre por ti y hace de puente.
 
-![Pantalla de inicio: resumen del rally y ajustes del copiloto, sanciones y modo hardcore](docs/img/04-start-screen.jpg)
+**Activarlo en 3 pasos:**
 
-### 5. El rally
+1. En el juego: **Esc → BeamNG.Earth → Add-ons → Add from GitHub**, escribe `Earth-Raid/Earth.Raid-Online` → **Install** → **Start**. Marca **Start with BeamNG.Earth** para que se abra siempre.
+2. **Esc → Earth.Raid → Ajustes → Online**: actívalo. Debe poner **Conectado**.
+3. Escribe tu **apodo** (y, si quieres, tu país y tu dorsal). A partir de ahí, tus tiempos se envían solos al terminar cada tramo.
 
-La interfaz es la del modo rally del propio juego, alimentada con los datos del evento real:
+![Rallies online para descargar](docs/img/online-rallies.jpg)
 
-- **Reloj del evento, tu tiempo e instrucciones**: a qué control tienes que llegar y entre qué minutos, con 10 s de penalización por cada minuto de adelanto o retraso.
-- **Siguiente control**: distancia y límite de velocidad del enlace.
-- **Carnet de ruta (Time Card)**: hora prevista, hora real y estado de cada control, tiempo de cada tramo, total y penalizaciones.
-- **Parque de asistencia** con boxes y el TC0 a la salida; se puede salir antes con *Skip Clock* (Mayús+E).
+**¿Y mis datos?**
 
-En el tramo: control horario con parada, colocación en la línea de salida, cuenta atrás en el reloj LED, crono con parciales, meta lanzada y control STOP.
+- **Sin cuentas, sin correo y sin contraseña.** Solo un apodo que eliges tú.
+- Tu identidad es una clave secreta que se guarda **solo en tu PC**.
+- Se envía: tu apodo, país, dorsal, los tiempos, el coche y la pasada (para el fantasma y para comprobar que es limpia). Para «rallies cerca de ti» se manda tu posición **redondeada a unos 10 km**.
+- Cuando quieras: **Ajustes → Borrar mis datos online**.
 
-## Qué hace
+![Clasificación online con banderas y dorsales](docs/img/online-clasificacion.jpg)
 
-- **Catálogo de eventos** cerca de donde estás, con radio configurable y filtros por país, tipo, categoría, superficie y estado (en curso, próximos, celebrados).
-- **Tramo suelto o rally completo**: enlaces entre tramos con su tiempo asignado, controles horarios (TC) con carnet de ruta, penalizaciones, asistencia y resultados. Solo un evento a la vez: para empezar otro hay que abandonar el que está en marcha.
-- **Montaje estándar en todos los tramos**, el mismo en los dos sentidos (el tramo inverso usa los mismos objetos):
-  - **TC y STOP:** aviso amarillo, cartel rojo y puesto de control a 150 m de la línea, con carpa, mesa, silla, reloj LED para fichar, luz de noche y generador.
-  - **Salida y meta:** carteles a ambos lados de los sensores, semáforo con reloj y cuenta atrás, líneas pintadas con spray de borde a borde y fin de zona.
-  - **Zonas de seguridad:** aviso de meta lanzada a 100 m, tablillas 3-2-1, radio y punto médico. La ambulancia nunca estorba: si junto al punto sale una calle, esa calle se corta y dentro van la ambulancia y la carpa del comisario; si no, aparca fuera de la calzada (y si no cabe, no se pone).
-  - **Ambiente:** vallas publicitarias en fila (una tras otra, con hueco donde hay un árbol o sale una calle), público, sonido, cortes de calles en los cruces y pacas en las escapatorias.
-  - **Regla fija:** nada en la calzada salvo conos en el eje.
-- **Trazados corregidos solos**: zigzags de líneas dibujadas a mano, archivos mal georreferenciados (desplazados de la carretera) y ganchos al principio o al final que dejarían la salida mirando al revés.
-- **Copiloto**: notas visuales y de voz. Las curvas se vuelven a medir sobre la carretera real mientras conduces.
-- **Objetos con física cerca del coche**: carteles, conos y cintas se caen o se rompen al tocarlos, como en los rallies del juego.
-- **Importar rutas** desde el menú (⤓ Importar):
-  - **Formatos:** KMZ, KML, GPX, GeoJSON y OSM XML, con su logo, un enlace a la fuente y la ficha del evento.
-  - **Reconocimiento automático:** tramos, pasadas, enlaces, controles, meta lanzada, STOP, radios, saltos y chicanes, por los nombres que usan los mapas de los organizadores.
-- **Parque de asistencia con vida**: un par de coches de rally aparcados en los boxes vecinos al tuyo, de asfalto o de tierra según el rally.
-- **Tráfico de la zona**: en los enlaces y en conducción libre, el tráfico del juego lleva más coches de la parte del mundo donde estás (en Europa, más alemanes, franceses e italianos y versiones europeas; en Norteamérica, más americanos; en Asia, más japoneses). Se apaga en Ajustes.
-- **Sin trampas**: cambiar de vehículo durante un tramo lo anula.
-- **Circuitos cerrados** con parrilla, vueltas configurables y resultado por vuelta.
-- **Nieve y hielo** en los rallies de invierno (Rally Sweden): nevada, agarre de nieve, río helado y puente de madera en el shakedown.
-- **Earth.Raid Online** *(beta, opcional)*: con el complemento [Earth.Raid-Online](https://github.com/Earth-Raid/Earth.Raid-Online) el menú busca rallies en el servidor del mod (por país, año, superficie o cerca de ti), los instala con un clic y los enseña en «Actividades cercanas» y en el mapa grande del juego.
-- **Clasificación online** *(beta)*: tus tiempos se envían al terminar el tramo, sin cuentas ni correo (un apodo y listo). Tablas **Stock** (los coches de rally del juego, sin modificar) y **Open** (todo lo demás, con filtro por coche); las pasadas se validan solas.
-- **Ver en el mapa**: desde la ficha de un evento se abre el mapa 3D de BeamNG.Earth en la zona del rally.
+---
 
-## Requisitos
+## 🗣️ Copiloto y voces
 
-- BeamNG.drive 0.40 o posterior.
-- BeamNG.Earth, con su nivel cargado. Earth.Raid usa su API de complementos: posición real, GPS, teletransporte y lugares.
+Elige la voz en el asistente, en la pantalla de salida o en **Ajustes**. Si tu juego está en español y no has elegido ninguna, empiezas con el copiloto en español.
 
-## Instalar
+| Voz | Idioma | Notas |
+|---|---|---|
+| **Copiloto en español (Piper)** | 🇪🇸 | Voz generada con IA. Tiene todas las notas. |
+| **Xpectro99** *(experimental)* | 🇪🇸 | **Voz real** de [@xpectro99](https://www.instagram.com/xpectro99/), con su permiso. Por ahora 52 notas: las que no tiene, no las dice. |
+| Copilotos del juego | 🇬🇧 🇺🇸 | Alex Kihurani, dirtwheel, HighDef… |
 
-**Desde BeamNG.Earth (recomendado):** menú de pausa → BeamNG.Earth → **Add-ons** → *Add from GitHub* → `Earth-Raid/Earth.Raid` → **Add**. Se instala el `earth_raid.zip` de la última release.
+¿Otra voz o idioma? Traduce `tools/voicepack/es.json` y usa `tools/voicepack/make_voicepack.py`.
 
-**Versiones:** la **estable** (rama `main`, release normal) es la que instala Add-ons y la que se recomienda a los jugadores. La **beta** (rama `beta`, *pre-release* `vX.Y.Z-beta.N`) es para desarrolladores y probadores: descárgala a mano desde Releases.
+---
 
-**Eventos incluidos** (en `earthRaid/packs/`):
+## 🧰 Mods recomendados
 
-| Evento | Tramos |
+No son obligatorios. Bájalos de la web oficial de BeamNG (**Subscribe**, o **Download** y copia el `.zip` sin descomprimir a la carpeta de mods). Earth.Raid los **activa solo** si los encuentra. Puedes ver su estado en **Ajustes → Mods recomendados**.
+
+| Mod | Para qué |
 |---|---|
-| 43 Rally Sierra Morena 2026 (ERC / S-CER) | 7 |
-| Rally Islas Canarias – Rally of Spain (WRC) | 8, más shakedown y test |
-| 17º Rally de Asturias Histórico – Carlos Sainz Tribute | 6 |
-| Rallye Cristian López 2026 | 4 |
-| Trans Sierra Nevada | 16 sectores y rutas |
-| Rally de Ourense (S-CER) | solo el test |
-| Rally Sweden 2027 (WRC), con nieve y hielo | 9, más shakedown |
+| [Racing Line Mod](https://www.beamng.com/resources/racing-line-mod.39806/) | Dibuja la trazada ideal dentro del tramo. |
+| [Hands on the Wheel](https://www.beamng.com/threads/hands-on-the-wheel-driver-immersion-mod-beta-0-5-0.111759/) | Manos en el volante y **tu copiloto sentado a tu lado**. |
+| [EnvyFFB](https://www.beamng.com/resources/envyffb-drift-force-feedback.40147/) | Force feedback más real si juegas con volante. |
+| [Realistic Headlights & Fogs V2](https://www.beamng.com/resources/realistic-headlights-fogs-v2.38672/) | Faros de verdad para los tramos de noche. |
+| [Smoke Dust FX](https://www.beamng.com/resources/smoke-dust-fx.39628/) | Polvo y humo realistas en tierra. |
 
-Puedes añadir más desde el menú (⤓ Importar).
+---
 
-**A mano:**
-1. Descarga `earth_raid.zip` de [Releases](https://github.com/Earth-Raid/Earth.Raid/releases) (o créalo con `tools/package.sh`).
-2. Cópialo **tal cual, sin descomprimir**, a `<carpeta de usuario de BeamNG>/current/mods/`.
-   - El zip debe tener `lua/`, `ui/`, `scripts/`… en su raíz. Un zip con una carpeta dentro (p. ej. `raid-earth/lua/…`, el que da *Code → Download ZIP* de GitHub) **no funciona**: el mod sale en la lista pero no aparece el menú.
-3. Entra en BeamNG.Earth y abre **Esc → Earth.Raid**. Si quieres un atajo, asígnalo en Opciones → Controles → «Earth.Raid: open the events menu».
-4. Ten **una sola copia**: si instalaste desde Add-ons (`earth_raid-1.zip`) y además a mano (`earth_raid.zip`), borra una. Dos copias a la vez se pisan.
+## 📸 Galería
 
-## Copiloto y voces
-
-- **Dentro del mod:** el **Copiloto en español (Piper)** (voz neuronal generada con [Piper](https://github.com/rhasspy/piper), modelo `es_ES-davefx-medium`, a partir de `tools/voicepack/es.json`). Va en el propio `earth_raid.zip` de cada release (y guardada en el repositorio): no hay que instalar nada más. Si tenías el antiguo `earth_raid_voice_es.zip`, puedes borrarlo.
-- **Voz real, también dentro del mod:** la de **xpectro99** (Instagram [@xpectro99](https://www.instagram.com/xpectro99/)), de su pack *Rally Copilot Spanish* para Assetto Corsa ([Overtake](https://www.overtake.gg/downloads/csp-rallycopilot-spanish-español-voz-real.80899/)): 52 grabaciones reales (experimental), usadas con permiso explícito del autor; solo suenan sus notas reales, sin mezclarla con otra voz: las que aún no tiene no se dicen, y se irán añadiendo. Elígela como «Xpectro99». No hace falta descargarla aparte; si ya tienes el mod de voz independiente, no hay conflicto (mismos archivos y rutas). Créditos en [CREDITS.md](CREDITS.md).
-- **Los del juego:** cualquier copiloto de BeamNG.drive (Alex Kihurani, dirtwheel, HighDef…) aparece también en el selector.
-- **Otras voces o idiomas:** traduce `es.json` y ejecuta `tools/voicepack/make_voicepack.py` (Piper, voces de Windows o espeak-ng). Cualquier voicepack con el formato del juego aparece en la pantalla de inicio → Copiloto.
-
-## Mods recomendados (para una mejor experiencia)
-
-No son obligatorios, pero con ellos el rally se vive mucho mejor. **Paso a paso:**
-
-1. Entra en cada enlace de la tabla (es la web oficial de BeamNG).
-2. Pulsa **Subscribe** (se instala solo) o **Download** (se descarga un `.zip`).
-   - Si lo descargas, copia ese `.zip` **tal cual, sin descomprimir**, a tu carpeta de mods: `Documentos\BeamNG.drive\<versión>\mods` (o abre el juego → menú principal → **Mods** → **Abrir carpeta de mods**).
-3. Abre el juego. **Earth.Raid activa solo** los mods recomendados que encuentre descargados (si no quieres, apágalo en Earth.Raid → Ajustes → «Activar solos los mods recomendados descargados»).
-4. Para comprobarlo: Earth.Raid → Ajustes → **Mods recomendados**: cada uno dice *activado*, *descargado* o *no instalado*.
-
-| Mod | Para qué sirve |
+| | |
 |---|---|
-| [Racing Line Mod](https://www.beamng.com/resources/racing-line-mod.39806/) | Dibuja la trazada ideal **dentro del tramo** (de la salida a la meta), en lugar de la línea azul del GPS. Fuera del tramo (hacia el control horario y hacia la salida) siempre se usa la línea azul del GPS del juego. Se puede apagar en los ajustes; si no lo tienes, verás la línea azul. |
-| [Hands on the Wheel](https://www.beamng.com/threads/hands-on-the-wheel-driver-immersion-mod-beta-0-5-0.111759/) | Pone las manos del piloto en el volante (vista interior más real). |
-| [EnvyFFB](https://www.beamng.com/resources/envyffb-drift-force-feedback.40147/) | Force feedback del volante más realista (si juegas con volante). |
-| [Realistic Headlights & Fogs V2](https://www.beamng.com/resources/realistic-headlights-fogs-v2.38672/) | Faros y antinieblas realistas: imprescindible en tramos de noche. |
-| [Smoke Dust FX](https://www.beamng.com/resources/smoke-dust-fx.39628/) | Humo y polvo realistas, sobre todo en tramos de tierra. |
+| ![Rally Sweden: el coche naranja en la nieve](docs/img/gal-suecia-nieve.jpg) | ![Tramo de tierra con el coche blanco](docs/img/gal-tierra.jpg) |
+| ![Tramo de asfalto entre olivos](docs/img/gal-sierra-nevada.jpg) | ![Sierra Morena desde el aire](docs/img/gal-cordoba-aerea.jpg) |
+| ![Rally Sweden de noche desde el dron](docs/img/gal-suecia-noche.jpg) | ![Pasada por un pueblo de tierra](docs/img/gal-tierra-pueblo.jpg) |
+| ![Rally Sweden: persecución en el bosque nevado](docs/img/gal-suecia-persecucion.jpg) | ![Rally Islas Canarias: curva con barreras](docs/img/gal-canarias-barreras.jpg) |
 
-**Idioma:** Earth.Raid usa el idioma del juego (por ahora español o inglés).
+---
 
-**Superficies:** cada tramo lleva su superficie FIA: asfalto, tierra (grava), nieve o mixto. Al importar una ruta, elígela en el formulario o déjala en *Automática* (se lee de los nombres: «tierra», «grava», «nieve»...). En pistas y caminos de tierra que el juego no tiene como carretera, el propio trazado del tramo cuenta como calzada, así que no se pone nada encima.
+## ❓ Preguntas frecuentes y problemas
 
-## Añadir un rally
+<details>
+<summary><b>No veo la pestaña Earth.Raid en el menú</b></summary>
 
-Menú → **⤓ Importar** → **Abrir la carpeta**. Crea una carpeta por evento dentro de `settings/earthRaid/import/`:
+- Tienes que estar en el **mapa BeamNG.Earth** (Conducción libre → BeamNG.Earth).
+- El zip debe estar **sin descomprimir** en la carpeta de mods. El *Code → Download ZIP* de GitHub **no sirve**: usa el de [Releases](https://github.com/Earth-Raid/Earth.Raid/releases/latest).
+- Comprueba que no tienes **dos copias** (`earth_raid.zip` y `earth_raid-1.zip`).
+</details>
+
+<details>
+<summary><b>Online dice «Companion no encontrado»</b></summary>
+
+Abre **Esc → BeamNG.Earth → Add-ons** y pulsa **Start** en *Earth.Raid Online*. Si no aparece, instálalo como en [Online explicado fácil](#-online-explicado-fácil).
+</details>
+
+<details>
+<summary><b>El copiloto habla en inglés</b></summary>
+
+Elige otra voz en la pantalla de salida o en **Ajustes → Copiloto**. El cambio se aplica al momento, también con el tramo ya montado.
+</details>
+
+<details>
+<summary><b>Va lento o a tirones</b></summary>
+
+En **Ajustes → Rendimiento** pon *Bajo*, y quita *Ambiente* si hace falta. BeamNG.Earth también tiene sus ajustes de calidad.
+</details>
+
+<details>
+<summary><b>Quiero cambiar de rally pero hay uno montado</b></summary>
+
+Solo hay un evento a la vez. Pulsa **Abandonar** en el menú y después elige el nuevo.
+</details>
+
+<details>
+<summary><b>¿Puedo jugar con amigos?</b></summary>
+
+Cada uno corre en su juego y os comparáis en la **clasificación online** y el **reto semanal**. Los rallies multijugador con BeamMP están en pruebas.
+</details>
+
+---
+
+## 🐞 Encontré un fallo
+
+1. En el juego: **Esc → Earth.Raid → 🐞 Informe**.
+2. Cuenta qué pasó y qué esperabas.
+3. Pulsa **Enviar** (con Online activado) o **Solo copiar** y pégalo en [un fallo nuevo en GitHub](https://github.com/Earth-Raid/Earth.Raid/issues/new/choose).
+
+El informe lleva las versiones, los mods, el tramo y el registro, **sin tu nombre de usuario ni correos**. ¿Quieres probar versiones antes que nadie? Mira [docs/PROBADORES.md](docs/PROBADORES.md).
+
+---
+
+## ⤓ Añadir tu propio rally
+
+**Esc → Earth.Raid → ⤓ Importar → Abrir la carpeta**, y crea una carpeta por rally dentro de `settings/earthRaid/import/`:
 
 ```
-settings/earthRaid/import/rally-islas-canarias/
-  50RICv2.kmz              ← uno o varios archivos de ruta (KMZ, KML, GPX, GeoJSON, OSM)
-  Sunday_Test_-_Ingenio.kmz
-  logo.png                 ← opcional
-  event.json               ← opcional: la ficha (también se edita desde el menú)
+settings/earthRaid/import/mi-rally/
+  ruta.kmz         ← uno o varios archivos (KMZ, KML, GPX, GeoJSON, OSM)
+  logo.png         ← opcional
+  event.json       ← opcional: la ficha (también se edita desde el menú)
 ```
 
-`event.json`:
+Lo más fácil: dibuja cada tramo como una línea en **Google My Maps** y exporta el KML. Las líneas que se llaman «Enlace…» son enlaces y un punto llamado «Asistencia» marca el parque.
+
+<details>
+<summary>Ejemplo de <code>event.json</code></summary>
 
 ```json
 {
@@ -169,46 +311,53 @@ settings/earthRaid/import/rally-islas-canarias/
   "dates": "2027-05-06/2027-05-09",
   "country": "es",
   "championship": "WRC",
-  "organizer": "CD Todo Sport",
   "surface": "asphalt",
   "link": "https://rallyislascanarias.com/"
 }
 ```
+</details>
 
-Lo que no rellenes se deduce del archivo: el nombre, los tramos y sus pasadas, los enlaces y el parque de asistencia. Para una ruta propia basta con dibujar las líneas en Google My Maps y exportar el KML. Cada línea es un tramo; las que se llaman «Enlace…» o «A -> B» son enlaces, y un punto llamado «Asistencia» marca el parque.
+> [!NOTE]
+> Los recorridos pertenecen a sus organizadores. Importa solo lo que tengas derecho a usar: archivos publicados por el organizador para descargar, o tus propias rutas.
 
-**Sobre los datos:** los recorridos pertenecen a sus organizadores. Importa solo lo que tengas derecho a usar (archivos publicados por el organizador para descargar, o rutas propias). Las carreteras, edificios y lugares que se ven en el juego vienen de BeamNG.Earth (OpenStreetMap, Overture, etc.) con sus licencias.
+---
 
-## Estructura
+## 🛣️ Hoja de ruta
+
+- 🔎 Búsqueda automática de rallies de todo el mundo con información pública.
+- 🏜️ Raids y Dakar con roadbook, y regularidad.
+- 👥 Rallies multijugador con BeamMP: salida cada minuto y tabla del evento *(en pruebas)*.
+- 🎥 Repeticiones con cámaras de pista, como en la tele.
+- 🌍 Más rallies de Europa y del resto del mundo.
+
+---
+
+## 🤝 Créditos, licencia y colaborar
+
+- **Créditos** (voces, letra, banderas, mods compatibles): [CREDITS.md](CREDITS.md).
+- **Licencia:** código [MIT](LICENSE). Los recorridos, nombres y logos de cada rally son de sus organizadores. BeamNG.drive es de BeamNG GmbH; Earth.Raid no tiene relación oficial con ellos ni con los organizadores.
+- **Colaborar:** abre una [incidencia](https://github.com/Earth-Raid/Earth.Raid/issues) contando la idea, sigue las [normas del montaje](docs/normas.md) y trabaja sobre la rama `beta`.
+
+<details>
+<summary><b>Para desarrolladores: estructura del código y versiones</b></summary>
+
+**Versiones:** la **estable** (rama `main`) es la que instala Add-ons. La **beta** (rama `beta`, *pre-release* `vX.Y.Z-beta.N`) es para probadores.
 
 | Carpeta | Contenido |
 |---|---|
-| `lua/ge/extensions/earthRaid/` | La lógica: `main` (menú, catálogo, importación), `loader` (pantalla de carga), `stage` (fases del tramo), `rally` (rally completo), `servicepark` (parque de asistencia), `dressing` (montaje de objetos), `props` y `phys` (objetos del juego, con y sin física), `clean` (limpieza de trazados), `pacenotes` (notas), `importer` (formatos de mapas), `startclock` (reloj LED), `vhud` (interfaz de rally del juego), `guard` (sin trampas), `audit` (auditoría de tramos), `settings`… |
-| `ui/` | El menú, la pantalla de carga y la de inicio (Vue) y la app del HUD. |
-| `settings/ui_apps/layouts/` | Las pantallas de rally (tramo, enlace y hardcore). |
-| `earthRaid/packs/` | Los eventos que trae el mod. Los que importa cada jugador van a `settings/earthRaid/packs/imported/`. |
-| `art/` | Sonidos de ambiente y prefabs de vallas. |
-| `tools/catalog/` | Scripts para construir paquetes de eventos fuera del juego. |
-| `tools/voicepack/` | El generador de voces de copiloto. |
-| `docs/` | Normas del montaje, plan de BeamMP y capturas. |
+| `lua/ge/extensions/earthRaid/` | La lógica: `main` (menú, catálogo, importación), `loader` (carga), `stage` (tramo), `rally` (rally completo), `servicepark`, `dressing` (montaje), `pacenotes`, `importer`, `startclock`, `vhud`, `guard`, `ghost`, `online`… |
+| `ui/` | Menú, pantalla de carga, de inicio y asistente (Vue). |
+| `earthRaid/packs/` | Los rallies que trae el mod. |
+| `vehicles/` | El coche Earth.Raid. |
+| `online/` | El companion y el servidor de Earth.Raid Online. |
+| `tools/` | Empaquetado, comprobaciones, catálogo y generador de voces. |
+| `docs/` | Normas del montaje, probadores y capturas. |
+</details>
 
-## Hoja de ruta
+<div align="center">
 
-- **Búsqueda automática de rallies de todo el mundo** con la información pública disponible: calendarios, recorridos publicados por los organizadores y datos abiertos. Es la parte en la que más ayuda hace falta.
-- **Mapas de rallies (rally-maps.com):** solo con el permiso de su responsable, que se pedirá antes de nada.
-- **Más eventos:** raids y el Dakar, con navegación por roadbook, y regularidad a velocidad media impuesta.
-- **Eventos en línea con BeamMP** *(en pruebas)*: varios pilotos en el mismo servidor, salida por orden cada minuto como en un rally real y tabla del evento.
-- **Repeticiones y cámaras de pista** para ver tus pasadas como en la tele.
-- **Más contenido:** más rallies de Europa y del resto del mundo, grabaciones reales de público.
+**Si te gusta, dale una ⭐ al repositorio y compártelo.**
 
-## Licencia
+[YouTube](https://www.youtube.com/@EarthRaidMod) · [X](https://x.com/EarthRaidMod) · [Instagram](https://www.instagram.com/earthraidmod/)
 
-Código bajo licencia [MIT](LICENSE). Los recorridos, nombres y logos de cada rally pertenecen a sus organizadores; importa y distribuye solo lo que tengas derecho a usar.
-
-## Colaborar
-
-Las incidencias y las propuestas son bienvenidas en *Issues*. Para enviar código:
-
-1. Abre una incidencia contando qué quieres cambiar.
-2. Sigue las [normas del montaje](docs/normas.md): son las que mantienen todos los tramos con la misma calidad.
-3. Trabaja sobre la rama `beta` y prueba en el juego. Revisa el registro (`beamng.log`) buscando avisos de `earthRaid`.
+</div>
