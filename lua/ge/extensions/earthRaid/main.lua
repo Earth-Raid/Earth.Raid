@@ -705,6 +705,27 @@ local function freezeCar(on)
   local v = getPlayerVehicle and getPlayerVehicle(0) or be:getPlayerVehicle(0)
   if v then pcall(function() v:queueLuaCommand('controller.setFreeze(' .. (on and 1 or 0) .. ')') end) end
 end
+-- (7-dic) Créditos de datos de BeamNG.Earth (texto abajo a la izquierda): BeamNG.Earth los oculta en el menú de pausa,
+-- la carga y los mapas, pero no conoce nuestras pantallas (earthRaid, earthRaidStart), cuyos paneles semitransparentes
+-- los dejan ver por debajo. Mientras una está abierta se apagan; al salir vuelven como estaban (su ajuste manda).
+local OUR_ROUTES = { earthRaid = true, earthRaidStart = true }
+local creditsHeld = nil   -- el `enabled` que tenían, mientras los tenemos apagados
+local function creditsHide(on)
+  local c = package.loaded['beamngEarth/credits']
+  if not c then return end
+  if on and creditsHeld == nil then
+    creditsHeld = c.enabled
+    c.enabled = false
+  elseif not on and creditsHeld ~= nil then
+    if c.enabled == false then c.enabled = creditsHeld end
+    creditsHeld = nil
+  end
+end
+function M.onUiChangedState(toState)
+  local name = type(toState) == 'table' and (toState.name or toState.state) or toState
+  pcall(creditsHide, OUR_ROUTES[tostring(name)] == true)
+end
+
 local function navigate(route)
   local r = rawget(_G, 'ui_router')
   if r and r.navigate then return pcall(r.navigate, route) end
@@ -2619,7 +2640,7 @@ function M.onBeamNGEarthTeleported()
 end
 function M.onBeamNGEarthAddonOptions() readOptions() end
 function M.onBeamNGEarthRebased() stage.onRebased() end
-function M.onExtensionUnloaded() pcall(online.setEnabled, false) pcall(loadMute, false) pcall(guard.release) pcall(regiontraffic.uninstall) rally.stop() stage.stop() end
+function M.onExtensionUnloaded() pcall(creditsHide, false) pcall(online.setEnabled, false) pcall(loadMute, false) pcall(guard.release) pcall(regiontraffic.uninstall) rally.stop() stage.stop() end
 -- el menú de recuperación del juego: «poner de pie» es un volcado (flip), lo demás una recuperación
 local flipAt = -10
 function M.onRecoveryPromptButtonPressed(id)
