@@ -16,6 +16,7 @@
             <button v-if="onlineOn" class="xbtn imp" @click="openOnline" :title="t('onlTitle')">🌐 {{ t("onlBtn") }}</button>
             <button class="xbtn" @click="call('uiReload')" :title="t('reload')">↻</button>
             <button class="xbtn" @click="call('uiStickerEditor')" :title="t('stickersTitle')">🏷 {{ t("stickers") }}</button>
+            <button class="xbtn" @click="call('uiBugReport')" :title="t('bugReportTitle')">🐞 {{ t("bugReport") }}</button>
             <button class="xbtn" @click="close" :title="t('close')">✕</button>
           </header>
 

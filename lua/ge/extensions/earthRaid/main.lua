@@ -739,6 +739,17 @@ function M.uiOpen()
   navigate('earthRaid')
   M.publishState()
 end
+-- (7-dic) botón «Informe de fallo»: copia versiones, mods, ajustes, el tramo y el registro (report.lua)
+function M.uiBugReport()
+  local text, err = require('earthRaid/report').copy()
+  local es = spanish()
+  local msg = text and (es and 'Informe copiado al portapapeles (también en settings/earthRaid/informe.txt). Pégalo en tu mensaje o en GitHub.'
+    or 'Report copied to the clipboard (also in settings/earthRaid/informe.txt). Paste it in your message or on GitHub.')
+    or ((es and 'No se pudo crear el informe: ' or 'Could not build the report: ') .. tostring(err))
+  pcall(function() guihooks.trigger('toastrMsg', { type = text and 'success' or 'error', title = 'Earth.Raid', msg = msg, config = { timeOut = 6000 } }) end)
+  return text ~= nil
+end
+
 function M.toggleMenu() if U.open then M.uiClose() else M.uiOpen() end end
 function M.uiClose() U.open = false navigate('play') end
 function M.uiState() U.open = true M.publishState() end
