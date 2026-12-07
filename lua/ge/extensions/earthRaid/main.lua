@@ -1931,9 +1931,21 @@ end
 function M.onVehicleSpawned(vid)
   local v = be:getPlayerVehicle(0)
   if not (v and v:getID() == vid) then return end
+  M.liveryRetry()
+end
+
+-- (7-dic, el usuario: «veo la skin del coche naranja sin las pegatinas») al arrancar el juego el coche aparece mientras
+-- carga el mapa y un solo intento a los 0,5 s podía quedarse sin efecto (el material se recarga después). Se repite a los
+-- 0,5, 3 y 8 s, y también al terminar de cargar el mapa. MARK:livery-retry
+function M.liveryRetry()
+  S.liveryJob = (S.liveryJob or 0) + 1
+  local id = S.liveryJob
   pcall(function() core_jobsystem.create(function(job)
-    job.sleep(0.5)
-    pcall(function() require('earthRaid/livery').apply(nil) end)
+    for _, wait in ipairs({ 0.5, 2.5, 5 }) do
+      job.sleep(wait)
+      if S.liveryJob ~= id then return end
+      pcall(function() require('earthRaid/livery').apply(nil) end)
+    end
   end, 1) end)
 end
 
@@ -2587,6 +2599,7 @@ function M.isEarthLevel()
 end
 function M.onClientPostStartMission()
   S.earthLevel = M.isEarthLevel()
+  pcall(M.liveryRetry)
   if not S.earthLevel then
     pcall(M.uiCancelStage)
     pcall(guide.restoreAll)
