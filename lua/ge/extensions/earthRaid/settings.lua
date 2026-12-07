@@ -27,8 +27,9 @@ M.DEFAULTS = {
   notesSafe = false,             -- notas prudentes: cada curva un grado más cerrada
   startHour = -1,                -- (26-nov) hora del rally al empezar: -1 la del juego; 0..23 esa hora (no obligar a correr de noche)
   online = false,                -- (4-dic) Earth.Raid Online: conectar con el companion (opt-in; nada se envía si está apagado)
-  performance = 'auto',
-  country = '',                  -- (6-dic) país del jugador (ISO de 2 letras): su bandera en la puerta del coche y en la clasificación          -- objetos con física (phys.lua): auto (según la calidad de BeamNG.Earth), low, medium, high
+  performance = 'auto',          -- objetos con física (phys.lua): auto (según la calidad de BeamNG.Earth), low, medium, high
+  country = '',                  -- (6-dic) país del jugador (ISO de 2 letras): su bandera en la puerta del coche y en la clasificación
+  welcomeDone = false,           -- (7-dic) asistente de primera vez visto (Ajustes > «Asistente de inicio» lo vuelve a abrir)
 }
 M.ENUMS = { performance = { auto = true, low = true, medium = true, high = true } }
 M.NUMBERS = { radiusKm = { 5, 20000 }, notesLeadS = { 2, 9 }, startHour = { -1, 23 } }

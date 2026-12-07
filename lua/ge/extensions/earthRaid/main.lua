@@ -750,6 +750,16 @@ function M.uiBugReport()
   return text ~= nil
 end
 
+-- (7-dic) asistente: poner el coche Earth.Raid (configuración asfalto, tierra, invierno, nieve o hielo)
+local CARS = { asfalto = true, tierra = true, invierno = true, nieve = true, hielo = true }
+function M.uiSpawnCar(id)
+  if not CARS[id] or stage.active() or rally.active() then return false end
+  local cfg = 'vehicles/sunburst2/earthraid_' .. id .. '.pc'
+  local veh = be:getPlayerVehicle(0)
+  if veh then core_vehicles.replaceVehicle('sunburst2', { config = cfg }) else core_vehicles.spawnNewVehicle('sunburst2', { config = cfg }) end
+  return true
+end
+
 function M.toggleMenu() if U.open then M.uiClose() else M.uiOpen() end end
 function M.uiClose() U.open = false navigate('play') end
 function M.uiState() U.open = true M.publishState() end

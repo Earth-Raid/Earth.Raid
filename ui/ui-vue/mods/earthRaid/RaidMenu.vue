@@ -276,6 +276,8 @@
     </template>
 
     <!-- ===================== importar una ruta (KMZ, KML, GPX, GeoJSON, OSM) ===================== -->
+    <!-- (7-dic) asistente de primera vez -->
+    <Welcome v-if="s && s.settings && s.settings.welcomeDone === false && !s.stageActive && !s.rallyActive" />
     <div v-if="s && s.importOpen" class="impov" @keydown.esc.stop="call('uiImportOpen', false)">
       <section class="panel impbox">
         <header class="ttl">
@@ -415,6 +417,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue"
 import { useEvents } from "@/services/events"
 import RouteArt from "./RouteArt.vue"
 import StageMap from "./StageMap.vue"
+import Welcome from "./Welcome.vue"
 import { state, call, onState, typing, list, t, dist, km, clock, flag, dates } from "./store.js"
 
 const events_ = useEvents()

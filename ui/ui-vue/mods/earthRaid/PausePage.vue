@@ -89,6 +89,8 @@
         </select>
       </div>
       <p class="dim small">{{ t("countryHelp") }}</p>
+      <!-- (7-dic) volver a abrir el asistente de primera vez -->
+      <div class="erp-nick"><button class="erp-chip" @click="call('uiSetSetting', 'welcomeDone', false); call('uiOpen')">🧭 {{ t("wzOpen") }}</button></div>
       <!-- (5-dic, F3b) clasificaciones online: el apodo (sin él no se envía nada) y borrar mis datos -->
       <template v-if="set.online && onl.state === 'ready'">
         <div class="erp-nick">
