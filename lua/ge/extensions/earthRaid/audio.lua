@@ -18,6 +18,21 @@ end
 
 function M.setPack(dir) M.PACK = dir meta = nil end
 
+-- (7-dic, fallo de un probador: eligió a Xpectro99 en la pantalla de salida y le habló en inglés) el copiloto se puede
+-- cambiar con el tramo ya montado (pantalla de salida, pausa, menú del juego): antes solo se leía al montar el tramo y
+-- seguía la voz anterior (por defecto, la inglesa). Ahora se comprueba antes de cada frase: si cambió, se usa la nueva
+local curId = nil
+local function sync()
+  local ok, st = pcall(require, 'earthRaid/settings')
+  if not ok or not st then return end
+  local ok2, id = pcall(function() return tostring(st.get().voicepack) end)
+  if not ok2 or id == curId then return end
+  curId = id
+  local ok3, dir = pcall(st.voiceDir)
+  if ok3 and dir and dir ~= M.PACK then M.setPack(dir) end
+end
+M.sync = sync
+
 -- Si el voicepack elegido no tiene una nota (Clover, el gato del juego, solo trae 12), se dice con la voz completa por
 -- defecto: el copiloto nunca se queda callado (18-nov)
 M.FALLBACK = '/lua/ge/extensions/gameplay/rally/compositors/voicepacks/ak_2026-04-16'
@@ -53,6 +68,7 @@ end
 M.SYSTEM_GAP_S = 4
 local lastSystem = {}
 function M.say(bases, front)
+  sync()
   local items = {}
   local now = os.clock()
   for _, b in ipairs(bases) do
@@ -74,6 +90,7 @@ end
 
 -- lo que dura una grabación (s), o nil si el voicepack no la tiene
 function M.length(base)
+  sync()
   local f, len = M.file(base)
   return f and len or nil
 end

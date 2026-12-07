@@ -4,6 +4,7 @@ local M = {}
 
 M.FILE = '/settings/earthRaid/settings.json'
 M.VOICE_DIR = '/lua/ge/extensions/gameplay/rally/compositors/voicepacks/'
+M.SPANISH_VOICEPACK = 'raidearth_es_davefx'   -- el copiloto por defecto si el juego está en español
 M.DEFAULTS = {
   voicepack = 'ak_2026-04-16',   -- Alex Kihurani, inglés americano
   visualNotes = true,            -- notas de ruta visuales en el centro
@@ -36,6 +37,7 @@ M.ENUMS = { performance = { auto = true, low = true, medium = true, high = true 
 M.NUMBERS = { radiusKm = { 5, 20000 }, notesLeadS = { 2, 9 }, startHour = { -1, 23 } }
 
 local raw = nil
+local vpStored = false   -- el jugador ha elegido copiloto alguna vez en Earth.Raid
 local eff = nil
 local effSig = nil
 
@@ -95,6 +97,7 @@ function M.get()
     raw = {}
     for k, v in pairs(M.DEFAULTS) do raw[k] = v end
     if type(d) == 'table' then for k, v in pairs(d) do if M.DEFAULTS[k] ~= nil then raw[k] = v end end end
+    vpStored = type(d) == 'table' and d.voicepack ~= nil
     raw.raceHud = true
   end
   eff = {}
@@ -109,6 +112,16 @@ function M.get()
   end
   local vp = nativeVoicepack()
   if vp then for _, v in ipairs(M.voicepacks()) do if v.id == vp then eff.voicepack = vp break end end end
+  -- (7-dic) quien juega en español y no ha elegido copiloto oye el copiloto en español, no el inglés por defecto del juego
+  -- (la lista del juego sin tocar = solo su voz por defecto)
+  local mru = tostring(nget('rallyCodriverVoicepackMRU') or '')
+  local mruDefault = mru == '' or mru == 'global:' .. M.DEFAULTS.voicepack
+  if not vpStored and mruDefault then
+    local okL, l = pcall(function() return Lua:getSelectedLanguage() end)
+    if okL and tostring(l):sub(1, 2) == 'es' then
+      for _, v in ipairs(M.voicepacks()) do if v.id == M.SPANISH_VOICEPACK then eff.voicepack = v.id break end end
+    end
+  end
   if raw.hardcore then for k, v in pairs(M.HARDCORE_OFF) do eff[k] = v end eff.voice = true end
   return eff
 end
@@ -133,6 +146,7 @@ function M.set(key, value)
     if not M.ENUMS[key][value] then return false end
   end
   s[key] = value
+  if key == 'voicepack' then vpStored = true end
   eff = nil
   nativeSet(key, value)
   pcall(jsonWriteFile, M.FILE, s, true)
