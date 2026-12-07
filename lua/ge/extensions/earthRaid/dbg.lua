@@ -357,7 +357,9 @@ function M.cineGuard(dt)
   guardT = guardT + (dt or 0)
   if guardT < 1 then return end
   guardT = 0
-  if extensions.isExtensionLoaded('racingline') then pcall(function() extensions.unload('racingline') end) end
+  -- la app del propio mod lo vuelve a cargar enseguida, así que descargarlo no basta: además se le borra la línea
+  local rl = rawget(_G, 'racingline')
+  if rl and rl.uiAction then pcall(rl.uiAction, 'clear') end
 end
 function M.cine(on)
   local guide = require('earthRaid/guide')
