@@ -18,11 +18,14 @@ M.ALIGN_OK = 0.6             -- 1 - |coseno| entre la línea y la carretera (1 =
 -- carreteras) y se mira cada DRV_STEP_M del trazado si hay carretera del mapa a menos de DRV_ROAD_M. Menos de DRV_MIN_OK
 -- del tramo con carretera, o un trozo seguido sin ella de más de DRV_GAP_MAX_M = no conducible. MARK:audit-drivable
 M.DRIVABLE = true
-M.DRV_SPAN_M = 1000
+M.DRV_SPAN_M = 800
 M.DRV_STEP_M = 10
 M.DRV_ROAD_M = 15
 M.DRV_MIN_OK = 0.85
 M.DRV_GAP_MAX_M = 400
+M.DRV_NEAR_M = 300
+M.DRV_WAIT_S = 45
+M.DRV_REACH_M = 480
 M.SETTLE_S = 30              -- espera tras un viaje para que carguen carreteras y terreno
 M.JOBS_S = 130               -- espera máxima a que se monte la zona (tras soltar los trabajos retenidos)
 M.BUILD_S = 12               -- y un momento más para que se creen los objetos
@@ -681,21 +684,33 @@ function M.update(dt)
     D.check = D.check + (dt or 0)
     if D.check < 1 then return end
     D.check = 0
-    local nodes = 0
-    for _ in pairs(map.getMap().nodes or {}) do nodes = nodes + 1 end
+    -- (7-dic) el grafo de la zona nueva tarda en llegar: el número de nodos quieto no basta (seguían los de la zona
+    -- anterior, a 600-1000 m). Se espera a tener carretera a menos de DRV_NEAR_M del coche; si no llega, a que el grafo
+    -- haya cambiado y lleve 6 s quieto (zona de verdad sin carreteras), como mucho DRV_WAIT_S.
+    local nodes, nearN = 0, 0
+    local cp = be:getPlayerVehicle(0) and be:getPlayerVehicle(0):getPosition()
+    for _, nd in pairs(map.getMap().nodes or {}) do
+      nodes = nodes + 1
+      if cp and (nd.pos.x - cp.x) ^ 2 + (nd.pos.y - cp.y) ^ 2 < M.DRV_NEAR_M ^ 2 then nearN = nearN + 1 end
+    end
     if nodes > 0 and nodes == D.nodes then D.same = D.same + 1 else D.same = 0 end
+    if D.nodes0 == nil then D.nodes0 = nodes end
     D.nodes = nodes
-    if D.same < 3 and A.t < 30 then return end
+    local ready = (nearN > 0 and D.same >= 2) or (nodes ~= D.nodes0 and D.same >= 6)
+    if not ready and A.t < M.DRV_WAIT_S then return end
+    D.nodes0 = nil
     local S = st.state()
     if not S then add(A.res, 'stage lost during the drivability sweep') finishStage(A.res) return end
     local t = S.track
     local a = api()
+    local cp0 = be:getPlayerVehicle(0) and be:getPlayerVehicle(0):getPosition()
     local s0 = math.max(0, D.s - M.DRV_SPAN_M / 2)
     local s1 = math.min(t.total, D.s + M.DRV_SPAN_M / 2)
     for sv = s0, s1, M.DRV_STEP_M do
       local x, y = geo.at(t, sv)
       local la, lo = geo.toGeo(t, x, y)
       local gx, gy = a.toGame(la, lo, 0)
+      if gx and cp0 and (gx - cp0.x) ^ 2 + (gy - cp0.y) ^ 2 > M.DRV_REACH_M ^ 2 then gx = nil end   -- fuera del grafo cargado
       if gx then
         local z = core_terrain.getTerrainHeight(vec3(gx, gy, 0)) or 0
         local _, _, d = map.findClosestRoad(vec3(gx, gy, z))

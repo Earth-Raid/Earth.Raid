@@ -490,8 +490,7 @@ function M.enable()
     -- (7-dic, noche: en Grecia seguía nevando) preset() devuelve el último preset manual aunque el tiempo esté en real;
     -- se guarda también el modo y, si era real, al quitar la nieve se vuelve a real (y se deja guardado así en los
     -- ajustes de BeamNG.Earth, para que no arranque nevando la próxima vez). MARK:winter-weather-mode
-    local mode = w.getMode and w.getMode() or nil
-    saved.preset = (mode ~= 'real') and (w.preset and w.preset() or nil) or nil
+    saved.preset = w.preset and w.preset() or nil   -- MARK:weather-preset-override
     pcall(w.setPreset, 'snow')
   end
   -- el color de otoño de las hojas (seasonlook) se congela mientras dura la nieve; después vuelve a ir solo
@@ -570,10 +569,9 @@ function M.disable(force)
   local sl = extensions.beamngEarth_seasonlook
   if sl and s.seasonUpdate then sl.update = s.seasonUpdate end
   local w = extensions.beamngEarth_weather
-  -- (7-dic) sin preset guardado el tiempo vuelve al real de BeamNG.Earth (setPreset('real') no existe y lo dejaba en manual)
-  if w and s.preset and w.setPreset then pcall(w.setPreset, s.preset)
-  else
-    if w and w.setMode then pcall(w.setMode, 'real') end
+  -- (7-dic) se quita el preset de nieve (o vuelve el que hubiera): setPreset('real') lo quita, el modo no se toca
+  if w and w.setPreset then pcall(w.setPreset, s.preset or 'real') end   -- MARK:weather-preset-override
+  if w and w.getMode and w.getMode() == 'real' then
     pcall(function()
       local es = beamngEarth_settings
       if es and es.get('weatherMode') ~= 'real' then es.set('weatherMode', 'real') if es.save then es.save() end end
@@ -605,9 +603,9 @@ wxRestore = function()
   pcall(FS.removeFile, FS, M.WX_FILE)
   local w = extensions.beamngEarth_weather
   if not w then return false end
-  if s.mode ~= 'real' and s.preset and w.setPreset then pcall(w.setPreset, s.preset)
-  else
-    if w.setMode then pcall(w.setMode, 'real') end
+  pcall(w.setPreset, s.preset or 'real')   -- 'real' no es un preset: quita el que pusimos
+  if s.mode and w.getMode and w.getMode() ~= s.mode and w.setMode then pcall(w.setMode, s.mode) end
+  if s.mode == 'real' then
     pcall(function()
       local es = beamngEarth_settings
       if es and es.get('weatherMode') ~= 'real' then es.set('weatherMode', 'real') if es.save then es.save() end end
@@ -624,8 +622,10 @@ local function wxApply(preset, opts)
   local w = extensions.beamngEarth_weather
   if not (w and w.setPreset and w.getMode) then return false end
   if not wxSaved then
-    local mode = w.getMode()
-    wxSaved = { mode = mode, preset = (mode ~= 'real') and (w.preset and w.preset() or nil) or nil }
+    -- (7-dic, leído en beamngEarth/weather.lua) setPreset(nombre) pone un preset ENCIMA del modo (el modo no cambia) y
+    -- preset() devuelve ese preset o nil; setPreset con un nombre que no es preset (p. ej. 'real') lo quita y vuelve el
+    -- tiempo del modo. Se guarda el preset que hubiera (nil = ninguno). MARK:weather-preset-override
+    wxSaved = { mode = w.getMode(), preset = w.preset and w.preset() or nil }
     pcall(jsonWriteFile, M.WX_FILE, wxSaved, true)
   end
   pcall(w.setPreset, preset)
