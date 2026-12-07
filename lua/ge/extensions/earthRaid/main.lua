@@ -1409,6 +1409,57 @@ local function refreshPois()
 end
 M.refreshPois = refreshPois
 
+-- (7-dic) «Actividades cercanas» del menú de pausa: su botón «Ver» abre el mapa grande, y en BeamNG.Earth el mapa que se
+-- abre es el suyo, donde nuestros rallies no salen. En las tarjetas de Earth.Raid ese botón (y pulsar la tarjeta) abre
+-- el menú de Earth.Raid con ese rally elegido. Se envuelve el proveedor del juego (ui_pause_providers_nearbyActivities)
+-- sin tocar el resto de actividades; si el juego lo recarga, se vuelve a envolver.
+-- el juego pasa el botón como número entero: los nuestros van desde POI_BUTTON0, cada uno con su rally
+M.POI_BUTTON0 = 987650000
+local poiButtons, poiButtonOf = {}, {}
+local function poiButton(evId)
+  if not poiButtonOf[evId] then poiButtons[#poiButtons + 1] = evId poiButtonOf[evId] = M.POI_BUTTON0 + #poiButtons end
+  return poiButtonOf[evId]
+end
+function M.openEventFromActivities(eventId)
+  if type(eventId) ~= 'string' or not M.event(eventId) then return false end
+  U.sel = eventId
+  pcall(M.preloadEvent, eventId)
+  M.uiOpen()
+  return true
+end
+local NA = { getData = nil, exec = nil, mod = nil }
+local function activitiesTick()
+  local na = rawget(_G, 'ui_pause_providers_nearbyActivities')
+  if not na or type(na.getData) ~= 'function' then return end
+  if NA.mod == na and na.getData == NA.getData then return end
+  local origGet, origExec = na.getData, na.executeNearbyActivityAction
+  NA.getData = function(context)
+    local d = origGet(context)
+    local es = spanish()
+    for _, sec in ipairs(type(d) == 'table' and d.sections or {}) do
+      for _, it in ipairs(sec.items or {}) do
+        local evId = type(it.id) == 'string' and it.id:sub(1, #M.POI_PREFIX) == M.POI_PREFIX and it.id:sub(#M.POI_PREFIX + 1) or nil
+        if evId then
+          it.description = 'Earth.Raid'
+          it.actionLabel = es and 'Abrir en Earth.Raid' or 'Open in Earth.Raid'
+          it.actions = it.actions or {}
+          it.actions.view = { buttonId = poiButton(evId), label = it.actionLabel, action = 'view', icon = 'flag',
+            uiEvent = 'ok', disabled = false }
+        end
+      end
+    end
+    return d
+  end
+  NA.exec = function(buttonId, payload)
+    local n = tonumber(buttonId)
+    local evId = n and poiButtons[n - M.POI_BUTTON0]
+    if evId then return M.openEventFromActivities(evId) end
+    return origExec and origExec(buttonId, payload)
+  end
+  na.getData, na.executeNearbyActivityAction, NA.mod = NA.getData, NA.exec, na
+end
+M.activitiesTick = activitiesTick
+
 -- cada POI_CHECK_S: ¿han cambiado los rallies cercanos? (entrar o salir del radio de uno)
 M.POI_CHECK_S = 10
 local poiTimer, poiSig = 0, nil
@@ -2608,6 +2659,7 @@ function M.onUpdate(dtReal, dtSim)
   pcall(online.tick, dtReal)   -- (antes del corte por repetición: el enlace con el companion sigue vivo)
   pcall(mpevent.tick, dtReal)  -- (5-dic) BeamMP: registra los mensajes del plugin de eventos en cuanto existen
   pcall(earthMapTick)          -- (5-dic) el mapa 3D de BeamNG.Earth, volando al rally cuando termina de abrirse
+  pcall(activitiesTick)
   pcall(M.poiTick, dtReal)    -- (F2c) rallies cercanos en el mapa grande y en «Actividades cercanas»
   if S.earthLevel == nil then S.earthLevel = M.isEarthLevel() end
   if servicepark.tick then pcall(servicepark.tick, dtReal) end
