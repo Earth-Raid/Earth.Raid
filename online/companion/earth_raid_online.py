@@ -139,7 +139,7 @@ class Companion:
            "rallies.facets": "facets", "rally.get": "rally_get", "rally.package": "rally_package",
            "player.get": "player_get", "player.nick": "player_nick", "player.delete": "player_delete",
            "run.submit": "run_submit", "board.get": "board_get",
-           "challenge.get": "challenge_get"}
+           "challenge.get": "challenge_get", "ghost.get": "ghost_get"}
 
     def __init__(self, server, data_dir):
         self.server = server
@@ -333,6 +333,11 @@ class Companion:
             r["rows"] = [dict(x, me=(x.get("playerId") == m["playerId"])) for x in r.get("rows", [])]
             r["meId"] = m["playerId"]
         return r
+
+    def ghost_get(self, req):
+        # (0.7.0, 7-dic) la traza del mejor tiempo de un tramo, para el coche fantasma
+        params = {k: req.get(k) for k in ("event", "stage", "class", "since", "until") if req.get(k) is not None}
+        return self.query("/v1/ghost", params, ttl=120)
 
     def handle(self, req):
         op = req.get("op") if isinstance(req, dict) else None

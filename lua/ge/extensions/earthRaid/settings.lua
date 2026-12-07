@@ -29,6 +29,7 @@ M.DEFAULTS = {
   online = false,                -- (4-dic) Earth.Raid Online: conectar con el companion (opt-in; nada se envía si está apagado)
   performance = 'auto',          -- objetos con física (phys.lua): auto (según la calidad de BeamNG.Earth), low, medium, high
   country = '',                  -- (6-dic) país del jugador (ISO de 2 letras): su bandera en la puerta del coche y en la clasificación
+  ghost = true,                  -- (7-dic) coche fantasma del mejor tiempo (el del líder online o el tuyo)
   welcomeDone = false,           -- (7-dic) asistente de primera vez visto (Ajustes > «Asistente de inicio» lo vuelve a abrir)
 }
 M.ENUMS = { performance = { auto = true, low = true, medium = true, high = true } }

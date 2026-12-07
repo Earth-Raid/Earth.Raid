@@ -1476,6 +1476,7 @@ local function safeCar()
 end
 
 function M.stop(keepTraffic, recycle)
+  pcall(function() require('earthRaid/ghost').clear() end)   -- (7-dic)
   -- (7-dic) quita el copiloto que puso Earth.Raid al acabar el tramo suelto; en un rally sigue sentado en los enlaces
   -- (lo quita rally.stop) y al reiniciar el tramo se queda
   if not recycle then pcall(function()
@@ -1952,6 +1953,10 @@ function M.update(dtSim, dtReal)
       -- lo que falta para la hora de salida fijada en el TC (no lo que faltaba al fichar)
       local left = S.startAt and (((S.startAt - (S.wall or 0) + 43200) % 86400) - 43200)
       S.phase, S.stagingLeft = 'staging', (left and left > M.COUNTDOWN_S + 1) and left or S.stagingInit or M.STAGING_S
+      -- (7-dic) coche fantasma: se crea ahora, con el coche parado en la salida (crearlo cuesta un tirón)
+      if not require('earthRaid/ghost').active() then
+        pcall(function() require('earthRaid/ghost').prepare(S, { enabled = require('earthRaid/settings').get().ghost ~= false }) end)
+      end
       S.stagingInit = nil
       -- una sola hora de salida para tarjeta, «Saltar reloj» y reloj de pista: startAt contra el reloj (calcado al juego)
       S.startAt = ((S.wall or 0) + S.stagingLeft) % 86400
@@ -2033,6 +2038,7 @@ function M.update(dtSim, dtReal)
   elseif S.phase == 'running' then
     S.time = S.time + dtSim
     board.traceSample(p.lat, p.lon, S.time)
+    pcall(require('earthRaid/ghost').tick, S, t)   -- (7-dic) graba el avance y mueve el fantasma
     local along, lateral, i = geo.project(t, x, y, S.hint)
     if along >= S.along - 30 then S.along, S.hint = math.max(S.along, along), i end
     -- entre la meta y la salida de un circuito (vuelta nueva): sin notas hasta volver al trazado
@@ -2071,6 +2077,7 @@ function M.update(dtSim, dtReal)
       -- la línea de carrera solo dentro del tramo: en la meta vuelve el GPS normal
       guide.clear()
       S.newBest = saveResult()
+      pcall(require('earthRaid/ghost').finish, S, S.newBest)   -- (7-dic) guarda la pasada si es la mejor; quita el fantasma
       S.best = M.best(S.eventId, resultId())
       -- (F3b) la pasada para la clasificación online (main.lua la envía si Online está listo)
       do

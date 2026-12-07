@@ -463,6 +463,25 @@ async function board(env, q) {
   return json({ ok: true, event: ev, stage, class: cls, session: session || null, rows, stages: vr }, 200, 30)
 }
 
+// ---- (0.7.0, 7-dic) fantasma: la traza del mejor tiempo confirmado de un tramo (para correr contra él) ----
+async function ghost(env, q) {
+  const ev = q.get("event") || "", stage = q.get("stage") || "", cls = q.get("class") === "stock" ? "stock" : "open"
+  if (!ID_RE.test(ev) || !STAGE_RE.test(stage)) return fail(400, "ids")
+  const since = Math.floor(num(q.get("since"), 0)), until = Math.floor(num(q.get("until"), 0)) || 4e9
+  const r = await env.DB.prepare(
+    `SELECT p.nick, p.country, p.number, r.total, r.time, r.vehicle, r.config, r.trace FROM runs r JOIN players p ON p.id = r.player_id
+      WHERE r.event_id = ? AND r.stage_id = ? AND r.class = ? AND r.status = 'ok' AND r.trace IS NOT NULL AND p.banned = 0
+        AND r.created >= ? AND r.created < ? AND (r.session IS NULL)
+      ORDER BY r.total, r.created LIMIT 1`
+  ).bind(ev, stage, cls, since, until).first()
+  if (!r) return json({ ok: true, found: false }, 200, 60)
+  let trace = null
+  try { trace = JSON.parse(r.trace) } catch { trace = null }
+  if (!Array.isArray(trace) || trace.length < 2) return json({ ok: true, found: false }, 200, 60)
+  const { trace: _t, ...rest } = r
+  return json({ ok: true, found: true, ...rest, trace }, 200, 60)
+}
+
 // ---- (0.7.0, 7-dic) reto semanal ----
 // Cada semana (lunes 00:00 UTC a lunes siguiente) un tramo de los rallies que trae el mod (fuente earthraid), de 3 a
 // 20 km. Se elige al pedirlo la primera vez y se guarda en `challenges`, así no cambia a mitad de semana aunque cambie
@@ -553,6 +572,7 @@ export default {
         if (r) return await getRally(env, decodeURIComponent(r[1]), !!r[2])
         if (path === "/v1/board") return await board(env, url.searchParams)
         if (path === "/v1/challenge") return await challenge(env, url.searchParams)
+        if (path === "/v1/ghost") return await ghost(env, url.searchParams)
       }
       if (m === "POST") {
         if (path === "/v1/player/register") return await register(req, env)
