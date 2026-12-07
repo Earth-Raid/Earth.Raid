@@ -271,6 +271,7 @@ function M.stop()
   pcall(guide.release)
   if not R then return end
   if stage.active() then stage.stop() end
+  pcall(function() require('earthRaid/hotwCodriver').remove() end)   -- (7-dic) fin del rally: fuera el copiloto de HOTW
   -- fin o cancelación del rally: la nieve que se mantenía entre tramos se quita (MARK:winter-hold-v1)
   pcall(function() local w = require('earthRaid/winter') if w.held() then w.hold(false) w.disable(true) end end)
   stage.trafficBack()

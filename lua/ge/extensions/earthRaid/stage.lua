@@ -752,6 +752,8 @@ function M.start(ev, st, info)
   if not (st and st.path and #st.path >= 2) then return false, 'no path' end
   -- (6-dic) coche Earth.Raid: logo del rally y apodo del jugador en las puertas (solo si lleva una decoración Earth.Raid)
   pcall(function() require('earthRaid/livery').apply(ev) end)
+  -- (7-dic) con Hands On The Wheel: copiloto sentado, con el mismo personaje que el piloto
+  pcall(function() require('earthRaid/hotwCodriver').add() end)
   local opt = settings.get()
   -- (5-dic, eventos online en BeamMP: mpevent.lua) la sesión y la hora de salida que da el servidor, en una copia de los
   -- ajustes (settings.get() es la tabla compartida: no se toca)
@@ -1474,6 +1476,12 @@ local function safeCar()
 end
 
 function M.stop(keepTraffic, recycle)
+  -- (7-dic) quita el copiloto que puso Earth.Raid al acabar el tramo suelto; en un rally sigue sentado en los enlaces
+  -- (lo quita rally.stop) y al reiniciar el tramo se queda
+  if not recycle then pcall(function()
+    local rally = package.loaded['earthRaid/rally']
+    if not (rally and rally.active and rally.active()) then require('earthRaid/hotwCodriver').remove() end
+  end) end
   if not recycle then guide.release() end
   if S then
     S = nil
