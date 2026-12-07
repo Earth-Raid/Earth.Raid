@@ -385,7 +385,9 @@ function M.apply(ev, opts)
   local logo, nick = opts.logo or logoOf(ev), opts.nick or nickOf()
   local crew = {}
   if nick then crew[#crew + 1] = { name = nick, country = opts.country or countryOf() } end
-  local co = opts.codriver or M.codriver()
+  -- (7-dic, el usuario: «en modo libre, todas las pegatinas, el escudo de E.R y el nombre del piloto; el copiloto aparece
+  -- en los tramos, igual que el escudo del rally») sin tramo en curso no se pinta el copiloto. MARK:livery-free-mode
+  local co = opts.codriver or (ev and M.codriver()) or nil
   if co then crew[#crew + 1] = co end
   local kids = stickerNodes(s, opts.stickers, opts.preview and opts.highlight or nil)   -- opts.stickers: vista previa del editor (sin guardar)
   local D = doorsFrom(opts.doors or M.doorsConfig())

@@ -1483,6 +1483,8 @@ function M.stop(keepTraffic, recycle)
     cleanupProps(keepTraffic, recycle)
     safeCar()
     pcall(function() core_jobsystem.create(function(job) job.sleep(1.2) safeCar() end, 1) end)
+    -- (7-dic) al acabar el tramo el coche Earth.Raid vuelve a la decoración de modo libre: escudo de E.R y solo el piloto
+    if not recycle then pcall(function() require('earthRaid/livery').apply(nil) end) end
   elseif not recycle then
     props.flushSpare()
     -- (23-nov, el usuario: «al terminar el rally sigue habiendo nieve»): sin tramo en curso (fin del rally, tramo ya
