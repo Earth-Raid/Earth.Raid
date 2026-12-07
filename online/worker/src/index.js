@@ -4,7 +4,7 @@
 //
 // Fuentes: solo se sirven las de env.SOURCES (por defecto "earthraid", los paquetes propios del mod). rally-maps
 // ('rallymaps') queda fuera hasta tener su permiso: aunque se suban datos suyos, no salen.
-const VERSION = "0.6.0"
+const VERSION = "0.7.0"
 
 const ID_RE = /^[a-z0-9][a-z0-9._-]{0,79}$/
 const MAX_BODY = 8 * 1024 * 1024
@@ -429,10 +429,12 @@ async function board(env, q) {
   const session = q.get("session") || ""
   if (!ID_RE.test(ev) || !STAGE_RE.test(stage) || (session && !SESSION_RE.test(session))) return fail(400, "ids")
   const limit = clamp(Math.floor(num(q.get("limit"), 50)), 1, 200)
-  const sess = session ? "AND session = ?5" : ""
-  const sess2 = session ? "AND r2.session = ?5" : ""
-  const args = [ev, stage, cls, limit]
-  if (session) args.push(session)
+  // (0.7.0) ventana de tiempo opcional (segundos UNIX): el reto semanal solo cuenta las pasadas de su semana
+  const since = Math.floor(num(q.get("since"), 0)), until = Math.floor(num(q.get("until"), 0))
+  const args = [ev, stage, cls, limit, session || null, since, until || 4e9]
+  const win = "AND created >= ?6 AND created < ?7"
+  const sess = "AND (?5 IS NULL OR session = ?5) " + win
+  const sess2 = "AND (?5 IS NULL OR r2.session = ?5) " + win.replace(/created/g, "r2.created")
   const { results } = await env.DB.prepare(
     `SELECT p.id AS playerId, p.nick, p.country, p.number, r.total, r.time, r.penalty, r.vehicle, r.hardcore, r.created, r.status
        FROM runs r JOIN players p ON p.id = r.player_id
@@ -452,13 +454,57 @@ async function board(env, q) {
     return { rank: prov ? null : n, provisional: prov, ...rest }
   })
   // (0.5.0) los tramos del evento con tiempos en esta clase (también invertidos «R» y circuitos «@NL»), para el selector
-  const vargs = [ev, cls]
-  if (session) vargs.push(session)
+  const vargs = [ev, cls, session || null, since, until || 4e9]
   const { results: vr } = await env.DB.prepare(
     `SELECT stage_id AS stageId, COUNT(DISTINCT player_id) AS players FROM runs WHERE event_id = ?1 AND class = ?2
-       AND status IN ('ok', 'provisional') ${session ? "AND session = ?3" : ""} GROUP BY stage_id ORDER BY stage_id`
+       AND status IN ('ok', 'provisional') AND (?3 IS NULL OR session = ?3) AND created >= ?4 AND created < ?5
+       GROUP BY stage_id ORDER BY stage_id`
   ).bind(...vargs).all()
   return json({ ok: true, event: ev, stage, class: cls, session: session || null, rows, stages: vr }, 200, 30)
+}
+
+// ---- (0.7.0, 7-dic) reto semanal ----
+// Cada semana (lunes 00:00 UTC a lunes siguiente) un tramo de los rallies que trae el mod (fuente earthraid), de 3 a
+// 20 km. Se elige al pedirlo la primera vez y se guarda en `challenges`, así no cambia a mitad de semana aunque cambie
+// el catálogo. La tabla es la normal del tramo, con solo las pasadas de esa semana.
+const CHALLENGE = { minM: 3000, maxM: 20000, source: "earthraid" }
+const CHALLENGE_SKIP = { "imp-rally-islas-canarias": ["ss01"], "imp-rallye-cristian-lopez-2026": ["ss01"] }   // earthRaid/disabled.json
+function weekOf(nowS) {
+  const d = new Date(nowS * 1000)
+  const monday = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() - ((d.getUTCDay() + 6) % 7)) / 1000
+  const th = new Date((monday + 3 * 86400) * 1000)            // el jueves de la semana da el año ISO
+  const jan4 = Date.UTC(th.getUTCFullYear(), 0, 4) / 1000
+  const wk = 1 + Math.round((monday - (jan4 - ((new Date(jan4 * 1000).getUTCDay() + 6) % 7) * 86400)) / 604800)
+  return { key: `${th.getUTCFullYear()}-W${String(wk).padStart(2, "0")}`, start: monday, end: monday + 7 * 86400 }
+}
+async function challenge(env, q) {
+  const now = Math.floor(Date.now() / 1000)
+  const w = weekOf(now)
+  let c = await env.DB.prepare("SELECT * FROM challenges WHERE week = ?").bind(w.key).first()
+  if (!c) {
+    const { results } = await env.DB.prepare(
+      `SELECT s.event_id, s.stage_id, s.length_m FROM stages s JOIN rallies r ON r.id = s.event_id
+        WHERE r.source = ? AND s.length_m BETWEEN ? AND ? ORDER BY s.event_id, s.stage_id`
+    ).bind(CHALLENGE.source, CHALLENGE.minM, CHALLENGE.maxM).all()
+    // sin repetir los de las últimas 8 semanas mientras haya otros
+    const { results: last } = await env.DB.prepare("SELECT event_id, stage_id FROM challenges ORDER BY week DESC LIMIT 8").all()
+    const used = new Set(last.map((x) => x.event_id + "/" + x.stage_id))
+    let pool = results.filter((x) => !(CHALLENGE_SKIP[x.event_id] || []).includes(x.stage_id))
+    if (pool.filter((x) => !used.has(x.event_id + "/" + x.stage_id)).length) pool = pool.filter((x) => !used.has(x.event_id + "/" + x.stage_id))
+    if (!pool.length) return fail(404, "no stages")
+    const h = Array.from(w.key).reduce((a, ch) => (a * 31 + ch.charCodeAt(0)) >>> 0, 7)
+    const pick = pool[h % pool.length]
+    await env.DB.prepare("INSERT OR IGNORE INTO challenges (week, event_id, stage_id, created) VALUES (?, ?, ?, ?)")
+      .bind(w.key, pick.event_id, pick.stage_id, now).run()
+    c = await env.DB.prepare("SELECT * FROM challenges WHERE week = ?").bind(w.key).first()
+  }
+  const st = await env.DB.prepare("SELECT length_m FROM stages WHERE event_id = ? AND stage_id = ?").bind(c.event_id, c.stage_id).first()
+  const r = await env.DB.prepare("SELECT name FROM rallies WHERE id = ?").bind(c.event_id).first()
+  const bq = new URLSearchParams({ event: c.event_id, stage: c.stage_id, class: q.get("class") || "open", limit: q.get("limit") || "10",
+    since: String(w.start), until: String(w.end) })
+  const b = await (await board(env, bq)).json()
+  return json({ ok: true, week: w.key, start: w.start, end: w.end, now, event: c.event_id, stage: c.stage_id,
+    eventName: r && r.name, lengthM: st && st.length_m, class: b.class, rows: b.rows || [] }, 200, 60)
 }
 
 async function adminRuns(env, q) {
@@ -506,6 +552,7 @@ export default {
         const r = path.match(/^\/v1\/rally\/([^/]+)(\/package)?$/)
         if (r) return await getRally(env, decodeURIComponent(r[1]), !!r[2])
         if (path === "/v1/board") return await board(env, url.searchParams)
+        if (path === "/v1/challenge") return await challenge(env, url.searchParams)
       }
       if (m === "POST") {
         if (path === "/v1/player/register") return await register(req, env)

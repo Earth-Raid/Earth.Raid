@@ -57,6 +57,36 @@
 
           <div class="scroll">
             <div v-if="s && !s.earth" class="notice">{{ s.reason }}</div>
+            <!-- (7-dic) reto semanal (Earth.Raid Online) -->
+            <div v-if="chal.eventId" class="chal">
+              <div class="chalhead">
+                <span class="slash small"></span>
+                <b>🏆 {{ t("chalTitle") }}</b>
+                <span class="dim small">&nbsp;· {{ chalLeft }}</span>
+                <div class="grow"></div>
+                <button v-if="chal.installed && !(s && (s.stageActive || s.rallyActive))" class="xbtn imp chalgo" @click="call('uiPlay', chal.eventId, chal.stageId)">▶ {{ t("chalRun") }}</button>
+                <button class="xbtn imp" @click="open(chal.eventId)">{{ t("chalSheet") }}</button>
+              </div>
+              <div class="chalbody">
+                <div class="chalst">
+                  <div class="chalname">{{ chal.title }}</div>
+                  <div class="dim small">{{ chal.eventName }}<span v-if="chal.km"> · {{ chal.km.toFixed(1) }} km</span> · {{ chal.class === "stock" ? "Stock" : "Open" }}</div>
+                  <div v-if="!chal.installed" class="small bad">{{ t("chalMissing") }}</div>
+                </div>
+                <div class="chalrows">
+                  <div v-if="!chal.rows.length" class="dim small">{{ t("chalEmpty") }}</div>
+                  <div v-for="r in chal.rows" :key="r.nick" class="chalrow" :class="{ me: r.me }">
+                    <span class="chalrank">{{ r.rank || "–" }}</span>
+                    <img v-if="r.country" :src="flag(r.country)" class="flag" alt="" /><span v-if="r.number" class="brd-num">{{ r.number }}</span>
+                    <span class="grow">{{ r.nick }}</span><b>{{ clock(r.total) }}</b>
+                  </div>
+                  <div v-if="chal.me && !chal.rows.some(r => r.me)" class="chalrow me">
+                    <span class="chalrank">{{ chal.me.rank || "–" }}</span><span class="grow">{{ t("chalYou") }}</span><b>{{ clock(chal.me.total) }}</b>
+                  </div>
+                  <div class="dim small">{{ t("chalPlayers", { n: chal.players }) }}</div>
+                </div>
+              </div>
+            </div>
             <template v-for="g in groups" :key="g.key">
               <h2 class="sect"><span class="slash small"></span>{{ t(g.key) }}<span v-if="g.key === 'near'" class="dim small sectx">&nbsp;· {{ radiusKm }} km</span></h2>
               <div class="grid">
@@ -588,6 +618,22 @@ events_.on("EarthRaidOnline", d => {
     o.busy = false; o.err = true; o.msg = "⚠ " + (d.error || "?")
   }
 })
+// ---- (7-dic) reto semanal: se pide al abrir el menú y cada vez que el online pasa a «listo»
+const chal = ref({ eventId: "", rows: [], tag: 0 })
+function chalLoad() { if (onlState.value !== "ready") return; chal.value.tag++; call("uiChallenge", chal.value.tag) }
+events_.on("EarthRaidOnline", d => {
+  if (!d || d.phase !== "challenge" || d.tag !== chal.value.tag) return
+  if (d.error) return
+  chal.value = { ...d, rows: list(d.rows), tag: chal.value.tag }
+})
+watch(onlState, v => { if (v === "ready") chalLoad() }, { immediate: true })
+const chalLeft = computed(() => {
+  const c = chal.value
+  if (!c.endsAt || !c.now) return ""
+  const left = Math.max(0, c.endsAt - c.now), d = Math.floor(left / 86400), h = Math.floor((left % 86400) / 3600)
+  return t("chalLeft", { d, h })
+})
+
 // ---- (F3c) clasificación online del tramo elegido (las respuestas llegan por 'EarthRaidOnline', phase 'board')
 const brd = ref({ stage: "", cls: "stock", car: "", rows: [], busy: false, error: "", tag: 0, withTimes: [] })
 // los tramos del evento y, si tienen tiempos online, sus variantes: invertido («R») y circuito con vueltas («@NL»)
@@ -729,6 +775,15 @@ function startPick() { if (pick.value && !anyActive.value) call("uiPlay", sel.va
 .mono { font-variant-numeric: tabular-nums; }
 .gold { color: #f5c400; }
 .flag { width: 22px; height: 15px; object-fit: cover; border-radius: 2px; margin-right: 6px; vertical-align: -2px; box-shadow: 0 0 0 1px rgba(0,0,0,.4); }
+.chal { margin: 4px 0 14px; background: var(--panel2); border: 1px solid var(--or); border-radius: 6px; padding: 8px 12px; }
+.chalhead { display: flex; align-items: center; gap: 6px; }
+.chalgo { background: var(--or); color: #fff; border-radius: 4px; }
+.chalbody { display: flex; gap: 18px; margin-top: 6px; }
+.chalst { flex: 1; } .chalname { font-size: 20px; font-weight: 800; font-style: italic; }
+.chalrows { flex: 1; display: flex; flex-direction: column; gap: 3px; }
+.chalrow { display: flex; align-items: center; gap: 6px; font-size: 14px; } .chalrow.me { color: var(--or); }
+.chalrank { width: 22px; text-align: right; color: var(--dim); }
+.bad { color: #ff7b7b; }
 .brd-num { display: inline-block; min-width: 26px; padding: 0 4px; margin-right: 6px; border-radius: 3px; background: #2b2d33; color: #fff; font-weight: 800; font-style: italic; text-align: center; font-size: 0.85em; }
 .slash { display: inline-block; width: 16px; height: 34px; background: var(--or); transform: skewX(-18deg); margin-right: 14px; flex: none; }
 .slash.small { width: 8px; height: 20px; margin-right: 10px; }

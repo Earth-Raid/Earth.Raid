@@ -994,6 +994,32 @@ local function vehLabel(model)
   return vehNames[model]
 end
 
+-- (7-dic) reto semanal: el tramo de la semana y su tabla (solo pasadas de la semana), en la clase del coche que llevas.
+-- La respuesta va a la tarjeta del catálogo por 'EarthRaidOnline' (phase 'challenge').
+function M.uiChallenge(tag)
+  local function out(d) d.phase = 'challenge' d.tag = tag guihooks.trigger('EarthRaidOnline', d) end
+  local cls = 'open'
+  pcall(function() cls = require('earthRaid/board').classify().class or 'open' end)
+  local sent = online.request('challenge.get', { class = cls, limit = 50 }, function(r, err)
+    if not r or not r.ok then return out({ error = tostring(err or (r and r.error) or '?') }) end
+    local full = M.event(r.event)
+    local st = nil   -- (stageOf está más abajo en este archivo: aquí no existe todavía)
+    for _, x in ipairs(full and full.stages or {}) do if x.id == r.stage then st = x break end end
+    local rows, me = {}, nil
+    for _, x in ipairs(type(r.rows) == 'table' and r.rows or {}) do
+      local row = { rank = x.rank, nick = x.nick, total = x.total, me = x.me == true, provisional = x.provisional == true,
+        country = type(x.country) == 'string' and x.country or nil, number = tonumber(x.number) }
+      if #rows < 3 then rows[#rows + 1] = row end
+      if row.me then me = row end
+    end
+    out({ week = r.week, endsAt = r['end'], now = r.now, eventId = r.event, stageId = r.stage, class = r.class or cls,
+      eventName = (full and full.name) or r.eventName, title = st and (st.title or st.name) or r.stage,
+      km = tonumber(r.lengthM) and r.lengthM / 1000 or nil, installed = st ~= nil, rows = rows, me = me,
+      players = type(r.rows) == 'table' and #r.rows or 0 })
+  end)
+  if not sent then out({ error = 'offline' }) end
+end
+
 function M.uiOnlineBoard(eventId, stageId, cls, tag)
   local function boardEvent(d) guihooks.trigger('EarthRaidOnline', d) end   -- (onlineEvent está más abajo)
   local okId = function(v) return type(v) == 'string' and #v <= 100 and v:match('^[%w%-_%.@]+$') ~= nil end
@@ -1010,7 +1036,7 @@ function M.uiOnlineBoard(eventId, stageId, cls, tag)
     for _, x in ipairs(type(r.rows) == 'table' and r.rows or {}) do
       rows[#rows + 1] = { rank = x.rank, nick = x.nick, total = x.total, time = x.time, penalty = x.penalty,
         vehicle = x.vehicle, vehicleName = vehLabel(x.vehicle), hardcore = x.hardcore == 1 or x.hardcore == true, me = x.me == true,
-        provisional = x.provisional == true }
+        provisional = x.provisional == true, country = type(x.country) == 'string' and x.country or nil, number = tonumber(x.number) }
     end
     base.rows = rows
     -- (0.5.0) los tramos con tiempos en esta clase, también invertidos «R» y circuitos «@NL» (para el selector)

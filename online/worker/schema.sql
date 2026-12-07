@@ -85,3 +85,11 @@ CREATE INDEX IF NOT EXISTS runs_player ON runs (player_id, created);
 
 -- (0.5.0) en una base ya creada: ALTER TABLE runs ADD COLUMN session TEXT;
 CREATE INDEX IF NOT EXISTS runs_session ON runs (event_id, session, stage_id, class);
+
+-- (0.7.0, 7-dic) Reto semanal: el tramo de cada semana ISO (2026-W50), elegido la primera vez que se pide.
+CREATE TABLE IF NOT EXISTS challenges (
+  week     TEXT PRIMARY KEY,
+  event_id TEXT NOT NULL,
+  stage_id TEXT NOT NULL,
+  created  INTEGER NOT NULL
+);
