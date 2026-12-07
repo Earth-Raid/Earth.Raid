@@ -1,14 +1,17 @@
 {
- "format": 1,
- "name": "base",
- "events": [],
- "packs": [
-  "imp-rally-de-asturias-historico-2026",
-  "imp-rally-islas-canarias",
-  "imp-rally-ourense",
-  "imp-rally-sweden-2027",
-  "imp-rallye-cristian-lopez-2026",
-  "imp-trans-sierra-nevada",
-  "sierra-morena-2026"
- ]
+  "format": 1,
+  "name": "base",
+  "events": [],
+  "packs": [
+    "imp-rally-de-asturias-historico-2026",
+    "imp-rally-islas-canarias",
+    "imp-rally-ourense",
+    "imp-rally-sweden-2027",
+    "imp-rallye-cristian-lopez-2026",
+    "imp-trans-sierra-nevada",
+    "sierra-morena-2026",
+    "imp-rally-finland-2026",
+    "imp-rallye-monte-carlo-2026",
+    "imp-wrc-eko-acropolis-rally-greece"
+  ]
 }

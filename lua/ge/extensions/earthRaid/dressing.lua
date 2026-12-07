@@ -829,8 +829,18 @@ local function fenceRow(t, along, side, f0, f1)
       local x, y = lo * k, la * 111195
       if not lx or (x - lx) ^ 2 + (y - ly) ^ 2 >= M.FENCE_PITCH_M ^ 2 then
         lx, ly = x, y
-        place(M.FENCE_KINDS[n % #M.FENCE_KINDS + 1], t, along, side, yaw, f, { row = true, noPush = true, chord = true })
-        n = n + 1
+        -- (7-dic, auditoría de Finlandia SS4: vallas cruzando la boca de una calle en la meta) una pieza que pisaría
+        -- calzada se omite y queda el hueco, como en la fila por el borde real. MARK:fence-row-road-gap
+        local onRoad = false
+        local a = api()
+        if a and a.toGame and M.onRoadG then
+          local okG, gx, gy = pcall(a.toGame, la, lo, 0)
+          if okG and gx then onRoad = M.onRoadG(gx, gy, 0.3) == true end
+        end
+        if not onRoad then
+          place(M.FENCE_KINDS[n % #M.FENCE_KINDS + 1], t, along, side, yaw, f, { row = true, noPush = true, chord = true })
+          n = n + 1
+        end
       end
     end
   end
@@ -1572,6 +1582,7 @@ local function onRoadG(x, y, c)
   end
   return false
 end
+M.onRoadG = onRoadG
 -- tramos continuos del borde real exterior (coordenadas del juego): { {x, y}, ... } por tramo; nil si el grafo de carreteras
 -- de la zona aún no está cargado
 local function realEdge(t, from, to, sideSign)
