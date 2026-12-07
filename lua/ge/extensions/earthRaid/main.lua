@@ -3,7 +3,7 @@
 -- menú (catálogo, ficha del rally, ajustes, clasificaciones) y arranca los tramos (stage.lua).
 local M = {}
 local TAG = 'earthRaid'
-M.VERSION = '0.10.0'
+M.VERSION = '0.11.0'
 M.NEEDS = { 'pose', 'gps', 'teleport', 'notify', 'events', 'options' }
 M.INDEX = '/earthRaid/index.json'
 -- Más paquetes de eventos: carpetas con su index.json (mismo formato) dentro del mod o en la carpeta del jugador, y
@@ -995,6 +995,22 @@ end
 
 -- (7-dic) reto semanal: el tramo de la semana y su tabla (solo pasadas de la semana), en la clase del coche que llevas.
 -- La respuesta va a la tarjeta del catálogo por 'EarthRaidOnline' (phase 'challenge').
+-- (7-dic) asistente de inicio, paso «coche»: pone el Sunburst de Earth.Raid de la superficie elegida (antes el botón
+-- llamaba a una función que no existía y no hacía nada)
+M.CARS = { asfalto = true, tierra = true, invierno = true, nieve = true, hielo = true }
+function M.uiSpawnCar(id)
+  id = tostring(id or '')
+  if not M.CARS[id] then return false end
+  local okS, act = pcall(function() return stage.active() end)
+  if okS and act then M.toast(spanish() and 'Termina o cancela el tramo antes de cambiar de coche.' or 'Finish or cancel the stage before changing car.', 5) return false end
+  local opts = { config = 'vehicles/sunburst2/earthraid_' .. id .. '.pc' }
+  local ok, err = pcall(function()
+    if be:getPlayerVehicle(0) then core_vehicles.replaceVehicle('sunburst2', opts) else core_vehicles.spawnNewVehicle('sunburst2', opts) end
+  end)
+  if not ok then log('W', TAG, 'uiSpawnCar: ' .. tostring(err)) end
+  return ok
+end
+
 function M.uiChallenge(tag)
   local function out(d) d.phase = 'challenge' d.tag = tag guihooks.trigger('EarthRaidOnline', d) end
   local cls = 'open'
