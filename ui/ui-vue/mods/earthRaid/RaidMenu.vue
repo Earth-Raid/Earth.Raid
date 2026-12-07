@@ -16,7 +16,7 @@
             <button v-if="onlineOn" class="xbtn imp" @click="openOnline" :title="t('onlTitle')">🌐 {{ t("onlBtn") }}</button>
             <button class="xbtn" @click="call('uiReload')" :title="t('reload')">↻</button>
             <button class="xbtn" @click="call('uiStickerEditor')" :title="t('stickersTitle')">🏷 {{ t("stickers") }}</button>
-            <button class="xbtn" @click="call('uiBugReport')" :title="t('bugReportTitle')">🐞 {{ t("bugReport") }}</button>
+            <button class="xbtn" @click="repOpen" :title="t('bugReportTitle')">🐞 {{ t("bugReport") }}</button>
             <button class="xbtn" @click="close" :title="t('close')">✕</button>
           </header>
 
@@ -216,15 +216,11 @@
               <template v-if="onlineOn">
                 <h2 class="sect"><span class="slash small"></span>{{ t("brdTitle") }}</h2>
                 <div class="chips-row">
-                  <select class="brd-sel" v-model="brd.stage" @change="brdLoad">
-                    <option v-for="o in brdOptions" :key="o.id" :value="o.id">{{ o.label }}</option>
-                  </select>
+                  <BngDropdown class="brd-sel" v-model="brd.stage" :items="brdOptions.map(o => ({ label: o.label, value: o.id }))" @valueChanged="brdLoad" />
                   <button class="chip" :class="{ on: brd.cls === 'stock' }" @click="brd.cls = 'stock'; brdLoad()">Stock</button>
                   <button class="chip" :class="{ on: brd.cls === 'open' }" @click="brd.cls = 'open'; brdLoad()">Open</button>
-                  <select v-if="brd.cls === 'open' && brdCars.length > 1" class="brd-sel" v-model="brd.car">
-                    <option value="">{{ t("brdAllCars") }}</option>
-                    <option v-for="c in brdCars" :key="c[0]" :value="c[0]">{{ c[1] }}</option>
-                  </select>
+                  <BngDropdown v-if="brd.cls === 'open' && brdCars.length > 1" class="brd-sel" v-model="brd.car"
+                               :items="[{ label: t('brdAllCars'), value: '' }, ...brdCars.map(c => ({ label: c[1], value: c[0] }))]" />
                   <button class="chip" @click="brdLoad" :title="t('brdRefresh')">↻</button>
                 </div>
                 <p class="dim small">{{ brd.cls === 'stock' ? t("brdStockHelp") : t("brdOpenHelp") }}</p>
@@ -306,6 +302,27 @@
     </template>
 
     <!-- ===================== importar una ruta (KMZ, KML, GPX, GeoJSON, OSM) ===================== -->
+    <!-- (7-dic) informe de fallo: descripción + enviar al servidor (prioridad automática) o solo copiar -->
+    <div v-if="rep.open" class="impov" @keydown.esc.stop="rep.open = false">
+      <section class="panel impbox repbox">
+        <header class="ttl">
+          <span class="slash"></span><h1>🐞 {{ t("repTitle") }}</h1><div class="grow"></div>
+          <button class="xbtn" @click="rep.open = false">✕</button>
+        </header>
+        <div class="imphelp">
+          <p class="dim small">{{ t("repHelp") }}</p>
+          <textarea v-model="rep.text" rows="5" maxlength="4000" class="reptext" :placeholder="t('repPh')"
+                    @keydown.stop @focus="typing(true)" @blur="typing(false)"></textarea>
+          <p v-if="rep.msg" class="small" :class="rep.err ? 'bad' : 'ok'">{{ rep.msg }}</p>
+          <div class="frow">
+            <div class="grow"></div>
+            <button class="xbtn imp" :disabled="rep.busy" @click="repSend(false)">📋 {{ t("repCopy") }}</button>
+            <button v-if="onlState === 'ready'" class="xbtn imp chalgo" :disabled="rep.busy || !rep.text.trim()" @click="repSend(true)">📨 {{ t("repSend") }}</button>
+          </div>
+          <p v-if="onlState !== 'ready'" class="dim small">{{ t("repOffline") }}</p>
+        </div>
+      </section>
+    </div>
     <!-- (7-dic) asistente de primera vez -->
     <Welcome v-if="s && s.settings && s.settings.welcomeDone === false && !s.stageActive && !s.rallyActive" />
     <div v-if="s && s.importOpen" class="impov" @keydown.esc.stop="call('uiImportOpen', false)">
@@ -331,7 +348,7 @@
           <div class="frow"><label>{{ t("upLogo") }}</label>
             <input type="file" accept=".png,.jpg,.jpeg,.webp" @change="e => (up.logo = (e.target.files || [])[0] || null)" /></div>
           <div class="frow"><label>{{ t("surface") }}</label>
-            <select v-model="up.surface"><option value="">{{ t("surfAuto") }}</option><option v-for="o in ['asphalt', 'gravel', 'snow', 'mixed']" :key="o" :value="o">{{ t(o) }}</option></select></div>
+            <BngDropdown v-model="up.surface" :items="[{ label: t('surfAuto'), value: '' }, ...['asphalt', 'gravel', 'snow', 'mixed'].map(o => ({ label: t(o), value: o }))]" /></div>
           <div class="frow"><label>{{ t("m_description") }}</label>
             <textarea v-model="up.description" rows="2" @keydown.stop @focus="typing(true)" @blur="typing(false)"></textarea></div>
           <div class="frow"><label>{{ t("m_link") }}</label>
@@ -358,8 +375,8 @@
             <div v-if="impKey === i.key" class="impform">
               <div class="frow" v-for="k in metaKeys" :key="k">
                 <label>{{ t("m_" + k) }}</label>
-                <select v-if="k === 'type'" v-model="form[k]"><option v-for="o in ['rally', 'raid', 'hillclimb', 'custom']" :key="o" :value="o">{{ t(o) }}</option></select>
-                <select v-else-if="k === 'surface'" v-model="form[k]"><option v-for="o in ['asphalt', 'gravel', 'snow', 'mixed']" :key="o" :value="o">{{ t(o) }}</option></select>
+                <BngDropdown v-if="k === 'type'" v-model="form[k]" :items="['rally', 'raid', 'hillclimb', 'custom'].map(o => ({ label: t(o), value: o }))" />
+                <BngDropdown v-else-if="k === 'surface'" v-model="form[k]" :items="['asphalt', 'gravel', 'snow', 'mixed'].map(o => ({ label: t(o), value: o }))" />
                 <textarea v-else-if="k === 'description'" v-model="form[k]" rows="3" @keydown.stop @focus="typing(true)" @blur="typing(false)"></textarea>
                 <input v-else v-model="form[k]" type="text" :placeholder="t('ph_' + k)" @keydown.stop @focus="typing(true)" @blur="typing(false)" />
               </div>
@@ -445,6 +462,7 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue"
 import { useEvents } from "@/services/events"
+import { BngDropdown } from "@/common/components/base"   // (7-dic) el <select> del navegador falla dentro del juego
 import RouteArt from "./RouteArt.vue"
 import StageMap from "./StageMap.vue"
 import Welcome from "./Welcome.vue"
@@ -618,6 +636,19 @@ events_.on("EarthRaidOnline", d => {
     o.busy = false; o.err = true; o.msg = "⚠ " + (d.error || "?")
   }
 })
+// ---- (7-dic) informe de fallo
+const rep = ref({ open: false, text: "", busy: false, msg: "", err: false, tag: 0 })
+function repOpen() { rep.value = { open: true, text: "", busy: false, msg: "", err: false, tag: rep.value.tag } }
+function repSend(send) { const r = rep.value; r.busy = true; r.msg = ""; r.tag++; call("uiBugReport", r.text.trim(), send, r.tag) }
+events_.on("EarthRaidOnline", d => {
+  if (!d || d.phase !== "report" || d.tag !== rep.value.tag) return
+  const r = rep.value
+  r.busy = false
+  if (d.sent) { r.err = false; r.msg = t(d.duplicate ? "repDup" : "repSent", { id: d.id, p: t("repP" + (d.priority || 2)) }); r.text = "" }
+  else if (d.copied) { r.err = !!d.error; r.msg = d.error ? t("repCopiedErr", { e: d.error }) : t("repCopied") }
+  else { r.err = true; r.msg = d.error || "?" }
+})
+
 // ---- (7-dic) reto semanal: se pide al abrir el menú y cada vez que el online pasa a «listo»
 const chal = ref({ eventId: "", rows: [], tag: 0 })
 function chalLoad() { if (onlState.value !== "ready") return; chal.value.tag++; call("uiChallenge", chal.value.tag) }
@@ -775,6 +806,9 @@ function startPick() { if (pick.value && !anyActive.value) call("uiPlay", sel.va
 .mono { font-variant-numeric: tabular-nums; }
 .gold { color: #f5c400; }
 .flag { width: 22px; height: 15px; object-fit: cover; border-radius: 2px; margin-right: 6px; vertical-align: -2px; box-shadow: 0 0 0 1px rgba(0,0,0,.4); }
+.repbox { width: min(720px, 92vw); }
+.reptext { width: 100%; box-sizing: border-box; background: rgba(0, 0, 0, 0.35); color: #f2f2f2; border: 1px solid rgba(255, 255, 255, 0.15); border-radius: 4px; padding: 8px; font-size: 14px; resize: vertical; }
+.ok { color: #6fd08c; }
 .chal { margin: 4px 0 14px; background: var(--panel2); border: 1px solid var(--or); border-radius: 6px; padding: 8px 12px; }
 .chalhead { display: flex; align-items: center; gap: 6px; }
 .chalgo { background: var(--or); color: #fff; border-radius: 4px; }

@@ -93,3 +93,30 @@ CREATE TABLE IF NOT EXISTS challenges (
   stage_id TEXT NOT NULL,
   created  INTEGER NOT NULL
 );
+
+-- (0.7.0, 7-dic) Informes de fallo del botón «Informe» del juego: uno por firma (los repetidos suben count) y sus envíos.
+-- priority: 1 alta, 2 media, 3 baja. status: new | triaged | fixed | wontfix (fixed_in = versión que lo arregla).
+CREATE TABLE IF NOT EXISTS reports (
+  id        INTEGER PRIMARY KEY AUTOINCREMENT,
+  created   INTEGER NOT NULL,
+  last      INTEGER NOT NULL,
+  count     INTEGER NOT NULL DEFAULT 1,
+  priority  INTEGER NOT NULL DEFAULT 2,
+  status    TEXT NOT NULL DEFAULT 'new',
+  signature TEXT NOT NULL,
+  title     TEXT,
+  ip_hash   TEXT,
+  fixed_in  TEXT,
+  notes     TEXT
+);
+CREATE INDEX IF NOT EXISTS reports_open ON reports (status, priority, last);
+CREATE TABLE IF NOT EXISTS report_items (
+  id        INTEGER PRIMARY KEY AUTOINCREMENT,
+  report_id INTEGER NOT NULL,
+  created   INTEGER NOT NULL,
+  player_id TEXT,
+  nick      TEXT,
+  version   TEXT,
+  text      TEXT,
+  report    TEXT
+);

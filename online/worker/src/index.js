@@ -463,6 +463,53 @@ async function board(env, q) {
   return json({ ok: true, event: ev, stage, class: cls, session: session || null, rows, stages: vr }, 200, 30)
 }
 
+// ---- (0.7.0, 7-dic) informes de fallo desde el juego (botón «Informe») ----
+// Se guardan con prioridad automática (1 alta, 2 media, 3 baja) y se agrupan por firma: la primera línea de error de
+// Earth.Raid del registro (sin números), o el texto si no hay error. Así los repetidos suben `count`, no la lista.
+// Límite: 20 informes al día por IP (huella), 4 KB de descripción y 60 KB de informe.
+const REPORT = { maxText: 4000, maxReport: 60000, perDay: 20 }
+const HIGH_RE = /(no (carga|funciona|arranca|puedo)|se (congela|cuelga|bloquea|cierra)|crash|freeze|stuck|broken|doesn'?t (work|load)|can'?t|cannot|error)/i
+const LOW_RE = /(sugerencia|idea|estar[ií]a bien|me gustar[ií]a|propuesta|suggest|would be nice|feature request|wish)/i
+function reportSignature(text, report) {
+  const lines = String(report || "").split("\n")
+  const err = lines.find((l) => /\|E\|/.test(l) && /earthRaid/i.test(l))
+  const base = err ? err.replace(/^[\d.]+\|/, "").replace(/\d+(\.\d+)?/g, "#").slice(0, 200) : String(text || "").toLowerCase().replace(/\s+/g, " ").slice(0, 120)
+  return { sig: base, hasError: !!err }
+}
+async function submitReport(req, env) {
+  const b = await body(req, 128 * 1024)
+  if (!b) return fail(400, "json")
+  const text = String(b.text || "").trim().slice(0, REPORT.maxText)
+  const report = String(b.report || "").slice(0, REPORT.maxReport)
+  if (!text && !report) return fail(400, "empty")
+  const now = Math.floor(Date.now() / 1000)
+  const ip = req.headers.get("cf-connecting-ip") || "?"
+  const ipHash = await sha256("report:" + ip)
+  const { n } = await env.DB.prepare("SELECT COUNT(*) AS n FROM reports WHERE ip_hash = ? AND created > ?").bind(ipHash, now - 86400).first()
+  if (n >= REPORT.perDay) return fail(429, "too many reports")
+  let nick = null, playerId = null
+  if (typeof b.playerId === "string" && /^p_[0-9a-f]{16}$/.test(b.playerId)) {
+    const p = await env.DB.prepare("SELECT id, nick FROM players WHERE id = ?").bind(b.playerId).first()
+    if (p) { playerId = p.id; nick = p.nick }
+  }
+  const { sig, hasError } = reportSignature(text, report)
+  const priority = hasError || HIGH_RE.test(text) ? 1 : LOW_RE.test(text) ? 3 : 2
+  const version = String(b.version || "").slice(0, 20)
+  const same = await env.DB.prepare("SELECT id, priority FROM reports WHERE signature = ? AND status IN ('new', 'triaged') ORDER BY id LIMIT 1").bind(sig).first()
+  if (same) {
+    await env.DB.prepare("UPDATE reports SET count = count + 1, last = ?, priority = MIN(priority, ?) WHERE id = ?").bind(now, priority, same.id).run()
+    await env.DB.prepare("INSERT INTO report_items (report_id, created, player_id, nick, version, text, report) VALUES (?, ?, ?, ?, ?, ?, ?)")
+      .bind(same.id, now, playerId, nick, version, text, report).run()
+    return json({ ok: true, id: same.id, duplicate: true, priority: Math.min(priority, same.priority) })
+  }
+  const r = await env.DB.prepare(
+    `INSERT INTO reports (created, last, count, priority, status, signature, title, ip_hash) VALUES (?, ?, 1, ?, 'new', ?, ?, ?) RETURNING id`
+  ).bind(now, now, priority, sig, (text || sig).split("\n")[0].slice(0, 140), ipHash).first()
+  await env.DB.prepare("INSERT INTO report_items (report_id, created, player_id, nick, version, text, report) VALUES (?, ?, ?, ?, ?, ?, ?)")
+    .bind(r.id, now, playerId, nick, version, text, report).run()
+  return json({ ok: true, id: r.id, duplicate: false, priority })
+}
+
 // ---- (0.7.0, 7-dic) fantasma: la traza del mejor tiempo confirmado de un tramo (para correr contra él) ----
 async function ghost(env, q) {
   const ev = q.get("event") || "", stage = q.get("stage") || "", cls = q.get("class") === "stock" ? "stock" : "open"
@@ -579,6 +626,7 @@ export default {
         if (path === "/v1/player/nick") return await setNick(req, env)
         if (path === "/v1/player/delete") return await deletePlayer(req, env)
         if (path === "/v1/run") return await submitRun(req, env)
+        if (path === "/v1/report") return await submitReport(req, env)
       }
       if (path.startsWith("/v1/admin/")) {
         if (!authorized(req, env)) return fail(401, "unauthorized")

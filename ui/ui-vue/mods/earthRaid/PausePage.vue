@@ -83,10 +83,9 @@
       <div class="erp-nick">
         <span class="small">{{ t("country") }}</span>
         <img v-if="set.country" :src="flag(set.country)" class="erp-flag" alt="" />
-        <select :value="set.country || ''" @change="call('uiSetSetting', 'country', $event.target.value)">
-          <option value="">{{ t("countryNone") }}</option>
-          <option v-for="c in countries" :key="c.code" :value="c.code">{{ c.name }}</option>
-        </select>
+        <!-- (7-dic) el desplegable del juego, con buscador: el <select> del navegador cogía otro país (un probador: «sale Bangladesh») -->
+        <BngDropdown class="erp-country" :model-value="set.country || ''" :items="countryItems" :show-search="true"
+                     @valueChanged="v => call('uiSetSetting', 'country', v || '')" />
       </div>
       <p class="dim small">{{ t("countryHelp") }}</p>
       <!-- (7-dic) volver a abrir el asistente de primera vez -->
@@ -118,7 +117,7 @@
 
 <script setup>
 import { computed, onMounted, ref } from "vue"
-import { BngButton, ACCENTS } from "@/common/components/base"
+import { BngButton, ACCENTS, BngDropdown } from "@/common/components/base"
 import { useEvents } from "@/services/events"
 
 import { state, call, onState, list, t, km, dist, typing, flag, COUNTRIES, countryName } from "./store.js"
@@ -141,6 +140,7 @@ const toggles = computed(() => {
 
 const onl = computed(() => (s.value && s.value.online) || { state: "off" })
 const perfLevels = ["auto", "low", "medium", "high"]
+const countryItems = computed(() => [{ label: t("countryNone"), value: "" }, ...countries.value.map(c => ({ label: c.name, value: c.code }))])
 const countries = computed(() => {
   const lang = s.value && s.value.lang === "es" ? "es" : "en"
   return COUNTRIES.map(code => ({ code, name: countryName(code, lang) })).sort((a, b) => a.name.localeCompare(b.name, lang))
@@ -191,6 +191,7 @@ onMounted(refresh)
 .erp-chips { display: flex; gap: 4px; }
 .erp-nick { display: flex; align-items: center; gap: 8px; padding: 2px;
   input { flex: 1; min-width: 0; color: #fff; background: rgba(0, 0, 0, 0.35); border: 1px solid rgba(255, 255, 255, 0.2); border-radius: 4px; padding: 3px 8px; } }
+.erp-country { flex: 1; min-width: 0; }
 .erp-nick select { flex: 1; min-width: 0; color: #fff; background: rgba(0, 0, 0, 0.6); border: 1px solid rgba(255, 255, 255, 0.2); border-radius: 4px; padding: 3px 6px; }
 .erp-num { flex: 0 0 90px !important; }
 .erp-flag { height: 14px; border-radius: 2px; }

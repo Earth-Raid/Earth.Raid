@@ -95,15 +95,16 @@ local function logLines(out)
   for _, l in ipairs(keep) do out[#out + 1] = l end
 end
 
-function M.build()
+function M.build(desc)
   local out = { '=== Earth.Raid · informe de fallo · ' .. os.date('!%Y-%m-%d %H:%M UTC') .. ' ===' }
+  if type(desc) == 'string' and desc ~= '' then out[#out + 1] = 'Descripción: ' .. desc end
   for _, f in ipairs({ versions, mods, settingsLine, situation, logLines }) do pcall(f, out) end
   return safe(table.concat(out, '\n'))
 end
 
 -- Copia el informe y lo guarda; devuelve el texto (o nil y el error).
-function M.copy()
-  local ok, text = pcall(M.build)
+function M.copy(desc)
+  local ok, text = pcall(M.build, desc)
   if not ok then return nil, text end
   pcall(setClipboard, text)
   pcall(function() FS:directoryCreate('/settings/earthRaid', true) writeFile(M.FILE, text) end)

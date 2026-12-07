@@ -739,25 +739,24 @@ function M.uiOpen()
   navigate('earthRaid')
   M.publishState()
 end
--- (7-dic) botón «Informe de fallo»: copia versiones, mods, ajustes, el tramo y el registro (report.lua)
-function M.uiBugReport()
-  local text, err = require('earthRaid/report').copy()
+-- (7-dic) botón «Informe»: la ventanita del menú manda la descripción del jugador y el informe (report.lua: versiones,
+-- mods, ajustes, tramo y registro, sin nombres de usuario ni correos). Siempre se copia al portapapeles y se guarda en
+-- settings/earthRaid/informe.txt; con Earth.Raid Online listo y `send`, además va al servidor (lista con prioridades).
+-- La respuesta vuelve a la ventanita por 'EarthRaidOnline' (phase 'report').
+function M.uiBugReport(desc, send, tag)
   local es = spanish()
-  local msg = text and (es and 'Informe copiado al portapapeles (también en settings/earthRaid/informe.txt). Pégalo en tu mensaje o en GitHub.'
-    or 'Report copied to the clipboard (also in settings/earthRaid/informe.txt). Paste it in your message or on GitHub.')
-    or ((es and 'No se pudo crear el informe: ' or 'Could not build the report: ') .. tostring(err))
-  pcall(function() guihooks.trigger('toastrMsg', { type = text and 'success' or 'error', title = 'Earth.Raid', msg = msg, config = { timeOut = 6000 } }) end)
-  return text ~= nil
-end
-
--- (7-dic) asistente: poner el coche Earth.Raid (configuración asfalto, tierra, invierno, nieve o hielo)
-local CARS = { asfalto = true, tierra = true, invierno = true, nieve = true, hielo = true }
-function M.uiSpawnCar(id)
-  if not CARS[id] or stage.active() or rally.active() then return false end
-  local cfg = 'vehicles/sunburst2/earthraid_' .. id .. '.pc'
-  local veh = be:getPlayerVehicle(0)
-  if veh then core_vehicles.replaceVehicle('sunburst2', { config = cfg }) else core_vehicles.spawnNewVehicle('sunburst2', { config = cfg }) end
-  return true
+  desc = type(desc) == 'string' and desc:sub(1, 4000) or ''
+  local text, err = require('earthRaid/report').copy(desc)
+  local function out(d) d.phase = 'report' d.tag = tag guihooks.trigger('EarthRaidOnline', d) end
+  if not text then return out({ error = tostring(err) }) end
+  if send == true and online.model().state == 'ready' then
+    local sent = online.request('report.send', { text = desc, report = text, version = M.VERSION }, function(r, e)
+      if r and r.ok then out({ sent = true, id = r.id, duplicate = r.duplicate == true, priority = r.priority })
+      else out({ copied = true, error = tostring(e or (r and r.error) or '?') }) end
+    end)
+    if sent then return end
+  end
+  out({ copied = true })
 end
 
 function M.toggleMenu() if U.open then M.uiClose() else M.uiOpen() end end

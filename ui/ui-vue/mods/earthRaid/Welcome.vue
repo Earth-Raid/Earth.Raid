@@ -40,10 +40,8 @@
           <div class="frow">
             <label>{{ t("country") }}</label>
             <img v-if="set.country" :src="flag(set.country)" class="wzflag" alt="" />
-            <select :value="set.country || ''" @change="call('uiSetSetting', 'country', $event.target.value)">
-              <option value="">{{ t("countryNone") }}</option>
-              <option v-for="c in countries" :key="c.code" :value="c.code">{{ c.name }}</option>
-            </select>
+            <BngDropdown class="wzcountry" :model-value="set.country || ''" :items="countryItems" :show-search="true"
+                         @valueChanged="v => call('uiSetSetting', 'country', v || '')" />
           </div>
           <template v-if="onlOk">
             <div class="frow">
@@ -107,6 +105,7 @@
 
 <script setup>
 import { ref, computed } from "vue"
+import { BngDropdown } from "@/common/components/base"
 import { state, call, typing, list, t, flag, COUNTRIES, countryName } from "./store.js"
 
 const s = state
@@ -123,6 +122,7 @@ const countries = computed(() => {
   const lang = s.value && s.value.lang === "es" ? "es" : "en"
   return COUNTRIES.map(code => ({ code, name: countryName(code, lang) })).sort((a, b) => a.name.localeCompare(b.name, lang))
 })
+const countryItems = computed(() => [{ label: t("countryNone"), value: "" }, ...countries.value.map(c => ({ label: c.name, value: c.code }))])
 const cars = [{ id: "asfalto" }, { id: "tierra" }, { id: "invierno" }, { id: "nieve" }, { id: "hielo" }]
 const nick = ref("")
 const num = ref("")
@@ -158,6 +158,7 @@ function finish() { typing(false); call("uiSetSetting", "welcomeDone", true) }
 .wzrow { display: flex; gap: 12px; align-items: center; padding: 8px 10px; border-radius: 6px; background: rgba(40, 42, 48, 0.85); border-left: 4px solid #666; }
 .wzrow b { width: 210px; flex: none; }
 .wzrow.ok { border-left-color: #3aa55a; } .wzrow.bad { border-left-color: #d64545; } .wzrow.warn { border-left-color: var(--bng-orange, #ff6600); }
+.wzcountry { flex: 1; }
 .wzflag { height: 16px; border-radius: 2px; }
 .wzlist { display: flex; flex-wrap: wrap; gap: 8px; }
 .wzopt { background: rgba(40, 42, 48, 0.85); color: #f2f2f2; border: 1px solid rgba(255, 255, 255, 0.1); border-radius: 6px; padding: 8px 12px; }
