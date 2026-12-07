@@ -393,9 +393,11 @@ local function hardGround(t, sv, gx, gy)
   local l, r = hAt(sv, -6), hAt(sv, 6)
   if l and r and math.abs(r - l) / 12 > M.DRV_CROSS then return true, 'cross' end
   local n = 0
+  -- (7-dic) el círculo es en 3D: con z = 0 no encontraba ningún árbol (a cientos de metros de altura)
+  local gz = core_terrain.getTerrainHeight(vec3(gx, gy, 0)) or 0
   for _, name in ipairs(scenetree.findClassObjects('Forest') or {}) do
     local f = scenetree.findObject(name)
-    local ok, items = pcall(function() return f:getData():getItemsCircle(vec3(gx, gy, 0), M.DRV_TREE_R) end)
+    local ok, items = pcall(function() return f:getData():getItemsCircle(vec3(gx, gy, gz), M.DRV_TREE_R) end)
     if ok and items then n = n + #items end
     if n >= M.DRV_TREES then return true, 'trees' end
   end
