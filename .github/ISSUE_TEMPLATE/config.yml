@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: "Guía para probadores / Tester guide"
+    url: https://github.com/Earth-Raid/Earth.Raid/blob/main/docs/PROBADORES.md
+    about: "Cómo probar la beta y qué mirar · How to test the beta and what to check"

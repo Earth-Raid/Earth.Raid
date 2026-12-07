@@ -1,0 +1,35 @@
+name: "🐞 Fallo / Bug"
+description: "Algo no funciona en Earth.Raid · Something is broken in Earth.Raid"
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **ES:** En el juego, abre Earth.Raid y pulsa **🐞 Informe** (arriba a la derecha): copia versiones, mods, el tramo y el registro. Pégalo abajo.
+        **EN:** In the game, open Earth.Raid and press **🐞 Report** (top right): it copies versions, mods, the stage and the log. Paste it below.
+  - type: textarea
+    id: what
+    attributes:
+      label: "¿Qué pasa? / What happens?"
+      description: "Qué esperabas y qué viste. Una captura ayuda mucho. / What you expected and what you saw. A screenshot helps a lot."
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: "Pasos / Steps"
+      placeholder: "1. Rally Sweden 2027 → SS3 Andersvattnet\n2. Salida con el reloj…\n3. …"
+  - type: textarea
+    id: report
+    attributes:
+      label: "Informe del botón 🐞 / Report from the 🐞 button"
+      render: text
+    validations:
+      required: true
+  - type: dropdown
+    id: channel
+    attributes:
+      label: "Versión / Channel"
+      options: ["Estable / Stable", "Beta"]
+    validations:
+      required: true
