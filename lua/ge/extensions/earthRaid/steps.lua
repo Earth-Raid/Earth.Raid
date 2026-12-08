@@ -377,6 +377,13 @@ end
 
 -- trozos rotos encontrados (para el auditor y el informe): { from, to, rise, fixed, why }
 function M.found() return S.found end
+-- (8-dic, noche, Montecarlo SS15 km 22,52: «carretera rota de 2,2 m» que era un puente pequeño de Earth; el piloto lo
+-- cruzó sin problema) el tablero de un puente no sigue la altura del grafo, pero es una superficie seguida: un trozo
+-- que se pisa sobre una malla (no terreno) y sin ningún salto de más de MESH_STEP m entre un metro y el siguiente no es
+-- carretera rota. MARK:steps-deck
+M.MESH_STEP = 0.6
+function M.isDeck(run) return run.terrain == false and (run.jmp or 0) < M.MESH_STEP end
+
 function M.debug()
   local f = {}
   for _, r in ipairs(S.found) do
@@ -408,19 +415,20 @@ function M.scanRange(t, from, to)
         if not onTerr then run.terrain = false end
         if math.abs(dev) > math.abs(run.rise) then run.rise = dev end
         run.maxJump = math.max(run.maxJump or 0, math.abs(dev))
+        if prev then run.jmp = math.max(run.jmp or 0, math.abs(mid - prev)) end
         run.smooth = 0
       elseif run then
         run.smooth = run.smooth + M.STEP
         if run.smooth >= M.SMOOTH_N then
           run.to = math.min(t.total, s - M.SMOOTH_N + M.EDGE_PAD)
-          out[#out + 1] = run
+          if not M.isDeck(run) then out[#out + 1] = run end
           run = nil
         end
       end
     end
     prev = mid or prev
   end
-  if run then run.to = math.min(t.total, to) out[#out + 1] = run end
+  if run then run.to = math.min(t.total, to) if not M.isDeck(run) then out[#out + 1] = run end end
   return out
 end
 
@@ -461,14 +469,17 @@ function M.update(along)
         if not S.run then S.run = { from = math.max(0, s - M.EDGE_PAD), at = s, rise = 0, smooth = 0, terrain = true } end
         if not onTerr then S.run.terrain = false end
         if math.abs(dev) > math.abs(S.run.rise) then S.run.rise = dev end
+        if S.prevH then S.run.jmp = math.max(S.run.jmp or 0, math.abs(mid - S.prevH)) end
         S.run.smooth = 0
       elseif S.run then
         S.run.smooth = S.run.smooth + M.STEP
         if S.run.smooth >= M.SMOOTH_N then
           S.run.to = math.min(t.total, s - M.SMOOTH_N + M.EDGE_PAD)
           S.run.firstSeenAhead = S.run.from - along
-          S.found[#S.found + 1] = S.run
-          log('W', TAG, ('broken road at %.0f-%.0f m (ground %.1f m off the road height)'):format(S.run.from, S.run.to, S.run.rise))
+          if not M.isDeck(S.run) then
+            S.found[#S.found + 1] = S.run
+            log('W', TAG, ('broken road at %.0f-%.0f m (ground %.1f m off the road height)'):format(S.run.from, S.run.to, S.run.rise))
+          end
           S.run = nil
         end
       end

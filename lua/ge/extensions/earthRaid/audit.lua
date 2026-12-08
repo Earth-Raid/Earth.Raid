@@ -687,6 +687,26 @@ function M.update(dt)
     finishStage(A.res)
   elseif A.step == 'drvNext' then
     if A.t < 0 then return end
+    -- (8-dic, noche: 5 «carreteras rotas» de la auditoría no existían al ir a verlas; se midieron con el grafo aún
+    -- cambiando) cada una se vuelve a medir 5 s después y solo cuenta si sigue ahí. MARK:audit-works-confirm
+    if A.drv and A.drv.works then
+      local pending = false
+      for _, w in ipairs(A.drv.works) do if w.unconfirmed then pending = true end end
+      if pending then
+        if A.t < 5 then return end
+        local S0 = st.state()
+        local keepW = {}
+        for _, w in ipairs(A.drv.works) do
+          if w.unconfirmed then
+            local okS, again = pcall(require('earthRaid/steps').scanRange, S0 and S0.track, w.from - 10, w.to + 10)
+            if okS and again and #again > 0 then w.unconfirmed = nil keepW[#keepW + 1] = w end
+          else
+            keepW[#keepW + 1] = w
+          end
+        end
+        A.drv.works = keepW
+      end
+    end
     local S = st.state()
     if not S then add(A.res, 'stage lost during the drivability sweep') finishStage(A.res) return end
     local t = S.track
@@ -698,6 +718,7 @@ function M.update(dt)
       local pct = D.n > 0 and D.on / D.n or 0
       A.res.drivable = math.floor(pct * 100 + 0.5)
       A.res.offRoadLongest = math.floor(D.gap)
+      A.res.offRoadAt = math.floor(D.gapAt or 0)   -- dónde empieza el hueco más largo (m)
       local hpct = D.n > 0 and (D.hard or 0) / D.n or 0
       A.res.hardPct = math.floor(hpct * 100 + 0.5)
       A.res.hardLongest = math.floor(D.hgap or 0)
@@ -873,7 +894,7 @@ function M.update(dt)
         D.works = D.works or {}
         local dup = false
         for _, w in ipairs(D.works) do if math.abs(w.at - r.at) < 20 then dup = true end end
-        if not dup then D.works[#D.works + 1] = { at = r.at, from = r.from, to = r.to, rise = r.rise, maxJump = r.maxJump } end
+        if not dup then D.works[#D.works + 1] = { at = r.at, from = r.from, to = r.to, rise = r.rise, maxJump = r.maxJump, unconfirmed = true } end
       end
     end)
     A.step, A.t = 'drvNext', 0
