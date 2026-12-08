@@ -212,6 +212,42 @@ local function cornerCut(from, to)
     return hits >= 2
   end)
   if okD and viaRoad then return true end
+  -- (8-dic, 15:00: volvió a generarse el camino con puente del km 1,13-1,24 y el usuario se quedó otra vez bloqueado; la
+  -- comprobación de arriba depende de la caché de desvíos de la guía y falló) comprobación propia, directa en el grafo: si
+  -- los puntos del trazado de antes y de después del hueco están en carretera y el grafo los une por un camino de menos
+  -- de 3 veces el hueco + 100 m, hay carretera: no se genera nada. MARK:pathgen-corner-cut-v3
+  local okG, joinedByRoad = pcall(function()
+    local m = map.getMap()
+    local function nodesAt(s2)
+      for k = 0, 30, 3 do
+        local x, y = gpos(trackRef, s2 + (s2 < from and -k or k))
+        if x then
+          local z = core_terrain.getTerrainHeight(vec3(x, y, 0)) or 0
+          local n1, n2, d = map.findClosestRoad(vec3(x, y, z))
+          if n1 and n2 and d and d <= 6 and m.nodes[n1] and m.nodes[n2] then return n1, n2 end
+        end
+      end
+    end
+    local a1, a2 = nodesAt(from - 4)
+    local b1, b2 = nodesAt(to + 4)
+    if not (a1 and b1) then return false end
+    local best
+    for _, na in ipairs({ a1, a2 }) do
+      for _, nb in ipairs({ b1, b2 }) do
+        local path = map.getPath(na, nb)
+        if type(path) == 'table' and #path >= 1 then
+          local L = 0
+          for i = 2, #path do
+            local A, B = m.nodes[path[i - 1]], m.nodes[path[i]]
+            if A and B then L = L + A.pos:distance(B.pos) end
+          end
+          if not best or L < best then best = L end
+        end
+      end
+    end
+    return best ~= nil and best <= 3 * (to - from) + 100
+  end)
+  if okG and joinedByRoad then return true end
   local ok, res = pcall(function()
     for s2 = from, to, 4 do
       local x, y = gpos(trackRef, s2)

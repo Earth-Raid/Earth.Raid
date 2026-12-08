@@ -33,6 +33,7 @@ M.MAX_FIX_LEN = 45    -- trozo más largo que se intenta salvar
 M.MAX_GRADE = 0.22    -- pendiente máxima de la rampa
 M.HALF_W = 2.5        -- media anchura de la rampa (la que se mide)
 M.SEG = 2.5           -- largo máximo de cada placa
+M.SURE_AHEAD = 250    -- más lejos que esto el grafo de Earth puede no estar cargado: lo dudoso se espera
 M.AHEAD = 700         -- metros por delante del coche que se miran
 M.PER_TICK = 40       -- muestras por fotograma
 M.WARN_M = 350        -- se avisa al jugador de un trozo sin arreglar a esta distancia
@@ -376,7 +377,13 @@ end
 
 -- trozos rotos encontrados (para el auditor y el informe): { from, to, rise, fixed, why }
 function M.found() return S.found end
-function M.debug() return { upTo = S.upTo, prevH = S.prevH, run = S.run ~= nil, n = #S.found } end
+function M.debug()
+  local f = {}
+  for _, r in ipairs(S.found) do
+    f[#f + 1] = ('%.0f-%.0f tried=%s fixed=%s why=%s tf=%s ahead=%s'):format(r.from, r.to, tostring(r.tried), tostring(r.fixed), tostring(r.why), tostring(r.tf ~= nil), tostring(r.firstSeenAhead and math.floor(r.firstSeenAhead)))
+  end
+  return { upTo = S.upTo, prevH = S.prevH, run = S.run ~= nil, n = #S.found, found = f }
+end
 
 function M.set(t)
   if S.t == t then return end   -- (el montaje lo vuelve a llamar al rehacer la meta: no se pierde lo hecho)
@@ -434,11 +441,22 @@ function M.update(along)
     local s = S.upTo
     S.upTo = S.upTo + M.STEP
     n = n + 1
-    local mid, _, _, _, _, onTerr, zr = surfaceAt(t, s, S.prevH)
-    if mid == false then goto nextSample end   -- línea dudosa aquí: no se mide
+    local mid, hi, _, _, _, onTerr, zr = surfaceAt(t, s, S.prevH)
+    -- (8-dic, 14:50, el usuario bloqueado otra vez en el km 1,25: «¿por qué no se arregla como teníamos hecho?») la zona
+    -- se medía con el coche a 700 m, con el grafo de allí aún sin cargar: la línea iba por el trazado (dudosa) y esos
+    -- metros se saltaban para siempre. Lejos del coche (> SURE_AHEAD m) un punto dudoso o sin carretera se ESPERA; solo
+    -- cerca, con el grafo ya cargado, se salta. MARK:steps-wait-graph
+    if mid == false then
+      if s > along + M.SURE_AHEAD then S.upTo = s break end
+      goto nextSample
+    end
     if not mid then S.upTo = s break end   -- aún sin cargar: se vuelve a intentar en el siguiente fotograma
+    if not zr and s > along + M.SURE_AHEAD then S.upTo = s break end
     if zr then
       local dev = mid - zr
+      -- (la carretera inclinada de lado, km 1,13-1,15: el centro 1,1-1,4 m sobre la vía pero un lado 3-4 m más alto que
+      -- el otro) también cuenta lo más alto a lo ancho. MARK:steps-cross
+      if hi and hi - zr > M.OFF_ROAD_Z + 0.5 and math.abs(dev) <= M.OFF_ROAD_Z then dev = hi - zr end
       if math.abs(dev) > M.OFF_ROAD_Z then
         if not S.run then S.run = { from = math.max(0, s - M.EDGE_PAD), at = s, rise = 0, smooth = 0, terrain = true } end
         if not onTerr then S.run.terrain = false end
