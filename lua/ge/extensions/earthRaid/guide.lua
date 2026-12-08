@@ -78,6 +78,89 @@ M.ROLL_PARALLEL = 0.7
 -- carretera del juego donde existe) y se entrega ya hecha al dibujante de la línea del juego (core_groundMarkers), que es
 -- también de donde la toma el mod Racing Line. Así siempre hay línea y siempre va por el tramo.
 local keep          -- el último tramo de carretera por el que iba la línea { n1, n2, s }
+
+-- (8-dic, el usuario en Montecarlo SS15: la línea y el coche se quedaban en un saliente sobre el barranco) en las
+-- horquillas el trazado de rally-maps corta la curva: entre el km 1,14 y 1,20 iba hasta 28 m fuera de la carretera, que da
+-- la vuelta (101 m por la carretera contra 85 por el trazado). Para un trozo sin carretera cerca entre dos puntos que sí
+-- la tienen, si el grafo del juego los une por un camino de largo parecido, la línea va por ese camino (repartiendo el
+-- trozo a lo largo). Donde no hay carretera a ningún lado (pista sin cartografiar) no cambia nada. MARK:gps-detour
+M.DETOUR_BACK_M, M.DETOUR_FWD_M, M.DETOUR_STEP_M = 150, 200, 5
+local detour = { t = nil, list = {}, miss = {} }
+local function snapAt(a, t, s)
+  local x, y = geo.at(t, s)
+  local lat, lon = geo.toGeo(t, x, y)
+  local gx, gy = a.toGame(lat, lon, 0)
+  if not gx then return nil end
+  local x2, y2 = geo.at(t, math.min(t.total, s + 5))
+  local x1, y1 = geo.at(t, math.max(0, s - 5))
+  local dx, dy = x2 - x1, y2 - y1
+  local dl = math.sqrt(dx * dx + dy * dy)
+  if dl < 0.1 then return nil end
+  local z = core_terrain.getTerrainHeight(vec3(gx, gy, 0)) or 0
+  local n1, n2, d = map.findClosestRoad(vec3(gx, gy, z))
+  local m = map.getMap()
+  if not (n1 and n2 and d and d <= M.ROLL_SNAP_M and m.nodes[n1] and m.nodes[n2]) then return nil end
+  local A, B = m.nodes[n1].pos, m.nodes[n2].pos
+  local sx, sy = B.x - A.x, B.y - A.y
+  local L2 = sx * sx + sy * sy
+  if L2 < 0.01 or math.abs(sx * dx + sy * dy) / (math.sqrt(L2) * dl) < M.ROLL_PARALLEL then return nil end
+  local u = math.max(0, math.min(1, ((gx - A.x) * sx + (gy - A.y) * sy) / L2))
+  return vec3(A.x + sx * u, A.y + sy * u, A.z + (B.z - A.z) * u), n1, n2
+end
+local function detourAt(a, t, s)
+  if detour.t ~= t then detour = { t = t, list = {}, miss = {} } end
+  for _, dd in ipairs(detour.list) do
+    if s >= dd.s1 and s <= dd.s2 then
+      local want = (s - dd.s1) / (dd.s2 - dd.s1) * dd.L
+      local acc = 0
+      for i = 2, #dd.poly do
+        local seg = (dd.poly[i] - dd.poly[i - 1]):length()
+        if acc + seg >= want then return dd.poly[i - 1] + (dd.poly[i] - dd.poly[i - 1]) * ((want - acc) / math.max(seg, 1e-3)) end
+        acc = acc + seg
+      end
+      return dd.poly[#dd.poly]
+    end
+  end
+  local bucket = math.floor(s / 20)
+  -- (el grafo llega poco a poco: un «no» se vuelve a mirar pasados 8 s)
+  if detour.miss[bucket] and os.clock() - detour.miss[bucket] < 8 then return nil end
+  local qa, a1, a2, s1, qb, b1, b2, s2
+  for back = M.DETOUR_STEP_M, M.DETOUR_BACK_M, M.DETOUR_STEP_M do
+    if s - back < 0 then break end
+    qa, a1, a2 = snapAt(a, t, s - back)
+    if qa then s1 = s - back break end
+  end
+  for fwd = M.DETOUR_STEP_M, M.DETOUR_FWD_M, M.DETOUR_STEP_M do
+    if s + fwd > t.total then break end
+    qb, b1, b2 = snapAt(a, t, s + fwd)
+    if qb then s2 = s + fwd break end
+  end
+  if not (qa and qb) then detour.miss[bucket] = os.clock() return nil end
+  local m = map.getMap()
+  local best, bestL
+  for _, na in ipairs({ a1, a2 }) do
+    for _, nb in ipairs({ b1, b2 }) do
+      local okP, path = pcall(map.getPath, na, nb)
+      if okP and type(path) == 'table' and #path >= 1 then
+        -- sin ir y volver por el tramo de carretera de los extremos
+        if #path >= 2 and (path[2] == a1 or path[2] == a2) then table.remove(path, 1) end
+        if #path >= 2 and (path[#path - 1] == b1 or path[#path - 1] == b2) then table.remove(path, #path) end
+        local poly = { qa }
+        for _, nid in ipairs(path) do if m.nodes[nid] then poly[#poly + 1] = m.nodes[nid].pos end end
+        poly[#poly + 1] = qb
+        local L = 0
+        for i = 2, #poly do L = L + (poly[i] - poly[i - 1]):length() end
+        if not bestL or L < bestL then best, bestL = poly, L end
+      end
+    end
+  end
+  local span = s2 - s1
+  if not best or bestL > 1.8 * span + 60 or bestL < 0.6 * span then detour.miss[bucket] = os.clock() return nil end
+  detour.list[#detour.list + 1] = { s1 = s1, s2 = s2, poly = best, L = bestL }
+  return detourAt(a, t, s)
+end
+M.detourAt = detourAt
+
 local function linePoint(a, t, s)
   -- por un camino generado (pathgen): su eje (en un puente va por el centro del tablero, no por el trazado)
   local pg = package.loaded['earthRaid/pathgen']
@@ -119,6 +202,8 @@ local function linePoint(a, t, s)
         return q
       end
     end
+    local okD, dq = pcall(detourAt, a, t, s)   -- MARK:gps-detour
+    if okD and dq then return dq end
     -- (7-dic, el usuario: «la línea azul va por fuera de la calzada y el piloto se sale; que siga siempre la calzada salvo
     -- que sea una salida de pista a posta») en un cruce o una curva cerrada el tramo de carretera más cercano no va
     -- paralelo al trazado (o el trazado de rally-maps se separa del eje) y el punto se quedaba en el trazado, fuera de la
@@ -415,6 +500,7 @@ end
 
 function M.clear()
   keep = nil
+  detour = { t = nil, list = {}, miss = {} }
   racingLineOff()
   local a = api() if a and a.gpsClear then pcall(a.gpsClear) end
   -- y la ruta puesta al planificador del juego durante el tramo (M.roll)
