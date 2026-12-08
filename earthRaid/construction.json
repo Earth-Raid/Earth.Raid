@@ -2,7 +2,7 @@
   "_doc": "Tramos EN OBRAS (id del evento -> id del tramo -> motivo): se pueden correr, bajo el riesgo del piloto, con el aviso «En obras». Son tramos que BeamNG.Earth no tiene bien (sin carretera en el mapa, por monte o bosque, o con trozos de carretera mal generados). Cuando BeamNG.Earth los arregle basta con quitarlos de aquí.",
   "imp-wrc-eko-acropolis-rally-greece": {
     "ss11": "Kefalari: la mitad del tramo va por el monte, sin carretera ni camino en el mapa de BeamNG.Earth (pasada del usuario 7-dic). Auditoría 8-dic: 50 % con carretera, 19 % por ladera o bosque, 1.940 m seguidos desde el km 8,2.",
-    "ss10": "Auditoría 8-dic: 3.000 m seguidos sin carretera en el mapa (terreno llano, camino generado); sin comprobar en el sitio.",
-    "ss05": "Auditoría 8-dic: 1.150 m seguidos sin carretera en el mapa (terreno llano, camino generado); sin comprobar en el sitio."
+    "ss10": "Comprobado en el sitio el 8-dic: los últimos 3 km (del km 11,5 a la meta) no tienen carretera ni camino en el mapa de BeamNG.Earth (la más cercana está a casi 3 km); además la auditoría da carretera rota en el km 1,84 (2,4 m).",
+    "ss05": "Comprobado en el sitio el 8-dic: del km 7,5 al 8,6 no hay carretera ni camino en el mapa de BeamNG.Earth (1.150 m), con 580 m por ladera o bosque."
   }
 }
