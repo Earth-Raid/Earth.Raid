@@ -66,6 +66,8 @@ local saved = nil                -- { mats, veg = { [name] = { bcm, bcf } }, pre
 local road = nil                 -- { pts = { {x, y} ... }, hw, cum = {..}, done = { [chunk] = true } }
 local banks = nil                -- { file = terrainFile, orig = { [key] = { x, y, h0 } }, add = { [key] = m } }
 local vegT = 0
+local bankT = 0
+M.BANK_CHECK_S = 0.25
 local waterList = nil            -- WaterBlocks (río, mar): ahí no se levantan bancos
 
 local function waterBlocks()
@@ -457,7 +459,10 @@ function M.update(dt)
   pcall(ice.update, dt)
   vegT = vegT + (dt or 0)
   if vegT >= M.VEG_CHECK_S then vegT = 0 snowVeg() end
-  updateBanks()
+  -- (8-dic, pasada de rendimiento: 0,5 ms y 40 MB/min de basura de media) los bancos recorrían todo el trazado en cada
+  -- fotograma para ver si había trozo cerca: 4 veces por segundo basta (a 100 km/h, 7 m). MARK:banks-throttle
+  bankT = bankT + (dt or 0)
+  if bankT >= M.BANK_CHECK_S then bankT = 0 updateBanks() end
 end
 
 function M.enable()
