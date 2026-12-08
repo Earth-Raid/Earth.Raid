@@ -1800,6 +1800,11 @@ function M.update(dtSim, dtReal)
   clock = clock + (dtReal or dtSim)
   -- los objetos encolados, poco a poco; la colisión se rehace una vez cuando ya están todos (no tras cada tanda)
   guide.tick(dtReal or dtSim)
+  if S and S.track then -- MARK:refit-to-road
+    local dz = package.loaded['earthRaid/dressing']
+    S.refitT = (S.refitT or 0) + (dtReal or dtSim or 0)
+    if dz and dz.refitTick and S.refitT >= 0.5 then S.refitT = 0 pcall(dz.refitTick, 0.5) end
+  end
   winter.update(dtReal or dtSim)
   pcall(bridges.update, dtReal or dtSim or 0)
   if S and S.track and (S.phase == 'running' or S.phase == 'staging' or S.phase == 'countdown') then

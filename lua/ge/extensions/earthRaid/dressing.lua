@@ -2946,4 +2946,76 @@ function M.simulate(t, notes, hazards, splitAt)
   return c
 end
 
+
+-- (8-dic, Montecarlo SS15 km 1,05-1,2, el usuario: «los objetos no están bien posicionados en la calzada») el montaje se
+-- hace al empezar el tramo, cuando BeamNG.Earth aún no tiene cargado el grafo lejos del coche: donde el trazado de
+-- rally-maps corta la horquilla (hasta 22 m) los objetos quedaban por el trazado, en el monte. Repaso por delante del
+-- coche (< REFIT_M), ya con la carretera cargada: cada objeto se lleva a la carretera de la línea de guía en su mismo
+-- punto del tramo, con la misma separación lateral y girado lo que gira la carretera respecto al trazado.
+-- MARK:refit-to-road
+M.REFIT_M, M.REFIT_MIN_M, M.REFIT_PER_TICK = 450, 1.5, 12
+local refitQ = {}
+function M.refitTick(dt)
+  local st = package.loaded['earthRaid/stage'] and package.loaded['earthRaid/stage'].state()
+  local t = st and st.track
+  local veh = be:getPlayerVehicle(0)
+  local a = api()
+  local g = package.loaded['earthRaid/guide']
+  if not (t and veh and a and g and g.linePoint) then return end
+  local props = require('earthRaid/props')
+  local cp = veh:getPosition()
+  local done = 0
+  for _, it in ipairs(props.all()) do
+    if done >= M.REFIT_PER_TICK then break end
+    if not it.refit and it.lat and not it.hidden and not it.dead and not it.park and not it.userFixed and not it.userLayout
+      and not it.closure and it.kind ~= 'line' and it.kind ~= 'sensor' then
+      local x, y = a.toGame(it.lat, it.lon)
+      if x and (x - cp.x) ^ 2 + (y - cp.y) ^ 2 < M.REFIT_M ^ 2 then
+        done = done + 1
+        local ok, moved = pcall(function()
+          local lx, ly = geo.toLocal(t, it.lat, it.lon)
+          local s, dist, i = geo.project(t, lx, ly, 1, 0, #t.pts)
+          if not s or s < 5 or s > t.total - 5 or dist > 40 then return 'lejos' end
+          -- punto y dirección del trazado y de la carretera (línea de guía) en ese punto del tramo, en coordenadas del juego
+          local tx, ty = geo.at(t, s)
+          local tx2, ty2 = geo.at(t, math.min(t.total, s + 3))
+          local la1, lo1 = geo.toGeo(t, tx, ty)
+          local la2, lo2 = geo.toGeo(t, tx2, ty2)
+          local Tx, Ty = a.toGame(la1, lo1)
+          local Tx2, Ty2 = a.toGame(la2, lo2)
+          local R = g.linePoint(a, t, s)
+          local R2 = g.linePoint(a, t, math.min(t.total, s + 3))
+          if not (Tx and Tx2 and R and R2) then return 'sin datos' end
+          local _, _, dR = map.findClosestRoad(R)
+          if not dR or dR > 3 then return 'sin carretera' end   -- sin carretera cargada aún: se vuelve a mirar después
+          if (R.x - Tx) ^ 2 + (R.y - Ty) ^ 2 < M.REFIT_MIN_M ^ 2 then return 'igual' end
+          local tdx, tdy = Tx2 - Tx, Ty2 - Ty
+          local rdx, rdy = R2.x - R.x, R2.y - R.y
+          local tl, rl = math.sqrt(tdx * tdx + tdy * tdy), math.sqrt(rdx * rdx + rdy * rdy)
+          if tl < 0.3 or rl < 0.3 then return 'sin dirección' end
+          tdx, tdy, rdx, rdy = tdx / tl, tdy / tl, rdx / rl, rdy / rl
+          -- posición relativa al trazado: a lo largo (u) y al lado (v, derecha +)
+          local ox, oy = x - Tx, y - Ty
+          local u, v = ox * tdx + oy * tdy, ox * tdy - oy * tdx
+          local nx, ny = R.x + rdx * u + rdy * v, R.y + rdy * u - rdx * v
+          local nla, nlo = a.toGeo(nx, ny, R.z)
+          if not nla then return 'sin geo' end
+          -- giro: el de la carretera respecto al trazado
+          local ang = math.atan2(rdy, rdx) - math.atan2(tdy, tdx)
+          local c, sn = math.cos(ang), math.sin(ang)
+          if it.dx and it.dy then
+            it.dx, it.dy = it.dx * c - it.dy * sn, it.dx * sn + it.dy * c
+          end
+          it.lat, it.lon = nla, nlo
+          if props.reapply then props.reapply(it) elseif props.move then props.move(it, nla, nlo) end
+          return 'movido'
+        end)
+        local res = ok and moved or 'error'
+        if res ~= 'sin carretera' and res ~= 'sin datos' then it.refit = true end
+        if res == 'movido' then M.refitted = (M.refitted or 0) + 1 end
+      end
+    end
+  end
+end
+
 return M
