@@ -1798,9 +1798,14 @@ function M.uiPlay(eventId, stageId, reverse, force)
       local atLat, atLon = dressing.lineAt(tt, 0, -(dressing.tcAt(tt) + M.TP_BEFORE_TC_M))
       -- (22-nov, el usuario: "aparezco mirando a la calle cortada; hay que aparecer en una zona de fácil acceso"): por una
       -- calle abierta que llegue al TC, no por una cortada ni 100 m en línea recta
-      local ol, oo = M.spawnBackFromTc(cur)
-      if ol then atLat, atLon = ol, oo end
-      if not M.placeOnRoad(cur.tcLat, cur.tcLon, atLat, atLon, tt.spawnPoint ~= nil) then
+      local faceLat, faceLon = cur.tcLat, cur.tcLon
+      local bl0, bo0, wl0, wo0 = M.spawnOnBefore(cur)   -- MARK:spawn-on-access
+      if bl0 then atLat, atLon, faceLat, faceLon = bl0, bo0, wl0, wo0
+      else
+        local ol, oo = M.spawnBackFromTc(cur)
+        if ol then atLat, atLon = ol, oo end
+      end
+      if not M.placeOnRoad(faceLat, faceLon, atLat, atLon, tt.spawnPoint ~= nil) then
         -- sin carretera del juego por ahí: en la calzada del control (que siempre está en carretera), unos metros
         -- antes, mirando al control
         local bl, bo = dressing.lineAt(tt, 0, -(dressing.tcAt(tt) + 12))
@@ -2341,6 +2346,33 @@ end
 -- salida) por la red, sin tomar nunca una calle cortada por nosotros (cinta, ambulancia), hasta M.SPAWN_BACK_M metros, y ahí se
 -- pone el coche mirando al TC. Devuelve lat, lon, o nil (se usa el punto de siempre). MARK:spawn-open-v1
 M.SPAWN_BACK_M = 90
+-- (8-dic, el usuario en Montecarlo SS15, La Bollène-Vésubie: «el coche sale mirando hacia la ambulancia y no al TC, ni el
+-- TC está de camino a la salida; es una norma que no podemos dejar pasar, sobre todo en núcleos urbanos») NORMA: se aparece
+-- en el camino de acceso del propio tramo (track.before, la ruta que lleva por el TC a la salida), TP_BEFORE_TC_M antes del
+-- TC, mirando por ese camino hacia el TC (no en línea recta al TC: en un pueblo eso elegía otra calle). La búsqueda hacia
+-- atrás por el grafo (spawnBackFromTc) queda para cuando no hay camino de acceso o el punto no está en una carretera.
+-- Devuelve el sitio y un punto 10 m más adelante por el camino (hacia donde mirar). MARK:spawn-on-access
+function M.spawnOnBefore(st)
+  local t = st and st.track
+  if not (t and t.before and t.before.total and t.tcLat ~= false) then return nil end
+  if type(t.spawnPoint) == 'table' and t.spawnPoint[1] then return nil end
+  local tcB = dressing.tcAt(t)
+  if t.before.total < tcB + 30 then return nil end
+  local back = math.min(tcB + M.TP_BEFORE_TC_M, t.before.total - 5)
+  local la, lo = dressing.lineAt(t, 0, -back)
+  local wl, wo = dressing.lineAt(t, 0, -(back - 10))
+  if not (la and wl) then return nil end
+  local ok, onRoad = pcall(function()
+    local a = api()
+    local x, y = a.toGame(la, lo, 0)
+    local z = core_terrain.getTerrainHeight(vec3(x, y, 0)) or 0
+    local n1, _, d = props.nearestRoad(x, y, z, 30)
+    return n1 ~= nil and d ~= nil and d < 6
+  end)
+  if not (ok and onRoad) then return nil end
+  return la, lo, wl, wo
+end
+
 function M.spawnBackFromTc(st)
   -- (2-dic, el usuario en TSN ruta-I) el sitio que marcó en el paquete (spawnPoint), en el centro de la calzada mirando al TC
   local sp = st and st.track and st.track.spawnPoint
@@ -2512,13 +2544,17 @@ local function afterTeleport(dt)
         local need = dressing.tcAt(t) + M.TP_BEFORE_TC_M
         atLat, atLon = dressing.lineAt(t, 0, -need)
         -- mejor por una calle abierta que llega al TC, cerca de él (si se puede), y no 100 m por una cortada
-        local ol, oo = M.spawnBackFromTc(st)
-        if ol then atLat, atLon = ol, oo end
+        local bl0, bo0, wl0, wo0 = M.spawnOnBefore(st)   -- MARK:spawn-on-access
+        if bl0 then atLat, atLon = bl0, bo0 tp.faceLat, tp.faceLon = wl0, wo0
+        else
+          local ol, oo = M.spawnBackFromTc(st)
+          if ol then atLat, atLon = ol, oo end
+        end
         if st.tcLat then tp.lat, tp.lon = st.tcLat, st.tcLon end
       end
       if atLat and not tp.atDone then
         tp.atDone = true
-        local okS, err = pcall(M.placeOnRoad, tp.lat, tp.lon, atLat, atLon, st.track.spawnPoint ~= nil)
+        local okS, err = pcall(M.placeOnRoad, tp.faceLat or tp.lat, tp.faceLon or tp.lon, atLat, atLon, st.track.spawnPoint ~= nil)
         if not okS then log('W', TAG, 'place on road: ' .. tostring(err)) end
       elseif not d or d > 2.5 then
         local okS, err = pcall(M.placeOnRoad, tp.lat, tp.lon)
