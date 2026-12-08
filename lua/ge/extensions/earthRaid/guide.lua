@@ -85,8 +85,14 @@ local keep          -- el último tramo de carretera por el que iba la línea { 
 -- la tienen, si el grafo del juego los une por un camino de largo parecido, la línea va por ese camino (repartiendo el
 -- trozo a lo largo). Donde no hay carretera a ningún lado (pista sin cartografiar) no cambia nada. MARK:gps-detour
 M.DETOUR_BACK_M, M.DETOUR_FWD_M, M.DETOUR_STEP_M = 150, 200, 5
+-- (8-dic, tarde, el usuario en SS15 km 15: «la línea me manda hacia atrás y no prevé bien la ruta») en las horquillas
+-- que el trazado corta, el punto se pegaba a la carretera más cercana (hasta 16 m): se quedaba parado en una rama,
+-- iba por la otra y saltaba 30 m. Ahora, donde el trazado se separa más de SURE_M de la carretera, la línea es el
+-- camino del grafo entre dos puntos SEGUROS (a menos de ANCHOR_M) de antes y de después: continua y siempre hacia
+-- delante. MARK:gps-map-match
+M.ANCHOR_M, M.SURE_M = 4, 5
 local detour = { t = nil, list = {}, miss = {} }
-local function snapAt(a, t, s)
+local function snapAt(a, t, s, maxD)
   local x, y = geo.at(t, s)
   local lat, lon = geo.toGeo(t, x, y)
   local gx, gy = a.toGame(lat, lon, 0)
@@ -99,7 +105,7 @@ local function snapAt(a, t, s)
   local z = core_terrain.getTerrainHeight(vec3(gx, gy, 0)) or 0
   local n1, n2, d = map.findClosestRoad(vec3(gx, gy, z))
   local m = map.getMap()
-  if not (n1 and n2 and d and d <= M.ROLL_SNAP_M and m.nodes[n1] and m.nodes[n2]) then return nil end
+  if not (n1 and n2 and d and d <= (maxD or M.ROLL_SNAP_M) and m.nodes[n1] and m.nodes[n2]) then return nil end
   local A, B = m.nodes[n1].pos, m.nodes[n2].pos
   local sx, sy = B.x - A.x, B.y - A.y
   local L2 = sx * sx + sy * sy
@@ -127,12 +133,12 @@ local function detourAt(a, t, s)
   local qa, a1, a2, s1, qb, b1, b2, s2
   for back = M.DETOUR_STEP_M, M.DETOUR_BACK_M, M.DETOUR_STEP_M do
     if s - back < 0 then break end
-    qa, a1, a2 = snapAt(a, t, s - back)
+    qa, a1, a2 = snapAt(a, t, s - back, M.ANCHOR_M)
     if qa then s1 = s - back break end
   end
   for fwd = M.DETOUR_STEP_M, M.DETOUR_FWD_M, M.DETOUR_STEP_M do
     if s + fwd > t.total then break end
-    qb, b1, b2 = snapAt(a, t, s + fwd)
+    qb, b1, b2 = snapAt(a, t, s + fwd, M.ANCHOR_M)
     if qb then s2 = s + fwd break end
   end
   if not (qa and qb) then detour.miss[bucket] = os.clock() return nil end
@@ -210,12 +216,18 @@ local function linePoint(a, t, s)
       end
       return near[i1] or near[i2]
     end
+    if not d or d > M.SURE_M then
+      local okD, dq = pcall(detourAt, a, t, s)   -- MARK:gps-map-match
+      if okD and dq then return dq end
+    end
     if n1 and n2 and d and d <= M.ROLL_SNAP_M and m.nodes[n1] and m.nodes[n2] and dl >= 0.1 then
       local q, sx, sy, L2 = proj(n1, n2)
       -- (8-dic) muy cerca de la carretera vale aunque el trazado vaya algo cruzado (en las curvas que corta)
       local par = q and math.abs(sx * dx + sy * dy) / (math.sqrt(L2) * dl) or 0
       if q and (par >= M.ROLL_PARALLEL or (d <= 9 and par >= 0.3)) then
-        if not keep or math.abs(s - keep.s) >= 60 or connected(n1, n2) then
+        -- (8-dic, tarde) el trazado va claramente por esta carretera (a menos de 3 m y paralelo): es esta, aunque el grafo
+        -- de Earth no la una con la que traía (carreteras duplicadas sin unión: la línea se quedaba en la otra rama)
+        if not keep or math.abs(s - keep.s) >= 60 or (d <= 3 and par >= 0.85) or connected(n1, n2) then
           keep = { n1 = n1, n2 = n2, s = s }
           return q
         end

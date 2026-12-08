@@ -1828,6 +1828,57 @@ local function guardedEdge(cx, cy, z)
   return ok and hit == true
 end
 M.guardedEdge = guardedEdge
+-- (8-dic, tarde, el usuario: «se montan objetos cerca de los quitamiedos y muros; solo ponemos barreras cuando no hay
+-- nada y existe peligro de caerse por un terraplén») medido en SS15: el quitamiedos de Earth queda POR FUERA de donde va
+-- la barrera, y el rayo de guardedEdge (de la barrera hacia la calzada) no lo veía. Ahora se mira desde la calzada hacia
+-- fuera: si hay quitamiedos, muro o talud que sube (rayo a 0,35 y 0,7 m que choca), o el terreno de fuera no cae más de
+-- FENCE_DROP_M, no hace falta barrera. Devuelve el motivo para no ponerla, o nil. MARK:fence-only-danger
+M.FENCE_DROP_M, M.FENCE_LOOK_M = 1.5, 5
+local function noFenceNeeded(cx, cy, z)
+  local ok, why = pcall(function()
+    local n1, n2, d = map.findClosestRoad(vec3(cx, cy, z))
+    local m = map.getMap()
+    if not (n1 and n2 and d and d < 20 and m.nodes[n1] and m.nodes[n2]) then return nil end
+    local A, B = m.nodes[n1].pos, m.nodes[n2].pos
+    local sx, sy = B.x - A.x, B.y - A.y
+    local L2 = sx * sx + sy * sy
+    if L2 < 0.01 then return nil end
+    local u = math.max(0, math.min(1, ((cx - A.x) * sx + (cy - A.y) * sy) / L2))
+    local qx, qy = A.x + sx * u, A.y + sy * u
+    local r = (m.nodes[n1].radius or 3) * (1 - u) + (m.nodes[n2].radius or 3) * u
+    local ox, oy = cx - qx, cy - qy
+    local dist = math.sqrt(ox * ox + oy * oy)
+    if dist < 0.5 then return nil end
+    ox, oy = ox / dist, oy / dist
+    local zr = A.z + (B.z - A.z) * u
+    local ex, ey = qx + ox * r * 0.6, qy + oy * r * 0.6
+    local hs = Engine.castRay(vec3(ex, ey, zr + 3), vec3(ex, ey, zr - 6), true, false)
+    local zs = hs and hs.pt and hs.pt.z or zr
+    local len = r * 0.4 + M.FENCE_LOOK_M
+    for _, hgt in ipairs({ 0.35, 0.7 }) do
+      local o = vec3(ex, ey, zs + hgt)
+      local left = len
+      for _ = 1, 4 do
+        local h = Engine.castRay(o, o + vec3(ox, oy, 0) * left, true, false)
+        if not (h and h.dist and h.dist < left - 0.05) then break end
+        local nm = tostring(h.obj and h.obj.getName and h.obj:getName() or '')
+        if nm:find('^earthRaid') or nm:find('Forest') then
+          -- lo nuestro y los árboles no cuentan: se sigue mirando detrás
+          o = o + vec3(ox, oy, 0) * (h.dist + 0.3)
+          left = left - h.dist - 0.3
+          if left <= 0.3 then break end
+        else
+          return 'guarded'
+        end
+      end
+    end
+    local th = core_terrain.getTerrainHeight(vec3(qx + ox * (r + 6), qy + oy * (r + 6), 0))
+    if th and zs - th < M.FENCE_DROP_M then return 'flat' end
+    return nil
+  end)
+  return ok and why or nil
+end
+M.noFenceNeeded = noFenceNeeded
 -- barreras rojas y blancas + malla naranja por el borde real exterior. Devuelve false si el grafo aún no está (reintentar).
 local function edgeFences(t, from, to, sideSign, eopts)
   if M.dry then
@@ -1849,6 +1900,12 @@ local function edgeFences(t, from, to, sideSign, eopts)
     local z = core_terrain and core_terrain.getTerrainHeight and core_terrain.getTerrainHeight(vec3(cx, cy, 0)) or 0
     if guardedEdge(cx, cy, z) then
       M.guardSkips = (M.guardSkips or 0) + 1
+      return 'skip'
+    end
+    local why = noFenceNeeded(cx, cy, z)
+    if why then
+      M.noNeed = M.noNeed or {}
+      M.noNeed[why] = (M.noNeed[why] or 0) + 1
       return 'skip'
     end
     local la, lo = a.toGeo(cx, cy, z)
