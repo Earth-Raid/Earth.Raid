@@ -151,6 +151,23 @@ M.TF_RESTORE_M = 200     -- y se devuelve con el coche a esto pasado el trozo
 M.TF_CHECK_S = 1         -- cada cuánto se mira si BeamNG.Earth ha vuelto a poner su terreno
 
 local function terrainBlock() return scenetree.findObject('bngEarthTerrain') end
+-- (8-dic, el usuario: tras aplanar, el césped seguía a la altura de antes y tapaba el coche) la hierba (GroundCover) no
+-- se entera sola de que el terreno ha cambiado: se vuelve a sembrar sobre el terreno de ahora. MARK:steps-regrass
+local function regrass()
+  for _, nm in ipairs(scenetree.findClassObjects('GroundCover') or {}) do
+    local g = scenetree.findObject(nm)
+    if g then pcall(function() g:postApply() end) end
+  end
+end
+-- media anchura de la calzada en `s` (la del grafo del juego) y el material del terreno de la carretera buena
+local function roadHalf(p)
+  local ok, r = pcall(function()
+    local n1, n2, d = map.findClosestRoad(p)
+    local m = map.getMap()
+    if n1 and n2 and d and d < 6 then return ((m.nodes[n1].radius or 3) + (m.nodes[n2].radius or 3)) / 2 end
+  end)
+  return ok and r or nil
+end
 local function thAt(x, y)
   local h = core_terrain and core_terrain.getTerrainHeight and core_terrain.getTerrainHeight(vec3(x, y, 0))
   return type(h) == 'number' and h > -15 and h or nil
@@ -163,6 +180,14 @@ local function terraform(t, r)
   local hA = surfaceAt(t, r.from)
   local hB = surfaceAt(t, r.to)
   if not (hA and hB) then return false, 'surface not loaded' end
+  -- (8-dic, «lo más parejo y simétrico posible») el ancho, el de la calzada del juego (más 1 m de arcén) y centrado en su
+  -- eje; el suelo aplanado se pinta con el material de la carretera buena de los extremos
+  local pA, pB = axis(t, r.from), axis(t, r.to)
+  local half = M.TF_HALF
+  local hw = (pA and roadHalf(pA)) or (pB and roadHalf(pB))
+  if hw then half = math.max(2.5, math.min(6, hw + 1)) end
+  local mat
+  pcall(function() if pA then local mi = tb:getMaterialIdxWs(vec3(pA.x, pA.y, 0)) if mi and mi ~= 0 then mat = mi end end end)
   local cells, order = {}, {}
   local from, to = r.from - M.TF_END, r.to + M.TF_END
   for sv = from, to, 0.5 do
@@ -172,11 +197,11 @@ local function terraform(t, r)
     local zt = hA + (hB - hA) * (u * u * (3 - 2 * u))   -- empalme suave en los dos extremos
     local ws = 1
     if sv < r.from then ws = 1 - (r.from - sv) / M.TF_END elseif sv > r.to then ws = 1 - (sv - r.to) / M.TF_END end
-    for l = -(M.TF_HALF + M.TF_BLEND), M.TF_HALF + M.TF_BLEND, 0.5 do
+    for l = -(half + M.TF_BLEND), half + M.TF_BLEND, 0.5 do
       local x, y = p.x - fy * l, p.y + fx * l
       local gx, gy = math.floor(x + 0.5), math.floor(y + 0.5)
       local key = gx .. ':' .. gy
-      local wl = math.abs(l) <= M.TF_HALF and 1 or math.max(0, 1 - (math.abs(l) - M.TF_HALF) / M.TF_BLEND)
+      local wl = math.abs(l) <= half and 1 or math.max(0, 1 - (math.abs(l) - half) / M.TF_BLEND)
       local w = wl * ws
       local c = cells[key]
       if not c then
@@ -187,6 +212,7 @@ local function terraform(t, r)
         order[#order + 1] = c
       end
       if w > c.w then c.w, c.z = w, zt end
+      if math.abs(l) <= half - 0.5 and ws >= 1 then c.road = true end
     end
   end
   for _, c in ipairs(order) do c.h1 = c.w > 0 and (c.h0 * (1 - c.w) + c.z * c.w) or c.h0 end
@@ -214,8 +240,17 @@ local function terraform(t, r)
       pcall(function() tb:setHeightWs(vec3(c.x, c.y, 0), c.h1) end)
       n = n + 1
     end
+    if mat and c.road then
+      pcall(function()
+        local mi = tb:getMaterialIdxWs(vec3(c.x, c.y, 0))
+        if mi and mi ~= 0 and mi ~= mat then c.m0 = mi tb:setMaterialIdxWs(vec3(c.x, c.y, 0), mat) end
+      end)
+    end
   end
   pcall(function() tb:updateGrid() end)
+  pcall(function() tb:updateGridMaterials() end)
+  regrass()
+  r.half = half
   r.cells = order
   r.tf = true
   r.checkAt = os.clock() + M.TF_CHECK_S
@@ -242,7 +277,7 @@ local function reapply(r)
       end
     end
   end
-  if n > 0 then pcall(function() tb:updateGrid() end) log('I', TAG, ('broken road at %.0f m: terrain reloaded by Earth, %d cells flattened again'):format(r.from, n)) end
+  if n > 0 then pcall(function() tb:updateGrid() end) regrass() log('I', TAG, ('broken road at %.0f m: terrain reloaded by Earth, %d cells flattened again'):format(r.from, n)) end
 end
 
 -- se devuelve el terreno como lo tenía BeamNG.Earth
@@ -255,8 +290,9 @@ local function restore(r)
       local cur = thAt(c.x, c.y)
       if cur and math.abs(cur - c.h1) < 0.05 then pcall(function() tb:setHeightWs(vec3(c.x, c.y, 0), c.h0) end) n = n + 1 end
     end
+    if c.m0 then pcall(function() tb:setMaterialIdxWs(vec3(c.x, c.y, 0), c.m0) end) end
   end
-  if n > 0 then pcall(function() tb:updateGrid() end) end
+  if n > 0 then pcall(function() tb:updateGrid() end) pcall(function() tb:updateGridMaterials() end) regrass() end
   log('I', TAG, ('broken road at %.0f-%.0f m: terrain given back to BeamNG.Earth (%d cells)'):format(r.from, r.to, n))
   r.cells, r.tf, r.restored = nil, false, true
 end
