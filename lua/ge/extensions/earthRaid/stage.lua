@@ -1622,6 +1622,7 @@ local function scanRelief()
         local nt = S.notes[k]
         if nt.kind == 'corner' and r.at >= nt.at - 30 and r.at <= nt.endAt + 10 and (r.mod == 'crest' or r.mod == 'bigCrest') then
           nt.overCrest, merged = true, true
+          pcall(dressing.crestCorner, S.track, nt, S.along)   -- MARK:fia-blind-crest
           break
         end
       end

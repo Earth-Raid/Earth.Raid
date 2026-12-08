@@ -1978,6 +1978,40 @@ function M.arrows(t, notes, hw)
   return n
 end
 
+-- (8-dic, el usuario en Montecarlo SS15: «en este cruce hay un cambio de rasante en una curva a la derecha y no hay
+-- carteles, ni avisos de peligro, ni barrera roja y blanca para evitar el escape recto; piensa como si fuésemos la FIA»)
+-- NORMA DE SEGURIDAD: una curva de 4 o más cerrada justo tras un cambio de rasante (ciega: no se ve hasta estar encima)
+-- lleva, como mínimo: cartel de peligro a ~150 m, cartel de curva a ~90 m (lado de llegada) y paneles de flecha en el
+-- exterior de la curva. Si además otra calle sigue recto, closures() pone la zona de escape (pacas o neumáticos y
+-- barreras rojas y blancas). Solo si los carteles quedan a más de VIEW_M del coche (no aparecen a la vista); si no,
+-- el aviso lo da el copiloto. MARK:fia-blind-crest
+M.VIEW_M = 130
+function M.crestCorner(t, nt, along)
+  if not (t and nt and nt.kind == 'corner') or nt.crestDressed then return 0 end
+  local g = nt.grade
+  local tight = g == 'hairpin' or g == 'square' or (type(g) == 'number' and g <= 4)
+  if not tight then return 0 end
+  nt.crestDressed = true
+  local n = 0
+  local sideSign = nt.side == 'right' and -1 or 1
+  local da, sa = math.max(0, nt.at - 150), math.max(0, nt.at - 90)
+  if da - (along or 0) >= M.VIEW_M then
+    if place('danger', t, da, hwAt(t, da) + M.SIDE_PAD_M, 180) then n = n + 1 end
+  end
+  if sa - (along or 0) >= M.VIEW_M then
+    if place(nt.side == 'right' and 'bendR' or 'bendL', t, sa, sideSign * (hwAt(t, sa) + M.SIDE_PAD_M), 180) then n = n + 1 end
+  end
+  -- paneles de flecha en el exterior: en la entrada y en el centro de la curva
+  local mid = (nt.at + (nt.endAt or nt.at)) / 2
+  for _, d in ipairs({ nt.at, mid }) do
+    if d - (along or 0) >= M.VIEW_M then
+      if place(nt.side == 'right' and 'cornerR' or 'cornerL', t, d, sideSign * (hwAt(t, d) + 1.5), 180) then n = n + 1 end
+    end
+  end
+  log('I', TAG, ('blind crest into a %s %s at %.0f m: %d signs'):format(tostring(g), tostring(nt.side), nt.at, n))
+  return n
+end
+
 -- avisos de peligro: 1 cartel (precaución), 2 (doble), 3 (dos pares) antes del peligro
 function M.cautions(t, hazards, hw)
   for _, h in ipairs(hazards) do
@@ -2113,7 +2147,18 @@ function M.closures(t, from, to)
       local nx, ny = geo.toLocal(t, nlat, nlon)
       local along, lateral, i = geo.project(t, nx, ny, 1, 0, #t.pts)
       -- (2-dic, ruta-F) con la salida marcada por el usuario el cruce de nada más salir también se corta y lleva su flecha
-      if lateral < 8 and along > (t.startDir and 8 or 40) and along < t.total - 20 and along >= from and along <= to then
+      -- (8-dic, Montecarlo SS15: el trazado de rally-maps iba a más de 8 m del cruce y no se cortó ni se puso la zona de
+      -- escape) también los nodos a menos de 25 m del trazado si están a menos de 8 m de la línea de guía, que va por el
+      -- eje de la carretera. MARK:closures-snapped
+      local nearLine = lateral < 8
+      if not nearLine and lateral < 25 then
+        pcall(function()
+          local g = package.loaded['earthRaid/guide']
+          local q = g and g.linePoint and g.linePoint(a, t, along)
+          if q and (q.x - node.pos.x) ^ 2 + (q.y - node.pos.y) ^ 2 < 64 then nearLine = true end
+        end)
+      end
+      if nearLine and along > (t.startDir and 8 or 40) and along < t.total - 20 and along >= from and along <= to then
         -- la propia carretera del tramo sale del nodo hacia delante y hacia atrás: esas dos no se cortan nunca (el KMZ va
         -- desplazado de la carretera y en las curvas parecía una calle lateral: cintas en medio del tramo)
         -- la dirección del tramo justo antes y justo después del nodo (en una horquilla la de "en el nodo" ya apunta a la
