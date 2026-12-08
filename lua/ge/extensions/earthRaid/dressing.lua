@@ -2212,6 +2212,7 @@ M.onTrackAny = onTrackAny
 -- CORRIDOR_BEFORE m antes del cruce hasta CORRIDOR_AFTER m después (sin malla naranja; las bocas de otras calles las
 -- cierran sus cortes). Se monta con el grafo de la zona completo, como las vallas de curva. MARK:junction-corridor
 M.CORRIDOR_BEFORE, M.CORRIDOR_AFTER = 40, 60
+M.AUTO_CORRIDOR = false
 M.corridorDone = {}
 function M.junctionCorridor(t, along)
   local key = math.floor(along / 20)
@@ -2398,7 +2399,10 @@ function M.closures(t, from, to)
                         if it3 then it3.roadOk = true it3.closure = true end
                         nB = nB + 1
                       end
-                      pcall(M.junctionCorridor, t, along)   -- MARK:junction-corridor
+                      -- (8-dic, tarde, SS15 km 15: con esto cada curva con una calle de escape llevaba ~100 barreras más a los
+                      -- dos lados) el pasillo de vallas a ambos lados se queda para los cruces que el usuario monta a mano
+                      -- (layout); aquí no. MARK:junction-corridor
+                      if M.AUTO_CORRIDOR then pcall(M.junctionCorridor, t, along) end
                     end
                     break
                   end
