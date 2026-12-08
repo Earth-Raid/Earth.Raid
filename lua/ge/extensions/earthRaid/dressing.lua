@@ -143,6 +143,31 @@ local function at(t, along, right, fwd)
   -- trazado se lleva al eje y la dirección es la de la carretera
   local blat, blon = geo.toGeo(tr, x, y)
   local cl, co, rx, ry = M.snap(blat, blon, dx, dy)
+  -- (8-dic, el usuario: «el trazado de rally-maps o el que se importe debe seguir la carretera de Earth, para no colocar
+  -- objetos fuera de la calzada ni mostrar el GPS fuera, salvo que sea necesario») donde el trazado se separa más de lo
+  -- que alcanza snap (horquillas que corta, hasta 28 m en Montecarlo SS15), el mismo camino que la línea de guía: la
+  -- carretera del juego entre los puntos buenos de antes y de después (guide.detourAt). MARK:track-follows-road
+  if not cl and tr == t and d >= 0 and d <= t.total then
+    pcall(function()
+      local g = package.loaded['earthRaid/guide']
+      local a = api()
+      if not (g and g.detourAt and a) then return end
+      local q = g.detourAt(a, t, d)
+      local q2 = q and (g.detourAt(a, t, math.min(t.total, d + 2)) or nil)
+      if not (q and q2) then return end
+      local ex, ey = q2.x - q.x, q2.y - q.y
+      local el = math.sqrt(ex * ex + ey * ey)
+      if el < 0.2 then return end
+      local la, lo = a.toGeo(q.x, q.y, q.z)
+      local la2, lo2 = a.toGeo(q.x + ex / el, q.y + ey / el, q.z)
+      if not (la and la2) then return end
+      local k = math.cos(math.rad(la)) * 111195
+      local gx, gy = (lo2 - lo) * k, (la2 - la) * 111195
+      local gl = math.sqrt(gx * gx + gy * gy)
+      if gl < 0.1 then return end
+      cl, co, rx, ry = la, lo, gx / gl, gy / gl
+    end)
+  end
   if cl and (d < 0 or d > t.total) and d > -12 and d < t.total + 12 then
     -- cerca de la salida o de la meta, por fuera del trazado: la distancia a la línea se mide sobre la carretera (el
     -- camino de antes/después no empieza justo en la línea; en Obejo lo de "1 m pasada la meta" caía en la línea)
@@ -1789,8 +1814,10 @@ local function edgeFences(t, from, to, sideSign, eopts)
     -- parte del tramo: la barrera de una curva caía donde el tramo vuelve a pasar (cruce de la mediana). MARK:fence-off-trace
     do
       local lx, ly = geo.toLocal(t, la, lo)
-      local _, dT = geo.project(t, lx, ly, 1, 0, #t.pts)
-      if dT and dT < M.TRACE_CLEAR_M then M.skipped = M.skipped + 1 return 'skip' end
+      local alT, dT = geo.project(t, lx, ly, 1, 0, #t.pts)
+      -- (8-dic) solo si es OTRA parte del tramo: donde el trazado va desplazado de la carretera (Montecarlo) caía
+      -- encima del borde de esta misma y se quitaban las barreras de la propia curva o cruce. MARK:fence-off-trace-v2
+      if dT and dT < M.TRACE_CLEAR_M and alT and (alT < from - 60 or alT > to + 60) then M.skipped = M.skipped + 1 return 'skip' end
     end
     local it = props.add(kind, la, lo, dx, dy, yaw, opts)
     if it then it.roadOk = true end
