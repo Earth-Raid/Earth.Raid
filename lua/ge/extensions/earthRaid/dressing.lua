@@ -713,6 +713,28 @@ function M.resetJobs() jobs = {} end
 function M.pendingJobs() return #jobs end
 -- runJobs(upTo): por metros del tramo (simulación); runJobsNear(lat, lon): por distancia al jugador
 -- maxJobs: como mucho tantos trabajos por llamada (uno: el montaje se reparte en varios fotogramas)
+-- (8-dic, el usuario: «colocación eficiente y organizada, no colocar a lo loco e ir borrando») cada trabajo del montaje
+-- se hace una sola vez y ya en su sitio: solo cuando el grafo de carreteras de BeamNG.Earth está estable (sin cambios
+-- GRAPH_STABLE_S) y tiene carretera junto al punto. Antes se montaba con el grafo a medio cargar (Montecarlo SS15, la
+-- horquilla del km 1,1: los objetos por el trazado de rally-maps, en el monte) y luego había que moverlos o quitarlos.
+-- MARK:jobs-graph-ready
+M.GRAPH_STABLE_S, M.JOB_ROAD_M = 2, 30
+-- por trabajo (el grafo de Earth cambia sin parar mientras se conduce): la carretera más cercana a su punto tiene que
+-- ser la misma en dos miradas separadas GRAPH_STABLE_S
+local function roadAt(j)
+  if not j.lat then return true end
+  local a = api()
+  if not a then return false end
+  local x, y = a.toGame(j.lat, j.lon, 0)   -- (no `a and a.toGame(...)`: se queda solo con x)
+  if not (x and y) then return false end
+  local z = core_terrain.getTerrainHeight(vec3(x, y, 0)) or 0
+  local n1, n2, d = map.findClosestRoad(vec3(x, y, z))
+  if not (n1 and d and d < M.JOB_ROAD_M) then j.seen = nil return false end
+  local key = tostring(n1) .. '|' .. tostring(n2)
+  local now = os.clockhp()
+  if not j.seen or j.seen.key ~= key or math.abs(j.seen.d - d) > 0.5 then j.seen = { key = key, d = d, t = now } return false end
+  return now - j.seen.t >= M.GRAPH_STABLE_S
+end
 function M.runJobsNear(lat, lon, maxJobs)
   local k = math.cos(math.rad(lat))
   local i, n = 1, 0
@@ -720,6 +742,7 @@ function M.runJobsNear(lat, lon, maxJobs)
     local j = jobs[i]
     local near = not j.lat or ((j.lon - lon) * 111195 * k) ^ 2 + ((j.lat - lat) * 111195) ^ 2 < M.JOB_RADIUS_M ^ 2
     if near and j.notBefore and os.clockhp() < j.notBefore then near = false end
+    if near and not roadAt(j) then near = false end
     if near then
       table.remove(jobs, i)
       local ok, err = pcall(j.fn)

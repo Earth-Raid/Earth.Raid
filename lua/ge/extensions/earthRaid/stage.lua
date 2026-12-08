@@ -1794,13 +1794,14 @@ M.DRESS_S = 0.25          -- un trabajo de montaje cada tanto (antes todos de go
 
 M.COLLISION_EVERY_S = 2
 local collT = 0
+M.REFIT_ON = false    -- repaso que movía objetos ya colocados: apagado (8-dic, se coloca bien a la primera)
 M.SPARE_KEEP_M = 40       -- repuesto a más de esto del nuevo trazado: se borra al empezar
 M.SPARE_DROP_M = 150      -- y el de alrededor del coche, cuando su zona ya está montada
 function M.update(dtSim, dtReal)
   clock = clock + (dtReal or dtSim)
   -- los objetos encolados, poco a poco; la colisión se rehace una vez cuando ya están todos (no tras cada tanda)
   guide.tick(dtReal or dtSim)
-  if S and S.track then -- MARK:refit-to-road
+  if S and S.track and M.REFIT_ON then -- MARK:refit-to-road (apagado: la colocación ya espera al grafo, MARK:jobs-graph-ready)
     local dz = package.loaded['earthRaid/dressing']
     S.refitT = (S.refitT or 0) + (dtReal or dtSim or 0)
     if dz and dz.refitTick and S.refitT >= 0.5 then S.refitT = 0 pcall(dz.refitTick, 0.5) end
