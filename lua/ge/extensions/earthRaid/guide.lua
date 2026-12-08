@@ -25,15 +25,20 @@ function M.toStart(t, name)
     local lx, ly = geo.toLocal(tb, la, lo)
     local e, dist = geo.project(tb, lx, ly, 1, 0, #tb.pts)
     if not e or dist > 40 or e < 8 then return false end
-    local pts = {}
-    local n = math.min(M.GPS_POINTS - 1, math.max(1, math.floor(e / 12)))
-    for i = 1, n do
-      local d = e * (1 - i / (n + 1))
+    -- (8-dic, 14:30, «el GPS se ha vuelto loco; solo debe indicar avanzar 80 m hacia delante») con puntos intermedios el
+    -- planificador de Earth unía cada par a su manera. La línea se dibuja ya hecha, sin planificador (como la de la
+    -- meta al STOP): la carretera de llegada desde el coche hasta la salida y 10 m del tramo. MARK:gps-to-start-own
+    local gp = {}
+    for d = e, 0, -5 do
       local plat, plon = geo.toGeo(tb, geo.at(tb, d))
-      pts[#pts + 1] = { lat = plat, lon = plon }
+      gp[#gp + 1] = { plat, plon }
     end
-    pts[#pts + 1] = { lat = t.lat0, lon = t.lon0, name = name }
-    return a.gpsSetRoute(pts) and true or false
+    gp[#gp + 1] = { t.lat0, t.lon0 }
+    local plat, plon = geo.toGeo(t, geo.at(t, math.min(10, t.total)))
+    gp[#gp + 1] = { plat, plon }
+    if not M.toStop(gp) then M.stopGeo = nil return false end
+    M.startLine = true
+    return true
   end)
   if okR and done then return true end
   local ok = a.gpsSet(t.lat0, t.lon0, name)
@@ -491,6 +496,7 @@ end
 function M.rlRefresh() if rl.on then rl.wait = M.RL_DELAY_S end end
 
 function M.tick(dt)
+  if M.startLine and M.stopGeo then pcall(M.watchStop, dt) end   -- MARK:gps-to-start-own
   if rl.wait then
     rl.wait = rl.wait - (dt or 0)
     if rl.wait <= 0 then
@@ -571,7 +577,7 @@ function M.clear()
   local a = api() if a and a.gpsClear then pcall(a.gpsClear) end
   -- y la ruta puesta al planificador del juego durante el tramo (M.roll)
   if (M.rollAt or M.stopGeo) and core_groundMarkers and core_groundMarkers.setPath then pcall(core_groundMarkers.setPath, nil) end
-  M.rollAt, M.rollShort, M.stopGeo = nil, nil, nil
+  M.rollAt, M.rollShort, M.stopGeo, M.startLine = nil, nil, nil, nil
 end
 
 return M
