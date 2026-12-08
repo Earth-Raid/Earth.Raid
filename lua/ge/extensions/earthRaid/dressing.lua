@@ -718,7 +718,7 @@ function M.pendingJobs() return #jobs end
 -- GRAPH_STABLE_S) y tiene carretera junto al punto. Antes se montaba con el grafo a medio cargar (Montecarlo SS15, la
 -- horquilla del km 1,1: los objetos por el trazado de rally-maps, en el monte) y luego había que moverlos o quitarlos.
 -- MARK:jobs-graph-ready
-M.GRAPH_STABLE_S, M.JOB_ROAD_M = 2, 30
+M.GRAPH_STABLE_S, M.JOB_ROAD_M = 1, 30
 -- por trabajo (el grafo de Earth cambia sin parar mientras se conduce): la carretera más cercana a su punto tiene que
 -- ser la misma en dos miradas separadas GRAPH_STABLE_S
 local function roadAt(j)
@@ -735,22 +735,42 @@ local function roadAt(j)
   if not j.seen or j.seen.key ~= key or math.abs(j.seen.d - d) > 0.5 then j.seen = { key = key, d = d, t = now } return false end
   return now - j.seen.t >= M.GRAPH_STABLE_S
 end
-function M.runJobsNear(lat, lon, maxJobs)
+-- (8-dic, el usuario conduciendo SS15: «los objetos se colocan después de yo pasar; en el cruce hay pocos y donde estoy
+-- parado demasiados que salieron después») lo que el coche ya ha dejado atrás no se monta (se descarta), y entre lo que
+-- está cerca y listo se monta primero lo más próximo por delante. MARK:jobs-ahead-first
+M.JOB_BEHIND_M = 40
+function M.runJobsNear(lat, lon, maxJobs, along)
   local k = math.cos(math.rad(lat))
-  local i, n = 1, 0
-  while jobs[i] and (not maxJobs or n < maxJobs) do
-    local j = jobs[i]
-    local near = not j.lat or ((j.lon - lon) * 111195 * k) ^ 2 + ((j.lat - lat) * 111195) ^ 2 < M.JOB_RADIUS_M ^ 2
-    if near and j.notBefore and os.clockhp() < j.notBefore then near = false end
-    if near and not roadAt(j) then near = false end
-    if near then
-      table.remove(jobs, i)
-      local ok, err = pcall(j.fn)
-      if not ok then log('W', TAG, 'dressing job: ' .. tostring(err)) end
-      n = n + 1
-    else
-      i = i + 1
+  local n = 0
+  -- fuera lo ya pasado (solo trabajos del tramo: 0..total)
+  if along then
+    local i = 1
+    while jobs[i] do
+      local j = jobs[i]
+      if j.at and j.at >= 0 and j.at < along - M.JOB_BEHIND_M and not j.keep then
+        table.remove(jobs, i)
+        M.jobsDropped = (M.jobsDropped or 0) + 1
+      else
+        i = i + 1
+      end
     end
+  end
+  while not maxJobs or n < maxJobs do
+    local best, bestI = nil, nil
+    for i, j in ipairs(jobs) do
+      local near = not j.lat or ((j.lon - lon) * 111195 * k) ^ 2 + ((j.lat - lat) * 111195) ^ 2 < M.JOB_RADIUS_M ^ 2
+      if near and j.notBefore and os.clockhp() < j.notBefore then near = false end
+      if near and not roadAt(j) then near = false end
+      if near then
+        local key = (along and j.at) and math.abs(j.at - along) or 0
+        if not best or key < best then best, bestI = key, i end
+      end
+    end
+    if not bestI then break end
+    local j = table.remove(jobs, bestI)
+    local ok, err = pcall(j.fn)
+    if not ok then log('W', TAG, 'dressing job: ' .. tostring(err)) end
+    n = n + 1
   end
   return n
 end
