@@ -6,7 +6,11 @@
 --     tirewalls = { { a = {lat,lon}, b = {lat,lon}, arrive = {lat,lon}, arrow = 'L'|'R' }, ... }, -- lona hacia quien llega desde `arrive`
 --     pots      = { { pos = {lat,lon}, r = 3, n = 12 }, ... },           -- anillo de pilas de neumáticos
 --     jump      = { pos = {lat,lon}, toward = {lat,lon}, arch = true, confetti = true },
+--     walls     = { { pos = {lat,lon}, face = {dx,dy}, arrow = 'L'|'R' }, ... },  -- pared de neumáticos tal cual la puso el usuario
+--     vehicles  = { { model, config, pos = {lat,lon}, dz, q = {x,y,z,w} }, ... }, -- objetos con física del juego (cinta, bidón,
+--                                                                                -- flechas): se crean con el coche a < 230 m
 --   }
+-- (8-dic, Montecarlo SS15 km 11,7, el usuario montó el cruce a mano en F11 y pidió que se quede así y sirva de ejemplo)
 -- MARK:user-layout
 local M = {}
 local TAG = 'earthRaid_layout'
@@ -175,6 +179,55 @@ local function tirewalls(list)
   return n
 end
 
+-- pared de neumáticos exacta: `face` es hacia dónde mira la lona (hacia quien llega). MARK:user-walls
+local function walls(list)
+  local n = 0
+  for _, w in ipairs(list or {}) do
+    if w.pos and w.face then
+      local it = props.add(w.arrow == 'L' and 'tireArrowsL' or 'tireArrowsR', w.pos[1], w.pos[2], w.face[1], w.face[2], 0)  -- medido en el cruce: así la lona queda hacia quien llega
+      if it then it.roadOk, it.closure, it.userFixed, it.edgeOk, it.userLayout = true, true, true, true, true end
+      n = n + 1
+    end
+  end
+  return n
+end
+
+-- objetos con física del juego tal cual los dejó el usuario (vehículos de cinta, bidón, flechas...). MARK:user-vehicles
+M.VEH_NEAR_M = 230
+local function groundZ(x, y, zHint)
+  local top = (zHint or 0) + 60
+  local h = Engine.castRay(vec3(x, y, top), vec3(x, y, top - 400), true, false)
+  if h and h.pt then return h.pt.z end
+  local tz = core_terrain and core_terrain.getTerrainHeight(vec3(x, y, 0))
+  return tz
+end
+local function vehTick()
+  if not (S and S.V) then return end
+  local pv = getPlayerVehicle and getPlayerVehicle(0)
+  local pp = pv and pv:getPosition()
+  if not pp then return end
+  for _, d in ipairs(S.V) do
+    local x, y = toGame(d.pos)
+    if x then
+      local d2 = (x - pp.x) ^ 2 + (y - pp.y) ^ 2
+      if not d.id and d2 < M.VEH_NEAR_M ^ 2 then
+        local z = groundZ(x, y, pp.z)
+        if z then
+          pcall(function()
+            local q = d.q or { 0, 0, 0, 1 }
+            local v = core_vehicles.spawnNewVehicle(d.model, { config = d.config, pos = vec3(x, y, z + (d.dz or 0.05)),
+              rot = quat(q[1], q[2], q[3], q[4]), autoEnterVehicle = false, cling = true })
+            if v then d.id = v:getID() pcall(function() v.playerUsable = false end) end
+          end)
+        end
+      elseif d.id and d2 > (M.VEH_NEAR_M + 60) ^ 2 then
+        pcall(function() local v = be:getObjectByID(d.id) if v then v:delete() end end)
+        d.id = nil
+      end
+    end
+  end
+end
+
 local function pots(list)
   local n = 0
   for _, p in ipairs(list or {}) do
@@ -286,6 +339,10 @@ function M.build(t, st)
   local nf = fences(L.fences, P, t)
   local nt = tirewalls(L.tirewalls)
   local np = pots(L.pots)
+  local nw = walls(L.walls)
+  S.V = {}
+  for _, d in ipairs(L.vehicles or {}) do S.V[#S.V + 1] = { model = d.model, config = d.config, pos = d.pos, dz = d.dz, q = d.q } end
+  log('I', TAG, ('user layout: %d walls, %d physics objects'):format(nw, #S.V))
   jump(L.jump)
   log('I', TAG, ('user layout: %d fences, %d tire walls, %d tire stacks, jump %s'):format(nf, nt, np, tostring(L.jump ~= nil)))
 end
@@ -308,6 +365,7 @@ function M.update(dt)
       if p and (p.x - S.J.x) ^ 2 + (p.y - S.J.y) ^ 2 < M.JUMP_BUILD_M ^ 2 then pcall(spawnJump) end
     end
   end
+  if S then S.vT = (S.vT or 0) + (dt or 0) if S.vT >= 1 then S.vT = 0 pcall(vehTick) end end
   if not (S and S.arch and S.confetti) then return end
   if S.fx then
     S.fxT = S.fxT - (dt or 0)
@@ -350,6 +408,7 @@ function M.clear()
   for _, id in pairs(S.ramps or {}) do pcall(function() local v = be:getObjectByID(id) if v then v:delete() end end) end
   if S.arch then pcall(function() S.arch:delete() end) end
   for _, o in ipairs(S.fx or {}) do pcall(function() o:delete() end) end
+  for _, d in ipairs(S.V or {}) do if d.id then pcall(function() local v = be:getObjectByID(d.id) if v then v:delete() end end) end end
   S = nil
 end
 
