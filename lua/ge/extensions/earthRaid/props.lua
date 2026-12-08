@@ -513,10 +513,49 @@ function M.spareCount()
   return n
 end
 
+-- (8-dic, el usuario en Montecarlo SS15: «los objetos que aparecen encima de la montaña no tienen ningún sentido; evita
+-- que pase y aprovechamos objetos inútiles que afean el tramo») bidones, conos, señales y vallas que caen fuera de la
+-- carretera y muy por encima o por debajo de ella (el trazado de rally-maps corta las horquillas por la ladera) no se
+-- ponen. Lo del puesto de control, salida, meta, médico, asistencia y cortes de calle no se toca. MARK:props-stray
+M.STRAY_KEEP = { start = true, finish = true, finishEntry = true, tc = true, tcEntry = true, stop = true, radio = true,
+  medical = true, ambulance = true, rallyCar = true, endArea = true, board1 = true, sensor = true, gazeboFrame = true,
+  gazebo3x3 = true, gazebo3x6 = true, gazebo3x6b = true, table = true, chair = true, laptop = true, extinguisher = true,
+  tree = true, lamp = true, tape = true, tape6 = true, tape10 = true, bigToolbox = true, bigToolbox2 = true,
+  smallToolbox = true, tireRack = true }
+M.STRAY_OFF_M = 8        -- a más de esto del eje de la carretera más cercana
+M.STRAY_FAR_M = 60       -- (más lejos que esto no hay carretera cerca: un camino generado, se deja)
+M.STRAY_DZ = 3.5         -- y con más diferencia de altura que esto
+M.strays = 0
+local function stray(kind, lat, lon, opts)
+  if M.STRAY_KEEP[kind] or M.group == 'park' or (opts and (opts.user or opts.keep)) then return false end
+  local ok, res = pcall(function()
+    local a = api()
+    local x, y = a.toGame(lat, lon, 0)
+    if not x then return false end
+    local z = core_terrain.getTerrainHeight(vec3(x, y, 0))
+    if not z then return false end
+    local n1, n2, d = map.findClosestRoad(vec3(x, y, z))
+    if not (n1 and n2 and d) or d <= M.STRAY_OFF_M or d > M.STRAY_FAR_M then return false end
+    local m = map.getMap()
+    local A, B = m.nodes[n1].pos, m.nodes[n2].pos
+    local sx, sy = B.x - A.x, B.y - A.y
+    local L2 = sx * sx + sy * sy
+    local u = L2 > 0.01 and math.max(0, math.min(1, ((x - A.x) * sx + (y - A.y) * sy) / L2)) or 0
+    local zr = A.z + (B.z - A.z) * u
+    return math.abs(z - zr) > M.STRAY_DZ
+  end)
+  return ok and res == true
+end
+
 function M.add(kind, lat, lon, dx, dy, yaw, opts)
   local shape, prefab, snd = M.SHAPES[kind], M.PREFABS[kind], M.SOUNDS[kind]
   if not (shape or prefab or snd or kind == 'lamp') then return nil end
   local it = { kind = kind, lat = lat, lon = lon, dx = dx, dy = dy, yaw = yaw or 180, dz = opts and opts.dz, opts = opts, park = M.group == 'park' or nil }
+  if stray(kind, lat, lon, opts) then
+    it.dead = true
+    M.strays = M.strays + 1
+    return it
+  end
   items[#items + 1] = it
   if takeSpare(it) then return it end
   if M.IMMEDIATE[kind] or M.sync then

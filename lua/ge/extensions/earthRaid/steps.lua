@@ -12,6 +12,13 @@
 -- de asfalto) siguiendo la envolvente superior de la superficie en todo el ancho: ningún punto queda por encima de las
 -- placas y empalman con la carretera buena en los dos extremos. Si la rampa resultante es demasiado empinada o larga,
 -- no se pone nada y el trozo se avisa como obras. MARK:steps-v1
+--
+-- (8-dic, el usuario lo arregló a mano en el F11: primero «Flatten» para aplanar el suelo y luego «Smooth» para quitar
+-- escalones e irregularidades; «aprende esta skill y que al pasar el jugador se lo aplane y cuando pase vuelva como estaba
+-- en Earth; si se aplana, antes de que el jugador tenga visión del trabajo») PRIMERA OPCIÓN: aplanar y suavizar el terreno
+-- por el ancho de la calzada (como sus dos pinceles), entre la carretera buena de antes y la de después, con el coche aún
+-- a más de TF_MIN_AHEAD m; se vigila por si BeamNG.Earth recarga el terreno, y al dejarlo TF_RESTORE_M atrás se devuelve
+-- cada celda a su altura original. Las placas quedan para cuando el terreno no se puede tocar. MARK:steps-terraform
 local M = {}
 local TAG = 'earthRaid.steps'
 
@@ -26,8 +33,7 @@ M.MAX_FIX_LEN = 45    -- trozo más largo que se intenta salvar
 M.MAX_GRADE = 0.22    -- pendiente máxima de la rampa
 M.HALF_W = 2.5        -- media anchura de la rampa (la que se mide)
 M.SEG = 2.5           -- largo máximo de cada placa
-M.AHEAD = 450         -- metros por delante del coche que se miran
-M.NEAR_M = 130        -- nunca se pone una rampa con el coche más cerca de esto (nada aparece a la vista)
+M.AHEAD = 700         -- metros por delante del coche que se miran
 M.PER_TICK = 40       -- muestras por fotograma
 M.WARN_M = 350        -- se avisa al jugador de un trozo sin arreglar a esta distancia
 
@@ -135,6 +141,126 @@ local function build(t, r)
   return true, ('%d plates, max grade %.0f%%'):format(n, pl.grade * 100)
 end
 
+-- ---- aplanar y suavizar el terreno (Flatten + Smooth) -------------------------------------------------------------------
+M.TF_HALF = 4.0          -- media anchura aplanada del todo (calzada y arcén)
+M.TF_BLEND = 5.0         -- y a cada lado, de transición con el terreno de Earth
+M.TF_END = 4.0           -- metros de transición a lo largo, en los dos extremos
+M.TF_SMOOTH = 2          -- pasadas de suavizado (media de los vecinos)
+M.TF_MIN_AHEAD = 180     -- se aplana con el coche a más de esto del trozo (que no se vea hacerlo)
+M.TF_RESTORE_M = 200     -- y se devuelve con el coche a esto pasado el trozo
+M.TF_CHECK_S = 1         -- cada cuánto se mira si BeamNG.Earth ha vuelto a poner su terreno
+
+local function terrainBlock() return scenetree.findObject('bngEarthTerrain') end
+local function thAt(x, y)
+  local h = core_terrain and core_terrain.getTerrainHeight and core_terrain.getTerrainHeight(vec3(x, y, 0))
+  return type(h) == 'number' and h > -15 and h or nil
+end
+
+-- la superficie buena en los dos extremos, y en medio una recta suave (como pasar Flatten de un extremo al otro)
+local function terraform(t, r)
+  local tb = terrainBlock()
+  if not tb then return false, 'no terrain' end
+  local hA = surfaceAt(t, r.from)
+  local hB = surfaceAt(t, r.to)
+  if not (hA and hB) then return false, 'surface not loaded' end
+  local cells, order = {}, {}
+  local from, to = r.from - M.TF_END, r.to + M.TF_END
+  for sv = from, to, 0.5 do
+    local p, fx, fy = axis(t, sv)
+    if not p then return false, 'surface not loaded' end
+    local u = math.max(0, math.min(1, (sv - r.from) / math.max(1, r.to - r.from)))
+    local zt = hA + (hB - hA) * (u * u * (3 - 2 * u))   -- empalme suave en los dos extremos
+    local ws = 1
+    if sv < r.from then ws = 1 - (r.from - sv) / M.TF_END elseif sv > r.to then ws = 1 - (sv - r.to) / M.TF_END end
+    for l = -(M.TF_HALF + M.TF_BLEND), M.TF_HALF + M.TF_BLEND, 0.5 do
+      local x, y = p.x - fy * l, p.y + fx * l
+      local gx, gy = math.floor(x + 0.5), math.floor(y + 0.5)
+      local key = gx .. ':' .. gy
+      local wl = math.abs(l) <= M.TF_HALF and 1 or math.max(0, 1 - (math.abs(l) - M.TF_HALF) / M.TF_BLEND)
+      local w = wl * ws
+      local c = cells[key]
+      if not c then
+        local h0 = thAt(gx, gy)
+        if not h0 then return false, 'terrain not loaded' end
+        c = { x = gx, y = gy, h0 = h0, w = 0 }
+        cells[key] = c
+        order[#order + 1] = c
+      end
+      if w > c.w then c.w, c.z = w, zt end
+    end
+  end
+  for _, c in ipairs(order) do c.h1 = c.w > 0 and (c.h0 * (1 - c.w) + c.z * c.w) or c.h0 end
+  -- Smooth: media con los vecinos (solo donde se ha tocado), TF_SMOOTH pasadas
+  for _ = 1, M.TF_SMOOTH do
+    local new = {}
+    for _, c in ipairs(order) do
+      if c.w > 0 then
+        local sum, n = 0, 0
+        for dx = -1, 1 do
+          for dy = -1, 1 do
+            local nb = cells[(c.x + dx) .. ':' .. (c.y + dy)]
+            local h = nb and nb.h1 or thAt(c.x + dx, c.y + dy)
+            if h then sum, n = sum + h, n + 1 end
+          end
+        end
+        new[c] = n > 0 and (c.h1 * 0.4 + sum / n * 0.6) or c.h1
+      end
+    end
+    for c, h in pairs(new) do c.h1 = h end
+  end
+  local n = 0
+  for _, c in ipairs(order) do
+    if c.w > 0 and math.abs(c.h1 - c.h0) > 0.01 then
+      pcall(function() tb:setHeightWs(vec3(c.x, c.y, 0), c.h1) end)
+      n = n + 1
+    end
+  end
+  pcall(function() tb:updateGrid() end)
+  r.cells = order
+  r.tf = true
+  r.checkAt = os.clock() + M.TF_CHECK_S
+  -- ¿ha quedado conducible? (puede quedar una malla de Earth por encima del terreno: eso no se toca)
+  local left = M.scanRange(t, r.from, r.to)
+  local worst = 0
+  for _, w in ipairs(left) do worst = math.max(worst, math.abs(w.maxJump or 0)) end
+  return true, ('terrain flattened and smoothed: %d cells, ends %.1f -> %.1f m%s'):format(n, hA, hB,
+    worst > M.JUMP and (', a step of %.1f m remains (BeamNG.Earth mesh)'):format(worst) or '')
+end
+
+-- BeamNG.Earth ha vuelto a poner su terreno (al recargar la zona): se vuelve a aplanar con las mismas alturas
+local function reapply(r)
+  local tb = terrainBlock()
+  if not (tb and r.cells) then return end
+  local n = 0
+  for _, c in ipairs(r.cells) do
+    if c.w > 0 then
+      local cur = thAt(c.x, c.y)
+      if cur and math.abs(cur - c.h1) > 0.05 then
+        c.h0 = cur   -- lo de ahora es lo de Earth: es lo que se devolverá
+        pcall(function() tb:setHeightWs(vec3(c.x, c.y, 0), c.h1) end)
+        n = n + 1
+      end
+    end
+  end
+  if n > 0 then pcall(function() tb:updateGrid() end) log('I', TAG, ('broken road at %.0f m: terrain reloaded by Earth, %d cells flattened again'):format(r.from, n)) end
+end
+
+-- se devuelve el terreno como lo tenía BeamNG.Earth
+local function restore(r)
+  local tb = terrainBlock()
+  if not (tb and r.cells) then r.cells, r.tf = nil, false return end
+  local n = 0
+  for _, c in ipairs(r.cells) do
+    if c.w > 0 then
+      local cur = thAt(c.x, c.y)
+      if cur and math.abs(cur - c.h1) < 0.05 then pcall(function() tb:setHeightWs(vec3(c.x, c.y, 0), c.h0) end) n = n + 1 end
+    end
+  end
+  if n > 0 then pcall(function() tb:updateGrid() end) end
+  log('I', TAG, ('broken road at %.0f-%.0f m: terrain given back to BeamNG.Earth (%d cells)'):format(r.from, r.to, n))
+  r.cells, r.tf, r.restored = nil, false, true
+end
+
 -- trozos rotos encontrados (para el auditor y el informe): { from, to, rise, fixed, why }
 function M.found() return S.found end
 
@@ -173,7 +299,7 @@ end
 
 local function announce(r)
   local km = r.at / 1000
-  local msg = r.fixed and ('Obras en el km %.2f: carretera de BeamNG.Earth rota, salvada con placas de acero'):format(km)
+  local msg = r.fixed and ('Obras en el km %.2f: carretera de BeamNG.Earth reparada provisionalmente'):format(km)
     or ('¡Atención! Obras en el km %.2f: carretera de BeamNG.Earth rota (escalón de %.1f m)'):format(km, math.abs(r.rise))
   pcall(function() ui_message(msg, 8, 'earthRaid_steps', r.fixed and 'info' or 'warning') end)
 end
@@ -200,6 +326,7 @@ function M.update(along)
         if math.abs(dh) <= M.SMOOTH_DH then S.run.smooth = S.run.smooth + M.STEP end
         if S.run.smooth >= M.SMOOTH_N then
           S.run.to = s
+          S.run.firstSeenAhead = S.run.from - along
           S.found[#S.found + 1] = S.run
           log('W', TAG, ('broken road at %.0f-%.0f m (step %.1f m)'):format(S.run.from, S.run.to, S.run.rise))
           S.run = nil
@@ -209,13 +336,21 @@ function M.update(along)
     S.prevH = mid
   end
   for _, r in ipairs(S.found) do
-    if not r.tried and r.from - along > M.NEAR_M then
+    -- aplanado: vigilado mientras dura y devuelto a Earth cuando el coche lo ha dejado atrás
+    if r.tf then
+      if along > r.to + M.TF_RESTORE_M then restore(r)
+      elseif os.clock() >= (r.checkAt or 0) then r.checkAt = os.clock() + M.TF_CHECK_S pcall(reapply, r) end
+    end
+    -- (8-dic) antes de que se vea: con el coche a más de TF_MIN_AHEAD m; si se encontró ya más cerca (en la salida),
+    -- se hace igualmente: mejor un cambio a la vista que un tramo que no se puede pasar
+    if not r.tried and (r.from - along > M.TF_MIN_AHEAD or (r.firstSeenAhead or 0) <= M.TF_MIN_AHEAD) and r.to > along then
       r.tried = true
       if r.to - r.from > M.MAX_FIX_LEN then r.why = 'too long'
       else
-        local ok, info = build(t, r)
+        local ok, info = terraform(t, r)
+        if not ok and info ~= 'surface not loaded' and info ~= 'terrain not loaded' then ok, info = build(t, r) end
         r.fixed, r.why = ok, info
-        if not ok and info == 'surface not loaded' then r.tried = false end   -- otra vez cuando haya cargado
+        if not ok and (info == 'surface not loaded' or info == 'terrain not loaded') then r.tried = false end   -- otra vez cuando haya cargado
       end
       if r.tried then log(r.fixed and 'I' or 'W', TAG, ('broken road at %.0f-%.0f m: %s'):format(r.from, r.to, r.fixed and ('fixed, ' .. tostring(r.why)) or ('NOT fixed: ' .. tostring(r.why)))) end
     end
@@ -227,6 +362,7 @@ function M.update(along)
 end
 
 function M.clear()
+  for _, r in ipairs(S.found or {}) do if r.tf then pcall(restore, r) end end
   local had = #S.objs > 0
   for _, o in ipairs(S.objs) do pcall(function() o:delete() end) end
   S.t, S.upTo, S.prevH, S.run, S.found, S.objs = nil, 0, nil, nil, {}, {}
