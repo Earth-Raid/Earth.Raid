@@ -1761,7 +1761,7 @@ local function guardedEdge(cx, cy, z)
 end
 M.guardedEdge = guardedEdge
 -- barreras rojas y blancas + malla naranja por el borde real exterior. Devuelve false si el grafo aún no está (reintentar).
-local function edgeFences(t, from, to, sideSign)
+local function edgeFences(t, from, to, sideSign, eopts)
   if M.dry then
     M.counts.plasticBarrier = (M.counts.plasticBarrier or 0) + math.min(M.BARRIER_MAX, math.floor((to - from) / 1.52))
     M.counts.meshBarricade = (M.counts.meshBarricade or 0) + math.floor((to - from) / M.MESH_LEN_M)
@@ -1803,9 +1803,11 @@ local function edgeFences(t, from, to, sideSign)
         if put((nB + 1) % 2 == 1 and 'plasticBarrier' or 'plasticBarrierW', cx, cy, dx, dy, 90, nil, 0.35) == 'skip' then return 'skip' end
         nB = nB + 1
       end)
-      chordChain(offsetRun(run, M.MESH_PAD_M), M.MESH_LEN_M, function(cx, cy, dx, dy)
-        if put('meshBarricade', cx, cy, dx, dy, 0, { noCollision = true }, 0.3) == 'skip' then return 'skip' end
-      end)
+      if not (eopts and eopts.noMesh) then
+        chordChain(offsetRun(run, M.MESH_PAD_M), M.MESH_LEN_M, function(cx, cy, dx, dy)
+          if put('meshBarricade', cx, cy, dx, dy, 0, { noCollision = true }, 0.3) == 'skip' then return 'skip' end
+        end)
+      end
     end
   end
   return true
@@ -2092,7 +2094,7 @@ end
 -- (BeamNG.Earth carga el grafo de carreteras por zonas: stage.lua lo vuelve a llamar en marcha con la ventana por
 -- delante del coche; lo ya cortado se recuerda en `doneKeys` hasta el siguiente tramo)
 local doneKeys, tapeCount = {}, 0
-function M.resetClosures() doneKeys, tapeCount = {}, 0 M.medicQueue = nil end
+function M.resetClosures() doneKeys, tapeCount = {}, 0 M.medicQueue = nil M.corridorDone = {} end
 -- Calles que salen de un nodo contando como uno solo los nodos a menos de 3 m (cruces partidos): { nombre = true }, y el
 -- nombre canónico del grupo (el menor)
 local function farNb(name)
@@ -2134,6 +2136,42 @@ local function onTrackAny(t, x, y, r)
   return false
 end
 M.onTrackAny = onTrackAny
+-- (8-dic, el usuario lo dibujó sobre el cruce de Montecarlo SS15: «las líneas rojas, barreras rojas y blancas; en las
+-- flechas, muro de ruedas con flechas») en un cruce donde el tramo gira y otra calle sigue recto, además de cerrar esa
+-- calle, el tramo va VALLADO por los dos lados con barreras rojas y blancas por el borde real de la calzada, desde
+-- CORRIDOR_BEFORE m antes del cruce hasta CORRIDOR_AFTER m después (sin malla naranja; las bocas de otras calles las
+-- cierran sus cortes). Se monta con el grafo de la zona completo, como las vallas de curva. MARK:junction-corridor
+M.CORRIDOR_BEFORE, M.CORRIDOR_AFTER = 40, 60
+M.corridorDone = {}
+function M.junctionCorridor(t, along)
+  local key = math.floor(along / 20)
+  if M.corridorDone[key] then return end
+  M.corridorDone[key] = true
+  local from, to = math.max(0, along - M.CORRIDOR_BEFORE), math.min(t.total, along + M.CORRIDOR_AFTER)
+  for _, sideSign in ipairs({ 1, -1 }) do
+    local tries, lastV = 0, nil
+    local function fences()
+      local ready = M.dry
+      if not ready then
+        local a = api()
+        local pl, po = a.position()
+        local la, lo = at(t, along, 0, 0)
+        local ix = props.roadIndex()
+        local near = pl and la and ((po - lo) * 111195 * math.cos(math.rad(la))) ^ 2 + ((pl - la) * 111195) ^ 2 < M.FENCE_NEAR_M ^ 2
+        local v = ix and ix.version
+        ready = near and v ~= nil and v == lastV
+        lastV = near and v or nil
+      end
+      if not ready then M.later(along, fences, t, 2.0) return end
+      if not edgeFences(t, from, to, sideSign, { noMesh = true }) then
+        tries = tries + 1
+        if tries < 45 then M.later(along, fences, t, 2.0) end
+      end
+    end
+    M.later(along, fences, t, 0.5)
+  end
+end
+
 function M.closures(t, from, to)
   local a = api()
   if not (a and map and map.getMap) then return 0 end
@@ -2247,7 +2285,9 @@ function M.closures(t, from, to)
                       -- de pacas (en tierra y nieve, pacas, como en los rallies de verdad). MARK:tirewall-escape
                       local tires = M.surface ~= 'gravel' and M.surface ~= 'snow' and M.surface ~= 'mixed'
                       if tires then
-                        local nw = 1   -- (3-dic, el usuario: «con 1 es suficiente») una sola pared, centrada en la boca
+                        -- (3-dic, el usuario: «con 1 es suficiente») una sola pared, centrada en la boca; (8-dic, Montecarlo
+                        -- SS15, el usuario dibujó dos) en una boca ancha, las que hagan falta para cerrarla. MARK:tirewall-width
+                        local nw = math.max(1, math.min(3, math.floor((2 * wb) / M.TIREWALL_LEN_M + 0.35)))
                         local span = 2 * wb - M.TIREWALL_LEN_M
                         for i = 0, nw - 1 do
                           local off = (nw > 1) and (-span / 2 + span * i / (nw - 1)) or 0
@@ -2288,6 +2328,7 @@ function M.closures(t, from, to)
                         if it3 then it3.roadOk = true it3.closure = true end
                         nB = nB + 1
                       end
+                      pcall(M.junctionCorridor, t, along)   -- MARK:junction-corridor
                     end
                     break
                   end
