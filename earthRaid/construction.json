@@ -2,12 +2,7 @@
   "_doc": "Tramos EN OBRAS (id del evento -> id del tramo -> motivo): se pueden correr, bajo el riesgo del piloto, con el aviso «En obras». Son tramos que BeamNG.Earth no tiene bien (sin carretera en el mapa, por monte o bosque, o con trozos de carretera mal generados). Cuando BeamNG.Earth los arregle basta con quitarlos de aquí.",
   "imp-wrc-eko-acropolis-rally-greece": {
     "ss11": "Kefalari: la mitad del tramo va por el monte, sin carretera ni camino en el mapa de BeamNG.Earth (pasada del usuario 7-dic). Auditoría 8-dic: 50 % con carretera, 19 % por ladera o bosque, 1.940 m seguidos desde el km 8,2.",
-    "ss10": "Auditoría 8-dic: 3.000 m seguidos sin carretera en el mapa (terreno llano, camino generado) y carretera rota en el km 1,84 (escalón de 2,4 m).",
-    "ss05": "Auditoría 8-dic: 1.150 m seguidos sin carretera en el mapa (terreno llano, camino generado).",
-    "ss07": "Auditoría 8-dic: carretera rota en el km 1,45 (escalón de 1,5 m); el resto, 99 % con carretera."
-  },
-  "imp-rallye-monte-carlo-2026": {
-    "ss15": "Auditoría 8-dic: carretera rota en el km 22,52 (escalón de 2,2 m hacia abajo en 44 m); el resto, 96 % con carretera. El bloqueo del km 1,24 era del propio mod y está arreglado.",
-    "ss02": "Auditoría 8-dic: carretera rota en los km 5,13 y 5,18 (escalones de 4,0 y 3,2 m); el resto, 99 % con carretera."
+    "ss10": "Auditoría 8-dic: 3.000 m seguidos sin carretera en el mapa (terreno llano, camino generado); sin comprobar en el sitio.",
+    "ss05": "Auditoría 8-dic: 1.150 m seguidos sin carretera en el mapa (terreno llano, camino generado); sin comprobar en el sitio."
   }
 }
