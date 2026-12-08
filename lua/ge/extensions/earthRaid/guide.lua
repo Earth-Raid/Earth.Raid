@@ -11,6 +11,31 @@ local function api() return rawget(_G, 'beamngEarth_api') end
 function M.toStart(t, name)
   local a = api()
   if not (a and a.gpsSet) then return false end
+  -- (8-dic, el usuario: «al iniciar el tramo la línea azul no me manda hacia delante, por donde está más cerca; me manda
+  -- por detrás dando una vuelta enorme») el planificador de BeamNG.Earth elegía su propia ruta hasta la salida. El coche
+  -- aparece en la carretera de llegada (t.before), antes del TC: la línea va por ella, con puntos seguidos desde el coche
+  -- hasta la salida. Solo si el coche no está en esa carretera se deja al planificador. MARK:gps-to-start-direct
+  local okR, done = pcall(function()
+    local tb = t.before
+    local v = be:getPlayerVehicle(0)
+    if not (tb and tb.total and tb.total > 5 and v and a.gpsSetRoute and a.toGeo) then return false end
+    local p = v:getPosition()
+    local la, lo = a.toGeo(p.x, p.y, p.z)
+    if not la then return false end
+    local lx, ly = geo.toLocal(tb, la, lo)
+    local e, dist = geo.project(tb, lx, ly, 1, 0, #tb.pts)
+    if not e or dist > 40 or e < 8 then return false end
+    local pts = {}
+    local n = math.min(M.GPS_POINTS - 1, math.max(1, math.floor(e / 12)))
+    for i = 1, n do
+      local d = e * (1 - i / (n + 1))
+      local plat, plon = geo.toGeo(tb, geo.at(tb, d))
+      pts[#pts + 1] = { lat = plat, lon = plon }
+    end
+    pts[#pts + 1] = { lat = t.lat0, lon = t.lon0, name = name }
+    return a.gpsSetRoute(pts) and true or false
+  end)
+  if okR and done then return true end
   local ok = a.gpsSet(t.lat0, t.lon0, name)
   return ok
 end
