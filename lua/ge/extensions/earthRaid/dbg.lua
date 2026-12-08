@@ -356,7 +356,138 @@ local function plan(st, veh, along)
   return true
 end
 
+-- (8-dic, el usuario: «el piloto sigue la línea literal sin seguir la carretera… quiero verlo al 100 % y cambiando de
+-- marcha») piloto de carreras: la IA del propio juego (modo manual) por una ruta de nodos del grafo de carreteras que
+-- sigue el tramo. Conduce por la calzada aunque la línea se despiste, decide frenada y marchas ella sola. La ruta se
+-- rehace cada R_REPLAN_M con los nodos que BeamNG.Earth tenga cargados alrededor del coche. Donde no hay carretera
+-- (tramo en obras) se usa el piloto por trayectoria. dbg.racer({ aggr = 1.0 }) / dbg.racerStop(). MARK:pilot-racer
+local R
+M.R_STEP_M, M.R_AHEAD_M, M.R_REPLAN_M, M.R_SNAP_M = 60, 600, 150, 9
+local function racerRoute(st, along)
+  local a, t, g = api(), st.track, require('earthRaid/guide')
+  local m = map.getMap()
+  local wps, last = {}, nil
+  for s = along + 15, math.min(t.total + 60, along + M.R_AHEAD_M), M.R_STEP_M do
+    local p = g.linePoint(a, t, math.min(s, t.total))
+    local n1, n2, d = map.findClosestRoad(p)
+    if not n1 or not d or d > M.R_SNAP_M then break end
+    local A, B = m.nodes[n1], m.nodes[n2]
+    local nid = (A and B and (A.pos:squaredDistance(p) <= B.pos:squaredDistance(p))) and n1 or n2
+    if nid ~= last then wps[#wps + 1], last = nid, nid end
+  end
+  if #wps < 2 then return nil end
+  -- unir con el camino más corto del grafo: entre puntos a 60 m es la propia carretera del tramo
+  local route = { wps[1] }
+  for i = 2, #wps do
+    local seg = map.getPath(wps[i - 1], wps[i])
+    if not seg or #seg < 2 then break end
+    local len = 0
+    for j = 2, #seg do len = len + m.nodes[seg[j - 1]].pos:distance(m.nodes[seg[j]].pos) end
+    if len > 2.5 * m.nodes[wps[i - 1]].pos:distance(m.nodes[wps[i]].pos) + 40 then break end -- rodeo: no es el tramo
+    for j = 2, #seg do route[#route + 1] = seg[j] end
+  end
+  return #route >= 3 and route or nil
+end
+function M.racer(opts)
+  opts = opts or {}
+  local veh = be:getPlayerVehicle(0)
+  if not veh then return 'sin coche' end
+  if P then P.on = false end
+  blockPlayer(true)
+  R = { on = true, aggr = opts.aggr or (({ snow = 0.35, gravel = 0.5 })[(package.loaded['earthRaid/dressing'] or {}).surface] or 0.65), planAt = nil, time = 0, dist = 0, vTop = 0, plans = 0, fallback = 0, shifts = 0, gearMax = 0 }
+  veh:queueLuaCommand("local mc = controller and controller.mainController if mc and mc.setGearboxMode then pcall(mc.setGearboxMode, 'arcade') end")
+  return true
+end
+function M.racerStop()
+  if R then R.on = false end
+  if P then P.on = false end
+  M.handBack()
+end
+function M.racerReport()
+  if not R then return 'sin piloto de carreras' end
+  return ('carreras on=%s fin=%s tiempo=%.1fs dist=%.0fm media=%.0f km/h punta=%.0f km/h rutas=%d tramosSinCarretera=%d marchaMax=%d rescates=' .. tostring(R.rescues or 0) .. ' crono=%s')
+    :format(tostring(R.on), tostring(R.finished), R.time, R.dist, R.time > 0 and R.dist / R.time * 3.6 or 0, R.vTop * 3.6, R.plans,
+      R.fallback, R.gearMax, tostring(R.stageTime))
+end
+local function racerTick(dt)
+  local st = stage().state()
+  local veh = be:getPlayerVehicle(0)
+  if not (st and veh) then R.on = false return end
+  if st.phase ~= 'running' and st.phase ~= 'toStop' then
+    if R.started then R.on, R.finished, R.stageTime = false, true, st.time M.handBack() end
+    return
+  end
+  R.started = true
+  local vel = veh:getVelocity()
+  local sp = math.sqrt(vel.x * vel.x + vel.y * vel.y)
+  R.time, R.dist = R.time + dt, R.dist + sp * dt
+  if R.skipTop then R.skipTop = R.skipTop - dt if R.skipTop <= 0 then R.skipTop = nil end elseif sp > R.vTop then R.vTop = sp end
+  R.gq = (R.gq or 0) + dt
+  if R.gq > 1 then
+    R.gq = 0
+    veh:queueLuaCommand("obj:queueGameEngineLua('local d=package.loaded[\"earthRaid/dbg\"] if d and d._gear then d._gear(' .. tostring(electrics.values.gearIndex or 0) .. ') end')")
+  end
+  local along = st.along or 0
+  -- accidente o atasco: parado más de 5 s → al centro de la carretera unos metros más adelante y ruta nueva
+  if st.phase == 'running' and R.time > 6 and R.mode ~= 'script' then
+    if sp < 1.0 then R.lowT = (R.lowT or 0) + dt else R.lowT = 0 end
+    if R.lowT > 5 then
+      R.lowT, R.rescues = 0, (R.rescues or 0) + 1
+      local g, a = require('earthRaid/guide'), api()
+      local p = g.linePoint(a, st.track, along + 8)
+      local q = g.linePoint(a, st.track, along + 18)
+      local n1, n2 = map.findClosestRoad(p)
+      local m = map.getMap()
+      if n1 and n2 and m.nodes[n1] and m.nodes[n2] then
+        local A, B = m.nodes[n1].pos, m.nodes[n2].pos
+        local ab = B - A local L = ab:squaredLength()
+        if L > 0 then local u = math.max(0, math.min(1, (p - A):dot(ab) / L)) p = A + ab * u end
+      end
+      local dir = (q - p) dir.z = 0 dir:normalize()
+      local h = Engine.castRay(p + vec3(0, 0, 4), p - vec3(0, 0, 10), true, false)
+      local z = (h and h.pt.z or p.z) + 0.6
+      veh:queueLuaCommand('ai.setState({mode="disabled"})')
+      veh:resetBrokenFlexMesh() -- (8-dic: volvía con la rueda arrancada) se repara como al recuperar
+      veh:queueLuaCommand('obj:requestReset(RESET_PHYSICS)')
+      R.skipTop = 2
+      spawn.safeTeleport(veh, vec3(p.x, p.y, z), quatFromDir(dir, vec3(0, 0, 1)), true)
+      R.planAt, R.hold = nil, 1.5 -- el reinicio de físicas del coche apaga la IA: la ruta se da después
+      return
+    end
+  end
+  if R.hold then R.hold = R.hold - dt if R.hold > 0 then return end R.hold = nil end
+  if st.phase == 'toStop' then
+    -- pasada la meta: el piloto de siempre lo lleva al STOP
+    if not (P and P.on) then R.on = false M.pilot({ profile = 'asphalt' }) end
+    return
+  end
+  if R.mode == 'script' then
+    -- sin carretera: piloto por trayectoria hasta que vuelva a haber grafo
+    R.tryT = (R.tryT or 0) + dt
+    if R.tryT < 2 then return end
+    R.tryT = 0
+    local route = racerRoute(st, along)
+    if not route then return end
+    if P then P.on = false end
+    R.mode, R.planAt = nil, nil
+  end
+  if R.planAt and along - R.planAt < M.R_REPLAN_M then return end
+  local route = racerRoute(st, along)
+  if not route then
+    R.mode, R.fallback = 'script', R.fallback + 1
+    M.pilot({ profile = 'asphalt', fast = true })
+    return
+  end
+  local parts = {}
+  for i = 1, #route do parts[#parts + 1] = string.format('%q', route[i]) end
+  veh:queueLuaCommand(("ai.setState({mode='manual'}) ai.driveUsingPath({wpTargetList={%s}, aggression=%.2f, avoidCars='off', driveInLane='off', routeSpeedMode='off'})")
+    :format(table.concat(parts, ','), R.aggr))
+  R.planAt, R.plans = along, R.plans + 1
+end
+function M._gear(g) if R then R.gearMax = math.max(R.gearMax, g or 0) end end
+
 function M.tick(dt)
+  if R and R.on then pcall(racerTick, dt) end
   if M.directTick then pcall(M.directTick, dt) end
   if M.camTick then pcall(M.camTick, dt) end
   if M.cineGuard then pcall(M.cineGuard, dt) end

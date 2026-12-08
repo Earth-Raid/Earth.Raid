@@ -194,10 +194,24 @@ end
 -- se aleja más de CUT_ROAD_M no es una pista sin cartografiar: es la carretera, y no se genera nada (la línea del GPS se
 -- pega a ella, guide.lua). MARK:pathgen-corner-cut
 M.CUT_MAX_M = 250
-M.CUT_ROAD_M = 30
+M.CUT_ROAD_M = 45
 local trackRef
 local function cornerCut(from, to)
   if not trackRef or to - from > M.CUT_MAX_M then return false end
+  -- (8-dic, Montecarlo SS15 km 1,13-1,23: el trazado se iba a más de 30 m y se generó un camino con PUENTE encima de la
+  -- carretera de verdad: el bloque oscuro que no dejaba pasar) si el grafo del juego une los puntos buenos de antes y de
+  -- después por un camino de largo parecido (lo mismo que usa la línea de guía), es la carretera. MARK:pathgen-corner-cut-v2
+  local okD, viaRoad = pcall(function()
+    local g = package.loaded['earthRaid/guide']
+    local a = rawget(_G, 'beamngEarth_api')
+    if not (g and g.detourAt and a) then return false end
+    local hits = 0
+    for _, f in ipairs({ 0.25, 0.5, 0.75 }) do
+      if g.detourAt(a, trackRef, from + (to - from) * f) then hits = hits + 1 end
+    end
+    return hits >= 2
+  end)
+  if okD and viaRoad then return true end
   local ok, res = pcall(function()
     for s2 = from, to, 4 do
       local x, y = gpos(trackRef, s2)

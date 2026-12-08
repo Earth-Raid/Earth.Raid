@@ -195,15 +195,38 @@ local function linePoint(a, t, s)
       local u = math.max(0, math.min(1, ((gx - A.x) * sx + (gy - A.y) * sy) / L2))
       return vec3(A.x + sx * u, A.y + sy * u, A.z + (B.z - A.z) * u), sx, sy, L2
     end
+    -- (8-dic, el usuario en Montecarlo SS15: «la línea en la curva se va hacia otra carretera y el piloto intenta seguir por
+    -- arriba; si va por una carretera y tiene salida hacia delante, no debe cruzar») si la línea venía por una carretera y
+    -- esa carretera sigue (su tramo o los que salen de sus nodos, en el sentido del trazado y a menos de ROLL_KEEP_M),
+    -- sigue por ella aunque otra carretera (una de encima, una paralela) quede más cerca del trazado. MARK:gps-no-cross
+    local function connected(i1, i2)
+      if not keep then return false end
+      local near = { [keep.n1] = true, [keep.n2] = true }
+      for _, n in ipairs({ keep.n1, keep.n2 }) do
+        for nb in pairs((m.nodes[n] and m.nodes[n].links) or {}) do
+          near[nb] = true
+          for nb2 in pairs((m.nodes[nb] and m.nodes[nb].links) or {}) do near[nb2] = true end
+        end
+      end
+      return near[i1] or near[i2]
+    end
     if n1 and n2 and d and d <= M.ROLL_SNAP_M and m.nodes[n1] and m.nodes[n2] and dl >= 0.1 then
       local q, sx, sy, L2 = proj(n1, n2)
-      if q and math.abs(sx * dx + sy * dy) / (math.sqrt(L2) * dl) >= M.ROLL_PARALLEL then
-        keep = { n1 = n1, n2 = n2, s = s }
-        return q
+      -- (8-dic) muy cerca de la carretera vale aunque el trazado vaya algo cruzado (en las curvas que corta)
+      local par = q and math.abs(sx * dx + sy * dy) / (math.sqrt(L2) * dl) or 0
+      if q and (par >= M.ROLL_PARALLEL or (d <= 9 and par >= 0.3)) then
+        if not keep or math.abs(s - keep.s) >= 60 or connected(n1, n2) then
+          keep = { n1 = n1, n2 = n2, s = s }
+          return q
+        end
+        -- otra carretera sin unión con la que traía: se mira antes si la de antes sigue
+        M._crossCandidate = { q = q, n1 = n1, n2 = n2 }
       end
     end
-    local okD, dq = pcall(detourAt, a, t, s)   -- MARK:gps-detour
-    if okD and dq then return dq end
+    if not M._crossCandidate then
+      local okD, dq = pcall(detourAt, a, t, s)   -- MARK:gps-detour
+      if okD and dq then return dq end
+    end
     -- (7-dic, el usuario: «la línea azul va por fuera de la calzada y el piloto se sale; que siga siempre la calzada salvo
     -- que sea una salida de pista a posta») en un cruce o una curva cerrada el tramo de carretera más cercano no va
     -- paralelo al trazado (o el trazado de rally-maps se separa del eje) y el punto se quedaba en el trazado, fuera de la
@@ -218,8 +241,9 @@ local function linePoint(a, t, s)
         seen[k] = true
         local q, sx, sy, L2 = proj(i1, i2)
         -- que vaya más o menos en el sentido del trazado: si el tramo se sale a una pista a posta, la línea se va con él
-        if q and math.abs(sx * dx + sy * dy) / (math.sqrt(L2) * dl) >= 0.5 then
-          local dd = (q.x - gx) ^ 2 + (q.y - gy) ^ 2
+        local dd0 = q and ((q.x - gx) ^ 2 + (q.y - gy) ^ 2) or 1e9
+        if q and math.abs(sx * dx + sy * dy) / (math.sqrt(L2) * dl) >= (dd0 < 144 and 0.2 or 0.5) then
+          local dd = dd0
           if not bd or dd < bd then best, bd, be1, be2 = q, dd, i1, i2 end
         end
       end
@@ -232,9 +256,14 @@ local function linePoint(a, t, s)
       end
       if best and bd <= M.ROLL_KEEP_M * M.ROLL_KEEP_M then
         keep = { n1 = be1, n2 = be2, s = s }
+        M._crossCandidate = nil
         return best
       end
     end
+    -- la carretera de antes no sigue: entonces sí, la otra
+    local cc = M._crossCandidate
+    M._crossCandidate = nil
+    if cc then keep = { n1 = cc.n1, n2 = cc.n2, s = s } return cc.q end
     return nil
   end)
   if ok and p then return p end

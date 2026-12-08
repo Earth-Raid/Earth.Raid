@@ -28,7 +28,7 @@ M.STEP = 1            -- m entre muestras
 M.JUMP = 0.35         -- salto de altura en un metro que se considera escalón
 M.SMOOTH_N = 8        -- metros seguidos sin saltos para dar por buena la carretera de después
 M.SMOOTH_DH = 0.2     -- salto máximo por metro en la carretera buena
-M.EDGE_PAD = 6        -- metros de carretera buena antes del escalón en los que empieza la rampa
+M.EDGE_PAD = 12       -- metros de carretera buena antes del escalón en los que empieza la rampa
 M.MAX_FIX_LEN = 45    -- trozo más largo que se intenta salvar
 M.MAX_GRADE = 0.22    -- pendiente máxima de la rampa
 M.HALF_W = 2.5        -- media anchura de la rampa (la que se mide)
@@ -56,20 +56,49 @@ local function axis(t, s)
 end
 
 -- superficie más alta a lo ancho (y la del centro) en `s`
-local function surfaceAt(t, s)
+-- (8-dic, prueba en Montecarlo SS15: un «escalón de 5,9 m» en el pueblo, a 252 m, era el alero de una casa o un paso por
+-- debajo, y se aplanaron 376 celdas para nada) el rayo sale a REF_UP m por encima de la superficie anterior (la que pisa
+-- el coche), no desde 30 m: así no ve tejados, puentes ni ramas por encima. Devuelve también si lo pisado es terreno
+-- (solo un escalón del terreno se arregla aplanando; uno de una malla de Earth no).
+M.REF_UP = 2.5
+M.ROAD_SURE_M, M.ROAD_FAR_M = 3, 40
+M.OFF_ROAD_Z = 1.5
+local function surfaceAt(t, s, ref)
   local p, fx, fy = axis(t, s)
-  if not p then return nil end
+  if not p then return false end   -- (punto de la línea repetido o sin línea: se salta, no se espera)
   local th = core_terrain and core_terrain.getTerrainHeight and core_terrain.getTerrainHeight(vec3(p.x, p.y, 0))
   if not th or th < -15 then return nil end
+  local z0 = (ref and ref > th - 20 and ref < th + 20) and (ref + M.REF_UP) or (th + M.REF_UP)
   local hi, mid
   for _, l in ipairs({ -M.HALF_W, -M.HALF_W / 2, 0, M.HALF_W / 2, M.HALF_W }) do
     local x, y = p.x - fy * l, p.y + fx * l
-    local h = be:getSurfaceHeightBelow(vec3(x, y, th + 30))
-    if not h or h < -1e5 then return nil end
+    local h = be:getSurfaceHeightBelow(vec3(x, y, z0))
+    -- (si el suelo sube más de REF_UP el rayo sale por debajo de él: vale el terreno de ese punto)
+    local thl = core_terrain.getTerrainHeight(vec3(x, y, 0))
+    if not h or h < -1e5 or (thl and h < thl - 0.3) then h = thl end
+    if not h then return nil end
     hi = math.max(hi or -1e9, h)
     if l == 0 then mid = h end
   end
-  return mid, hi, p, fx, fy
+  -- (8-dic, misma prueba: con el grafo aún a medias la línea iba 18-35 m fuera de la carretera, por el pueblo, y eso
+  -- parecía un escalón) un punto a entre ROAD_SURE_M y ROAD_FAR_M de la carretera del juego es dudoso: ni carretera ni
+  -- camino sin cartografiar; no se mide. MARK:steps-sure-line
+  local okR, n1, n2, dR = pcall(map.findClosestRoad, vec3(p.x, p.y, th))
+  if okR and dR and dR > M.ROAD_SURE_M and dR < M.ROAD_FAR_M then return false end
+  -- la altura de la carretera según el grafo del juego (la que BeamNG.Earth le da a la vía): un escalón solo es «carretera
+  -- rota» si la superficie se separa de ella más de OFF_ROAD_Z m (si no, es la propia carretera: rampas, badenes)
+  local zr
+  if okR and n1 and n2 and dR and dR <= M.ROAD_SURE_M then
+    pcall(function()
+      local m = map.getMap()
+      local A, B = m.nodes[n1].pos, m.nodes[n2].pos
+      local sx, sy = B.x - A.x, B.y - A.y
+      local L2 = sx * sx + sy * sy
+      local u = L2 > 0.01 and math.max(0, math.min(1, ((p.x - A.x) * sx + (p.y - A.y) * sy) / L2)) or 0
+      zr = A.z + (B.z - A.z) * u
+    end)
+  end
+  return mid, hi, p, fx, fy, math.abs(mid - th) < 0.2, zr
 end
 
 local function addPlate(x, y, z, fx, fy, fz, len)
@@ -179,8 +208,16 @@ end
 local function terraform(t, r)
   local tb = terrainBlock()
   if not tb then return false, 'no terrain' end
-  local hA = surfaceAt(t, r.from)
-  local hB = surfaceAt(t, r.to)
+  -- la superficie buena de cada extremo: el primer punto medible a partir del extremo hacia fuera (hasta 10 m)
+  local function goodEnd(s0, dir)
+    for k = 0, 10, 1 do
+      local h = surfaceAt(t, s0 + dir * k)
+      if h then return h end
+    end
+    return nil
+  end
+  local hA = goodEnd(r.from, -1)
+  local hB = goodEnd(r.to, 1)
   if not (hA and hB) then return false, 'surface not loaded' end
   -- (8-dic, «lo más parejo y simétrico posible») el ancho, el de la calzada del juego (más 1 m de arcén) y centrado en su
   -- eje; el suelo aplanado se pinta con el material de la carretera buena de los extremos
@@ -200,7 +237,8 @@ local function terraform(t, r)
   local side = {}
   for sv = from, to, 0.5 do
     local p, fx, fy = axis(t, sv)
-    if not p then return false, 'surface not loaded' end
+    if not p then goto nextSide end
+    do
     local u = math.max(0, math.min(1, (sv - r.from) / math.max(1, r.to - r.from)))
     local line = hA + (hB - hA) * (u * u * (3 - 2 * u))
     local dist = half + 1.5
@@ -212,6 +250,8 @@ local function terraform(t, r)
     elseif zr and math.abs(zr - line) <= M.TF_SIDE_DZ then z = zr
     else z = line end
     side[#side + 1] = { s = sv, z = z }
+    end
+    ::nextSide::
   end
   local k = math.floor(M.TF_ALONG / 0.5)
   local prof = {}
@@ -220,15 +260,16 @@ local function terraform(t, r)
     for j = math.max(1, i - k), math.min(#side, i + k) do sum, n = sum + side[j].z, n + 1 end
     prof[i] = sum / n
   end
-  local idx = 0
+  local profS = {}
+  for i = 1, #side do profS[side[i].s] = prof[i] end
   for sv = from, to, 0.5 do
-    idx = idx + 1
     local p, fx, fy = axis(t, sv)
-    if not p then return false, 'surface not loaded' end
+    if not p or not profS[sv] then goto nextCut end
+    do
     -- en los extremos (TF_END) se va pasando a la carretera buena
     local e = math.min(1, math.max(0, (sv - (r.from - M.TF_END)) / M.TF_END), math.max(0, ((r.to + M.TF_END) - sv) / M.TF_END))
     local zEnd = sv < (r.from + r.to) / 2 and hA or hB
-    local zt = (prof[idx] or zEnd) * e + zEnd * (1 - e)
+    local zt = profS[sv] * e + zEnd * (1 - e)
     local ws = 1
     if sv < r.from then ws = 1 - (r.from - sv) / M.TF_END elseif sv > r.to then ws = 1 - (sv - r.to) / M.TF_END end
     for l = -(half + M.TF_BLEND), half + M.TF_BLEND, 0.5 do
@@ -248,6 +289,8 @@ local function terraform(t, r)
       if w > c.w then c.w, c.z = w, zt end
       if math.abs(l) <= half - 0.5 and ws >= 1 then c.road = true end
     end
+    end
+    ::nextCut::
   end
   for _, c in ipairs(order) do c.h1 = c.w > 0 and (c.h0 * (1 - c.w) + c.z * c.w) or c.h0 end
   -- Smooth: media con los vecinos (solo donde se ha tocado), TF_SMOOTH pasadas
@@ -293,7 +336,7 @@ local function terraform(t, r)
   local worst = 0
   for _, w in ipairs(left) do worst = math.max(worst, math.abs(w.maxJump or 0)) end
   return true, ('terrain flattened and smoothed: %d cells, ends %.1f -> %.1f m%s'):format(n, hA, hB,
-    worst > M.JUMP and (', a step of %.1f m remains (BeamNG.Earth mesh)'):format(worst) or '')
+    worst > M.OFF_ROAD_Z and (', still %.1f m off the road height (BeamNG.Earth mesh)'):format(worst) or '')
 end
 
 -- BeamNG.Earth ha vuelto a poner su terreno (al recargar la zona): se vuelve a aplanar con las mismas alturas
@@ -333,6 +376,7 @@ end
 
 -- trozos rotos encontrados (para el auditor y el informe): { from, to, rise, fixed, why }
 function M.found() return S.found end
+function M.debug() return { upTo = S.upTo, prevH = S.prevH, run = S.run ~= nil, n = #S.found } end
 
 function M.set(t)
   if S.t == t then return end   -- (el montaje lo vuelve a llamar al rehacer la meta: no se pierde lo hecho)
@@ -342,20 +386,26 @@ end
 
 -- mide [from, to] del trazado sin colocar nada (auditor): devuelve los trozos rotos
 function M.scanRange(t, from, to)
-  local out, prev, run = {}, nil, nil
+  -- (8-dic, 3.ª prueba en Montecarlo SS15) criterio final: un trozo roto es donde lo que pisa el coche se separa de la
+  -- altura de la carretera del grafo del juego más de OFF_ROAD_Z m (la carretera de Earth dice una altura y el suelo otra:
+  -- el montículo del km 1,24 iba 2,5-3 m por encima). Los saltos por sí solos daban falsos positivos (pueblos, rampas).
+  -- El trozo sigue hasta SMOOTH_N m seguidos ya sin separarse, y se amplía EDGE_PAD m por cada lado. MARK:steps-graph-z
+  local out, run, prev = {}, nil, nil
   for s = math.max(0, from), math.min(t.total, to), M.STEP do
-    local mid = surfaceAt(t, s)
-    if mid and prev then
-      local dh = mid - prev
-      if math.abs(dh) > M.JUMP then
-        if not run then run = { from = math.max(0, s - M.EDGE_PAD), at = s, rise = 0, smooth = 0 } end
-        run.rise = run.rise + dh
-        run.maxJump = math.max(run.maxJump or 0, math.abs(dh))
+    local mid, _, _, _, _, onTerr, zr = surfaceAt(t, s, prev)
+    if mid == false then mid = nil end
+    if mid and zr then
+      local dev = mid - zr
+      if math.abs(dev) > M.OFF_ROAD_Z then
+        if not run then run = { from = math.max(0, s - M.EDGE_PAD), at = s, rise = 0, smooth = 0, terrain = true, maxDev = 0 } end
+        if not onTerr then run.terrain = false end
+        if math.abs(dev) > math.abs(run.rise) then run.rise = dev end
+        run.maxJump = math.max(run.maxJump or 0, math.abs(dev))
         run.smooth = 0
       elseif run then
-        if math.abs(dh) <= M.SMOOTH_DH then run.smooth = run.smooth + M.STEP end
+        run.smooth = run.smooth + M.STEP
         if run.smooth >= M.SMOOTH_N then
-          run.to = s
+          run.to = math.min(t.total, s - M.SMOOTH_N + M.EDGE_PAD)
           out[#out + 1] = run
           run = nil
         end
@@ -384,26 +434,29 @@ function M.update(along)
     local s = S.upTo
     S.upTo = S.upTo + M.STEP
     n = n + 1
-    local mid = surfaceAt(t, s)
+    local mid, _, _, _, _, onTerr, zr = surfaceAt(t, s, S.prevH)
+    if mid == false then goto nextSample end   -- línea dudosa aquí: no se mide
     if not mid then S.upTo = s break end   -- aún sin cargar: se vuelve a intentar en el siguiente fotograma
-    if S.prevH then
-      local dh = mid - S.prevH
-      if math.abs(dh) > M.JUMP then
-        if not S.run then S.run = { from = math.max(0, s - M.EDGE_PAD), at = s, rise = 0, smooth = 0 } end
-        S.run.rise = S.run.rise + dh
+    if zr then
+      local dev = mid - zr
+      if math.abs(dev) > M.OFF_ROAD_Z then
+        if not S.run then S.run = { from = math.max(0, s - M.EDGE_PAD), at = s, rise = 0, smooth = 0, terrain = true } end
+        if not onTerr then S.run.terrain = false end
+        if math.abs(dev) > math.abs(S.run.rise) then S.run.rise = dev end
         S.run.smooth = 0
       elseif S.run then
-        if math.abs(dh) <= M.SMOOTH_DH then S.run.smooth = S.run.smooth + M.STEP end
+        S.run.smooth = S.run.smooth + M.STEP
         if S.run.smooth >= M.SMOOTH_N then
-          S.run.to = s
+          S.run.to = math.min(t.total, s - M.SMOOTH_N + M.EDGE_PAD)
           S.run.firstSeenAhead = S.run.from - along
           S.found[#S.found + 1] = S.run
-          log('W', TAG, ('broken road at %.0f-%.0f m (step %.1f m)'):format(S.run.from, S.run.to, S.run.rise))
+          log('W', TAG, ('broken road at %.0f-%.0f m (ground %.1f m off the road height)'):format(S.run.from, S.run.to, S.run.rise))
           S.run = nil
         end
       end
     end
     S.prevH = mid
+    ::nextSample::
   end
   for _, r in ipairs(S.found) do
     -- aplanado: vigilado mientras dura y devuelto a Earth cuando el coche lo ha dejado atrás
@@ -417,14 +470,19 @@ function M.update(along)
       r.tried = true
       if r.to - r.from > M.MAX_FIX_LEN then r.why = 'too long'
       else
-        local ok, info = terraform(t, r)
-        if not ok and info ~= 'surface not loaded' and info ~= 'terrain not loaded' then ok, info = build(t, r) end
+        local ok, info
+        -- se vuelve a medir justo antes (la línea puede haber cambiado al llegar el grafo): si ya no hay escalón, nada
+        local again = M.scanRange(t, r.from - 5, r.to + 5)
+        if #again == 0 then r.gone = true ok, info = false, 'no step any more'
+        elseif r.terrain ~= false then ok, info = terraform(t, r)
+        else ok, info = false, 'mesh step' end
+        if not ok and not r.gone and info ~= 'surface not loaded' and info ~= 'terrain not loaded' then ok, info = build(t, r) end
         r.fixed, r.why = ok, info
         if not ok and (info == 'surface not loaded' or info == 'terrain not loaded') then r.tried = false end   -- otra vez cuando haya cargado
       end
       if r.tried then log(r.fixed and 'I' or 'W', TAG, ('broken road at %.0f-%.0f m: %s'):format(r.from, r.to, r.fixed and ('fixed, ' .. tostring(r.why)) or ('NOT fixed: ' .. tostring(r.why)))) end
     end
-    if not r.warned and r.tried and r.at - along < M.WARN_M and r.at > along then
+    if not r.warned and r.tried and not r.gone and r.at - along < M.WARN_M and r.at > along then
       r.warned = true
       announce(r)
     end
