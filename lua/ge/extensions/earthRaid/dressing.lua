@@ -2973,7 +2973,10 @@ function M.refitTick(dt)
       if x and (x - cp.x) ^ 2 + (y - cp.y) ^ 2 < M.REFIT_M ^ 2 then
         done = done + 1
         local ok, moved = pcall(function()
-          local lx, ly = geo.toLocal(t, it.lat, it.lon)
+          -- siempre desde la posición original por el trazado (repetir el repaso no lo vuelve a desplazar)
+          it.tLat, it.tLon, it.tDx, it.tDy = it.tLat or it.lat, it.tLon or it.lon, it.tDx or it.dx, it.tDy or it.dy
+          x, y = a.toGame(it.tLat, it.tLon)
+          local lx, ly = geo.toLocal(t, it.tLat, it.tLon)
           local s, dist, i = geo.project(t, lx, ly, 1, 0, #t.pts)
           if not s or s < 5 or s > t.total - 5 or dist > 40 then return 'lejos' end
           -- punto y dirección del trazado y de la carretera (línea de guía) en ese punto del tramo, en coordenadas del juego
@@ -3003,19 +3006,68 @@ function M.refitTick(dt)
           -- giro: el de la carretera respecto al trazado
           local ang = math.atan2(rdy, rdx) - math.atan2(tdy, tdx)
           local c, sn = math.cos(ang), math.sin(ang)
-          if it.dx and it.dy then
-            it.dx, it.dy = it.dx * c - it.dy * sn, it.dx * sn + it.dy * c
+          if it.tDx and it.tDy then
+            it.dx, it.dy = it.tDx * c - it.tDy * sn, it.tDx * sn + it.tDy * c
           end
           it.lat, it.lon = nla, nlo
           if props.reapply then props.reapply(it) elseif props.move then props.move(it, nla, nlo) end
           return 'movido'
         end)
         local res = ok and moved or 'error'
-        if res ~= 'sin carretera' and res ~= 'sin datos' then it.refit = true end
+        if res ~= 'sin carretera' and res ~= 'sin datos' then
+          it.refit = true
+          local okT, why = pcall(M.tidy, it, props)
+          if okT and why then M.tidied = (M.tidied or 0) + 1 M.tidyWhy = M.tidyWhy or {} M.tidyWhy[why] = (M.tidyWhy[why] or 0) + 1 end
+        end
         if res == 'movido' then M.refitted = (M.refitted or 0) + 1 end
       end
     end
   end
+end
+
+
+-- (8-dic, Montecarlo SS15, el usuario: «quita los objetos innecesarios o mal colocados: mal alineados, en medio de la
+-- calzada, sueltos en los quitamiedos; si hay quitamiedos o muros no hacen falta objetos») repaso de limpieza con la
+-- carretera ya cargada: fuera lo que pisa la calzada y las barreras/mallas/pacas junto a un quitamiedos o muro; las
+-- piezas de fila se alinean con la carretera. Los carteles se quedan (salvo en la calzada). MARK:tidy-road
+M.TIDY_ROW = { plasticBarrier = true, plasticBarrierW = true, meshBarricade = true }
+M.TIDY_GUARDED = { plasticBarrier = true, plasticBarrierW = true, meshBarricade = true, cushion = true, hayBale = true, hayBale2 = true, barrel = true, cone = true, coneS = true, coneY = true }
+M.TIDY_IN_ROAD_PAD_M = 0.4
+function M.tidy(it, props)
+  if not it.obj or it.hidden or it.userFixed or it.userLayout or it.closure or it.park then return nil end
+  local a = api()
+  local x, y = a.toGame(it.lat, it.lon)
+  if not x then return nil end
+  local z = it.z or (core_terrain.getTerrainHeight(vec3(x, y, 0)) or 0)
+  local n1, n2 = map.findClosestRoad(vec3(x, y, z))
+  local m = map.getMap()
+  if not (n1 and n2 and m.nodes[n1] and m.nodes[n2]) then return nil end
+  local A, B = m.nodes[n1].pos, m.nodes[n2].pos
+  local sx, sy = B.x - A.x, B.y - A.y
+  local L2 = sx * sx + sy * sy
+  if L2 < 0.01 then return nil end
+  local u = math.max(0, math.min(1, ((x - A.x) * sx + (y - A.y) * sy) / L2))
+  local qx, qy = A.x + sx * u, A.y + sy * u
+  local r = (m.nodes[n1].radius or 3) * (1 - u) + (m.nodes[n2].radius or 3) * u
+  local dist = math.sqrt((x - qx) ^ 2 + (y - qy) ^ 2)
+  -- en la calzada: fuera (también los carteles)
+  if dist < r + M.TIDY_IN_ROAD_PAD_M and it.kind ~= 'line' then props.hide(it) return 'calzada' end
+  -- junto a un quitamiedos o muro: sobra
+  if M.TIDY_GUARDED[it.kind] and dist < r + 6 and guardedEdge(x, y, z) then props.hide(it) return 'quitamiedos' end
+  -- piezas de fila: paralelas a la carretera (se conserva el sentido que tenían)
+  if M.TIDY_ROW[it.kind] and it.dx and it.dy then
+    local L = math.sqrt(L2)
+    local tx, ty = sx / L, sy / L
+    -- el eje del objeto es (dx,dy) girado `yaw`; se busca el (dx,dy) que deja ese eje paralelo a la carretera
+    local c0 = it.dx * tx + it.dy * ty
+    if c0 < 0 then tx, ty = -tx, -ty end
+    if math.abs(it.dx * ty - it.dy * tx) > 0.05 then
+      it.dx, it.dy = tx, ty
+      props.move(it, it.lat, it.lon)
+      return 'alineado'
+    end
+  end
+  return nil
 end
 
 return M
