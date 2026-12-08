@@ -64,6 +64,17 @@ local function situation(out)
     out[#out + 1] = string.format('Tramo: %s · %s (%s)%s fase=%s dist=%s m tiempo=%s sanción=%s',
       tostring(S.eventName), tostring(S.title), tostring(S.stageId), S.reverse and ' inverso' or '', tostring(S.phase),
       tostring(S.distM and math.floor(S.distM)), tostring(S.time and string.format('%.1f', S.time)), tostring(S.penalty))
+    -- (8-dic) dónde está el piloto dentro del tramo y qué carreteras rotas ha encontrado el mod por delante: para ir al
+    -- sitio exacto al revisar el informe. MARK:report-where
+    if S.along then out[#out + 1] = string.format('Punto del tramo: km %.2f de %.2f', S.along / 1000, (S.track and S.track.total or 0) / 1000) end
+    try(function()
+      local d = require('earthRaid/steps').debug()
+      for _, f in ipairs(d and d.found or {}) do out[#out + 1] = 'Carretera rota (m): ' .. tostring(f) end
+    end)
+    try(function()
+      local c = require('earthRaid/main').constructionOf and require('earthRaid/main').constructionOf(S.eventId, S.stageId)
+      if c then out[#out + 1] = 'En obras: ' .. tostring(c) end
+    end)
   else
     out[#out + 1] = 'Tramo: ninguno'
   end
