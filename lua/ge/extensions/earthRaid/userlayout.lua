@@ -214,9 +214,11 @@ local function vehTick()
         local z = groundZ(x, y, pp.z)
         if z then
           pcall(function()
+            -- (8-dic, flechas del km 11,7 al revés) al crear un vehículo con el giro leído de getRotation() sale girado
+            -- 180°: se compensa. MARK:user-vehicles-yaw
             local q = d.q or { 0, 0, 0, 1 }
             local v = core_vehicles.spawnNewVehicle(d.model, { config = d.config, pos = vec3(x, y, z + (d.dz or 0.05)),
-              rot = quat(q[1], q[2], q[3], q[4]), autoEnterVehicle = false, cling = true })
+              rot = quat(q[1], q[2], q[3], q[4]) * quatFromEuler(0, 0, math.pi), autoEnterVehicle = false, cling = true })
             if v then d.id = v:getID() pcall(function() v.playerUsable = false end) end
           end)
         end
