@@ -1951,6 +1951,12 @@ function M.update(dtSim, dtReal)
         end
         S.stagingInit = S.startAt - now
         S.phase = 'approach'
+        -- (8-dic, el usuario: «al pasar del TC a la salida me da un tirón; que cargue al parar en el TC, como el juego»;
+        -- medido: 925 ms al llegar a la salida) el coche fantasma se crea aquí, con el coche parado fichando en el TC,
+        -- no al llegar rodando a la línea de salida. MARK:ghost-at-tc
+        if not require('earthRaid/ghost').active() then
+          pcall(function() require('earthRaid/ghost').prepare(S, { enabled = require('earthRaid/settings').get().ghost ~= false }) end)
+        end
         -- del TC a la línea de salida, con la línea azul del GPS del juego
         guide.clear()
         guide.toStart(t, (S.title or '') .. ' - ' .. (spanishUI() and 'Salida' or 'Start'))

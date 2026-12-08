@@ -26,7 +26,8 @@ M.RIVER_TOUCH_M = 80 -- un río cuenta si alguno de sus tramos pasa a menos de e
 M.FLAG_SHAPE = '/art/shapes/race/ut_race_mesh_barricade_.DAE'
 M.FLAG_LEN = 12
 M.FLAG_STEP, M.FLAG_SIDE = 14, 6.0
-M.RECHECK_S = 3
+M.RECHECK_S = 4
+M.BUILD_R = 500      -- solo se hiela alrededor del coche (el resto, al acercarse)
 M.LEVEL_R = M.TILE * 1.5   -- losas vecinas (también en diagonal)
 M.LEVEL_MAX = 0.5         -- diferencia máxima que se iguala (más: son aguas distintas, p. ej. un río que baja)
 M.UNLOADED_Z = -15.9   -- altura que devuelve el terreno de Earth donde aún no ha cargado
@@ -99,6 +100,22 @@ local function build()
   if not okS or not sp.waterBodies then return 0 end
   local W = sp.waterBodies()
   if #W == 0 then return 0 end
+  -- (8-dic, medido: 35-60 ms cada 3 s durante todo el tramo, el tirón del TC a la salida) se repasaban los 23 km del
+  -- trazado contra todas las aguas cada vez. Solo el trazado a menos de BUILD_R del coche (más lejos el terreno de Earth
+  -- ni está cargado). MARK:ice-local
+  local road = road
+  do
+    local v = be:getPlayerVehicle(0)
+    local c = v and v:getPosition()
+    if c then
+      local lr, r2 = {}, M.BUILD_R * M.BUILD_R
+      for _, p in ipairs(road) do
+        if (p[1] - c.x) ^ 2 + (p[2] - c.y) ^ 2 <= r2 then lr[#lr + 1] = p end
+      end
+      road = lr
+      if #road == 0 then return 0 end
+    end
+  end
   local T, R = M.TILE, M.ICE_R
   local added, seen = 0, {}
   local last
@@ -344,12 +361,19 @@ function M.setRoad(pts)
   t = M.RECHECK_S
 end
 
+local lastB = nil
 function M.update(dt)
   if not road then return end
   t = t + (dt or 0)
   if t < M.RECHECK_S then return end
   t = 0
-  pcall(build)
+  -- parado o casi (TC, salida) y sin nada nuevo la última vez: no se repite hasta moverse 150 m o pasar 20 s. MARK:ice-local
+  local v = be:getPlayerVehicle(0)
+  local c = v and v:getPosition()
+  local now = os.clock()
+  if c and lastB and lastB.added == 0 and now - lastB.t < 20 and (c.x - lastB.x) ^ 2 + (c.y - lastB.y) ^ 2 < 150 * 150 then return end
+  local okB, added = pcall(build)
+  if c then lastB = { x = c.x, y = c.y, t = now, added = (okB and tonumber(added)) or 0 } end
   pcall(placeFlags)
 end
 

@@ -287,13 +287,18 @@ local function buildChunk(tb, i0, i1)
   for i = from, to do
     x0, y0, x1, y1 = math.min(x0, pts[i][1]), math.min(y0, pts[i][2]), math.max(x1, pts[i][1]), math.max(y1, pts[i][2])
   end
+  local axLo, axHi = fromE, math.max(fromE, toE - 1)
+  while axLo > 1 and road.cum[fromE] - road.cum[axLo] < 150 do axLo = axLo - 1 end
+  while axHi < #pts - 1 and road.cum[axHi] - road.cum[toE] < 150 do axHi = axHi + 1 end
   local junc = junctionsIn(x0 - pad, y0 - pad, x1 + pad, y1 + pad)
   local segs = {}      -- tramos de otras calles del grafo (los que no van pegados al eje) con su semianchura + margen
   pcall(function()
     local mp = map.getMap()
     local function axisD(px, py)
       local bd = math.huge
-      for i = 1, #pts - 1 do
+      -- (8-dic, tirones de 40-65 ms al ir del TC a la salida: esto recorría los 23 km del trazado por cada nodo del
+      -- grafo cercano) solo el trazado de alrededor del trozo (±150 m). MARK:banks-local-axis
+      for i = axLo, axHi do
         local ax, ay, vx, vy = pts[i][1], pts[i][2], pts[i + 1][1] - pts[i][1], pts[i + 1][2] - pts[i][2]
         local l2 = vx * vx + vy * vy
         local u = l2 > 0 and math.max(0, math.min(1, ((px - ax) * vx + (py - ay) * vy) / l2)) or 0
