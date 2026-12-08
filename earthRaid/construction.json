@@ -1,0 +1,22 @@
+{
+  "_doc": "Tramos EN OBRAS (id del evento -> id del tramo -> motivo): se pueden correr, bajo el riesgo del piloto, con el aviso «En obras». Son tramos que BeamNG.Earth no tiene bien (sin carretera en el mapa, por monte o bosque, o con trozos de carretera mal generados). Cuando BeamNG.Earth los arregle basta con quitarlos de aquí.",
+  "imp-wrc-eko-acropolis-rally-greece": {
+    "ss11": "Kefalari: la mitad del tramo va por el monte, sin carretera ni camino en el mapa de BeamNG.Earth (pasada del usuario 7-dic).",
+    "ss02": "Auditoría 7-dic: 11 % fuera de carretera por ladera, 860 m seguidos.",
+    "ss03": "Auditoría 7-dic: 13 % fuera de carretera por ladera y pendiente, 770 m seguidos.",
+    "ss04": "Auditoría 7-dic: 4 % fuera de carretera por ladera, 550 m seguidos.",
+    "ss05": "Auditoría 7-dic: 8 % fuera de carretera por ladera, 410 m seguidos.",
+    "ss07": "Auditoría 7-dic: 14 % fuera de carretera por bosque, 400 m seguidos.",
+    "ss08": "Auditoría 7-dic: 13 % fuera de carretera por ladera y pendiente, 940 m seguidos.",
+    "ss09": "Auditoría 7-dic: 8 % fuera de carretera por ladera, 470 m seguidos.",
+    "ss10": "Auditoría 7-dic: 14 % fuera de carretera por bosque, 780 m seguidos.",
+    "ss12": "Auditoría 7-dic: 12 % fuera de carretera por ladera, 1.010 m seguidos.",
+    "ss14": "Auditoría 7-dic: 10 % fuera de carretera por pendiente y bosque, 310 m seguidos."
+  },
+  "imp-rallye-monte-carlo-2026": {
+    "shakedown-gap": "Auditoría 7-dic: 14 % fuera de carretera por bosque.",
+    "ss02": "Auditoría 7-dic: 11 % fuera de carretera por bosque.",
+    "ss14": "Auditoría 7-dic: 29 % fuera de carretera por ladera, 450 m seguidos.",
+    "ss15": "Auditoría 7-dic: 14 % fuera de carretera, 440 m seguidos; escalón de unos 3 m en la carretera de BeamNG.Earth hacia el km 1,24 (prueba del usuario 8-dic)."
+  }
+}

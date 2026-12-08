@@ -282,8 +282,19 @@ local function isDisabled(evId, st)
   return type(m) == 'table' and m[st.id] ~= nil
 end
 
+-- (8-dic, el usuario: «los tramos inconducibles o sin carretera los marcamos como en obras y dejamos que conduzcan bajo
+-- su propio riesgo; si algún día BeamNG.Earth los arregla, solo hay que desmarcarlos») earthRaid/construction.json:
+-- evento -> tramo -> motivo. El tramo se puede correr; la ficha y la pantalla de salida avisan. MARK:construction
+function M.constructionOf(evId, stId)
+  S.constructionMap = S.constructionMap or jsonReadFile('/earthRaid/construction.json') or {}
+  local m = S.constructionMap[evId]
+  local r = type(m) == 'table' and m[stId] or nil
+  return type(r) == 'string' and r or nil
+end
+
 function M.loadIndex()
   S.disabledMap = nil
+  S.constructionMap = nil
   local byId, order, shipped = {}, {}, {}
   S.loaded = {}
   addPack(byId, order, '/earthRaid/', 'base', shipped)
@@ -663,7 +674,7 @@ local function buildModel()
         surface = s.surface or full.surface, best = r.best, tries = r.runs or 0, attempts = r.attempts or {},
         km = clean.length(cp) / 1000, hazards = s.hazards or {}, start = s.start, finish = s.finish,
         distM = lat and catalog.dist(lat, lon, s.start[1], s.start[2]) or nil, outline = outline(cp),
-        hasReverse = M.hasReverse(full, s), circuit = stage.isCircuit(s) }
+        hasReverse = M.hasReverse(full, s), circuit = stage.isCircuit(s), construction = M.constructionOf(full.id, s.id) }
     end
     sel.ssCount = n
     -- los enlaces, para el mapa de la ficha (línea azul discontinua)

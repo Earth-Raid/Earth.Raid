@@ -35,6 +35,7 @@
             <ul class="bul">
               <li>{{ t("distance") }}: {{ km(stage.km) }}<template v-if="pre.circuit && pre.laps > 1"> × {{ pre.laps }} = {{ km(stage.km * pre.laps) }}</template></li>
               <li>{{ t("surface") }}: {{ t(stage.surface) }} 100%</li>
+              <li v-if="stage.construction" class="works">🚧 {{ t("worksWarn") }}</li>
               <li v-if="pre.circuit" class="laps-row">{{ t("laps") }}:
                 <button class="lapbtn" :disabled="pre.laps <= 1" @click="laps(-1)">−</button>
                 <b class="lapn">{{ pre.laps }}</b>
@@ -246,4 +247,5 @@ h1 { margin: 0; font-size: 30px; line-height: 1.1; font-style: italic; font-weig
 .lapbtn:disabled { opacity: 0.35; cursor: default; }
 .lapbtn:not(:disabled):hover { background: #ff6600; }
 .lapn { min-width: 1.6em; text-align: center; font-size: 1.15em; }
+.works { color: #ffb020; font-weight: 600; }
 </style>

@@ -174,7 +174,7 @@
                 <li v-if="sel.rallyKm">{{ t("rallyDist", { d: km(sel.rallyKm), s: km(sel.rallyStageKm), l: km(sel.rallyLiaisonKm) }) }}</li>
               </ul>
               <ul class="bul stages-bul">
-                <li v-for="st in stages" :key="st.id"><b>{{ plate(st) }} {{ st.title }}</b> — {{ km(st.km) }} · {{ t(st.surface) }} 100%</li>
+                <li v-for="st in stages" :key="st.id"><b>{{ plate(st) }} {{ st.title }}</b> — {{ km(st.km) }} · {{ t(st.surface) }} 100%<span v-if="st.construction" class="works"> · 🚧 {{ t("works") }}</span></li>
               </ul>
               <h2 class="sect"><span class="slash small"></span>{{ t("rules") }}</h2>
               <ul class="bul">
@@ -287,6 +287,7 @@
               <div class="sart"><RouteArt :outline="st.outline" :tone="st.kind === 'ss' ? 'red' : 'blue'" /></div>
               <div class="sinfo">
                 <div class="sname"><span class="plate">{{ plate(st) }}</span>{{ st.title }}</div>
+                <div class="smeta works" v-if="st.construction" :title="st.construction">🚧 {{ t("works") }}</div>
                 <div class="smeta">{{ km(st.km) }} · {{ t(st.surface) }}<template v-if="st.road"> · {{ st.road }}</template></div>
                 <div class="smeta" v-if="st.distM != null">{{ t("startIn", { d: dist(st.distM) }) }}</div>
                 <div class="smeta gold" v-if="st.best">{{ t("best") }}: {{ clock(st.best) }}</div>
@@ -953,4 +954,5 @@ h1 { margin: 0; font-size: 34px; font-style: italic; font-weight: 800; }
 .newimp input[type=file] { color: inherit; font-size: 0.85em; }
 .go-btn.danger { background: #b3261e; }
 .rcol .go-row.bottom { display: flex; gap: 8px; margin: 12px 16px 0; flex: none; .go-btn { flex: 1; margin: 0; width: auto; font-size: 18px; } }
+.works { color: #ffb020; font-weight: 600; }
 </style>
