@@ -65,6 +65,26 @@ M.BANK = { enabled = true, gap = 1.2, rise = 1.8, flat = 0.8, fall = 1.6, h = 0.
 local saved = nil                -- { mats, veg = { [name] = { bcm, bcf } }, preset, seasonUpdate }
 local road = nil                 -- { pts = { {x, y} ... }, hw, cum = {..}, done = { [chunk] = true } }
 local banks = nil                -- { file = terrainFile, orig = { [key] = { x, y, h0 } }, add = { [key] = m } }
+
+-- (8-dic, noche, el usuario: «¿por qué se ve tan de noche? puede que se esté tapando la luz del sol») sí: desde la
+-- versión de BeamNG.Earth que se cargó a las 14:57, con cielo cubierto su «tinte de niebla» multiplica la extinción de
+-- la atmósfera por 40 y la dispersión por 20 (weather.lua, FOG_MIE_EXT_K / FOG_MIE_SCAT_K): la neblina absorbe casi
+-- toda la luz del sol y a mediodía con nevada la escena queda negra (medido: extinción 361 frente a 9,6 de base; con
+-- los dos a 1 se ve bien). Esos dos valores son públicos y se leen en cada aplicación: mientras nuestro tiempo está
+-- puesto se dejan a 1 y al quitarlo vuelven los suyos. MARK:earth-fog-tint-black
+local mieSaved = nil
+local function mieOff()
+  local w = rawget(_G, 'extensions') and extensions.beamngEarth_weather
+  if not (w and w.FOG_MIE_EXT_K) then return end
+  if not mieSaved then mieSaved = { ext = w.FOG_MIE_EXT_K, scat = w.FOG_MIE_SCAT_K } end
+  w.FOG_MIE_EXT_K, w.FOG_MIE_SCAT_K = 1, 1
+end
+local function mieRestore()
+  local w = rawget(_G, 'extensions') and extensions.beamngEarth_weather
+  if w and mieSaved then w.FOG_MIE_EXT_K, w.FOG_MIE_SCAT_K = mieSaved.ext, mieSaved.scat end
+  mieSaved = nil
+end
+M.mieOff, M.mieRestore = mieOff, mieRestore
 local vegT = 0
 local bankT = 0
 M.BANK_CHECK_S = 0.25
@@ -501,6 +521,7 @@ function M.enable()
     -- se guarda también el modo y, si era real, al quitar la nieve se vuelve a real (y se deja guardado así en los
     -- ajustes de BeamNG.Earth, para que no arranque nevando la próxima vez). MARK:winter-weather-mode
     saved.preset = w.preset and w.preset() or nil   -- MARK:weather-preset-override
+    pcall(mieOff)
     pcall(w.setPreset, 'snow')
   end
   -- el color de otoño de las hojas (seasonlook) se congela mientras dura la nieve; después vuelve a ir solo
@@ -581,6 +602,7 @@ function M.disable(force)
   local w = extensions.beamngEarth_weather
   -- (7-dic) se quita el preset de nieve (o vuelve el que hubiera): setPreset('real') lo quita, el modo no se toca
   if w and w.setPreset then pcall(w.setPreset, s.preset or 'real') end   -- MARK:weather-preset-override
+  pcall(mieRestore)
   if w and w.getMode and w.getMode() == 'real' then
     pcall(function()
       local es = beamngEarth_settings
@@ -614,6 +636,7 @@ wxRestore = function()
   local w = extensions.beamngEarth_weather
   if not w then return false end
   pcall(w.setPreset, s.preset or 'real')   -- 'real' no es un preset: quita el que pusimos
+  pcall(mieRestore)
   if s.mode and w.getMode and w.getMode() ~= s.mode and w.setMode then pcall(w.setMode, s.mode) end
   if s.mode == 'real' then
     pcall(function()
@@ -638,6 +661,7 @@ local function wxApply(preset, opts)
     wxSaved = { mode = w.getMode(), preset = w.preset and w.preset() or nil }
     pcall(jsonWriteFile, M.WX_FILE, wxSaved, true)
   end
+  pcall(mieOff)
   pcall(w.setPreset, preset)
   log('I', TAG, 'weather: rally (' .. preset .. ')')
   return true
