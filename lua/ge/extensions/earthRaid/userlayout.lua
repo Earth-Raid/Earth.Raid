@@ -6,7 +6,7 @@
 --     tirewalls = { { a = {lat,lon}, b = {lat,lon}, arrive = {lat,lon}, arrow = 'L'|'R' }, ... }, -- lona hacia quien llega desde `arrive`
 --     pots      = { { pos = {lat,lon}, r = 3, n = 12 }, ... },           -- anillo de pilas de neumáticos
 --     jump      = { pos = {lat,lon}, toward = {lat,lon}, arch = true, confetti = true },
---     walls     = { { pos = {lat,lon}, face = {dx,dy}, arrow = 'L'|'R' }, ... },  -- pared de neumáticos tal cual la puso el usuario
+--     walls     = { { pos = {lat,lon}, dir = {dx,dy}, arrow = 'L'|'R' }, ... },   -- pared de neumáticos tal cual la puso el usuario
 --     vehicles  = { { model, config, pos = {lat,lon}, dz, q = {x,y,z,w} }, ... }, -- objetos con física del juego (cinta, bidón,
 --                                                                                -- flechas): se crean con el coche a < 230 m
 --   }
@@ -183,8 +183,10 @@ end
 local function walls(list)
   local n = 0
   for _, w in ipairs(list or {}) do
-    if w.pos and w.face then
-      local it = props.add(w.arrow == 'L' and 'tireArrowsL' or 'tireArrowsR', w.pos[1], w.pos[2], w.face[1], w.face[2], 0)  -- medido en el cruce: así la lona queda hacia quien llega
+    -- `dir`: el eje Y del objeto tal cual quedó colocado (lo que props usa para girarlo); `face` (antiguo) = hacia la lona
+    local d = w.dir or (w.face and { -w.face[1], -w.face[2] })
+    if w.pos and d then
+      local it = props.add(w.arrow == 'L' and 'tireArrowsL' or 'tireArrowsR', w.pos[1], w.pos[2], d[1], d[2], 0)
       if it then it.roadOk, it.closure, it.userFixed, it.edgeOk, it.userLayout = true, true, true, true, true end
       n = n + 1
     end
