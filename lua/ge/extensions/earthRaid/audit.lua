@@ -36,6 +36,7 @@ M.DRV_TREE_R = 6
 M.DRV_HARD_GAP_M = 300
 M.DRV_HARD_PCT = 0.10
 M.DRV_WAIT_S = 60
+M.DRV_RETRY_S = 50
 M.DRV_REACH_M = 520
 M.SETTLE_S = 30              -- espera tras un viaje para que carguen carreteras y terreno
 M.JOBS_S = 130               -- espera máxima a que se monte la zona (tras soltar los trabajos retenidos)
@@ -701,6 +702,7 @@ function M.update(dt)
       A.res.hardPct = math.floor(hpct * 100 + 0.5)
       A.res.hardLongest = math.floor(D.hgap or 0)
       A.res.hardWhy = D.why
+      A.res.cornerCutPct = D.n > 0 and math.floor((D.cut or 0) / D.n * 100 + 0.5) or 0
       if D.n > 0 and (hpct > M.DRV_HARD_PCT or (D.hgap or 0) > M.DRV_HARD_GAP_M) then
         add(A.res, ('NOT DRIVABLE: %d%% of the stage off-road over slope or forest, longest such stretch %d m (from km %.1f); road nearby %d%%')
           :format(A.res.hardPct, A.res.hardLongest, (D.hgapAt or 0) / 1000, A.res.drivable))
@@ -771,28 +773,68 @@ function M.update(dt)
     local cp0 = D.jx and vec3(D.jx, D.jy, 0) or (be:getPlayerVehicle(0) and be:getPlayerVehicle(0):getPosition())
     local s0 = math.max(0, D.s - M.DRV_SPAN_M / 2)
     local s1 = math.min(t.total, D.s + M.DRV_SPAN_M / 2)
-    for sv = s0, s1, M.DRV_STEP_M do
-      local x, y = geo.at(t, sv)
-      local la, lo = geo.toGeo(t, x, y)
-      local gx, gy = a.toGame(la, lo, 0)
-      if gx and cp0 and (gx - cp0.x) ^ 2 + (gy - cp0.y) ^ 2 > M.DRV_REACH_M ^ 2 then gx = nil end   -- fuera del grafo cargado
-      if gx then
-        local z = core_terrain.getTerrainHeight(vec3(gx, gy, 0)) or 0
-        local _, _, d = map.findClosestRoad(vec3(gx, gy, z))
-        D.n = D.n + 1
-        if d and d <= M.DRV_ROAD_M then
-          D.on = D.on + 1
-          D.run, D.hrun = 0, 0
-        else
-          if D.run == 0 then D.runFrom = sv end
+    -- (8-dic, tarde: SS15 km 3-4 salió «1.010 m sin carretera» y comprobado a mano tiene carretera en 20 de 21 puntos;
+    -- se midió antes de que llegase el grafo de la zona) si el trozo parece sin carretera (menos del 70 % a menos de
+    -- DRV_ROAD_M), se sigue esperando hasta DRV_RETRY_S y se vuelve a mirar: solo entonces vale. MARK:audit-retry-empty
+    do
+      local onq, nq = 0, 0
+      for sv = s0, s1, 50 do
+        local x, y = geo.at(t, sv)
+        local la, lo = geo.toGeo(t, x, y)
+        local gx, gy = a.toGame(la, lo, 0)
+        if gx then
+          local z = core_terrain.getTerrainHeight(vec3(gx, gy, 0)) or 0
+          local _, _, d = map.findClosestRoad(vec3(gx, gy, z))
+          nq = nq + 1
+          if d and d <= M.DRV_ROAD_M then onq = onq + 1 end
+        end
+      end
+      if nq > 0 and onq / nq < 0.7 and A.t < M.DRV_RETRY_S then
+        -- (el origen de coordenadas puede haberse movido mientras tanto)
+        D.jx, D.jy = a.toGame(D.jla, D.jlo, 0)
+        return
+      end
+    end
+    -- (8-dic, tarde) un trozo «fuera de carretera» cuyos dos extremos une el grafo del juego por un camino de menos de
+    -- 3 veces su largo + 100 m NO es monte: el trazado de rally-maps corta la curva y el coche va por la carretera (la
+    -- línea de guía y el generador de caminos ya lo tratan así: MARK:gps-map-match, MARK:pathgen-corner-cut-v3). Esos
+    -- puntos cuentan como carretera. MARK:audit-corner-cut
+    local m = map.getMap()
+    local buf, lastOn = {}, nil
+    local function joined(nA, nB, len)
+      if not (nA and nB) then return false end
+      local best
+      for _, na in ipairs(nA) do
+        for _, nb in ipairs(nB) do
+          local okP, path = pcall(map.getPath, na, nb)
+          if okP and type(path) == 'table' and #path >= 1 then
+            local L = 0
+            for i = 2, #path do
+              local A1, B1 = m.nodes[path[i - 1]], m.nodes[path[i]]
+              if A1 and B1 then L = L + A1.pos:distance(B1.pos) end
+            end
+            if not best or L < best then best = L end
+          end
+        end
+      end
+      return best ~= nil and best <= 3 * len + 100
+    end
+    local function flush(nextOn)
+      if #buf == 0 then return end
+      if joined(lastOn, nextOn, #buf * M.DRV_STEP_M) then
+        D.on = D.on + #buf
+        D.cut = (D.cut or 0) + #buf
+        D.run, D.hrun = 0, 0
+      else
+        for _, b in ipairs(buf) do
+          if D.run == 0 then D.runFrom = b.sv end
           D.run = D.run + M.DRV_STEP_M
           if D.run > D.gap then D.gap, D.gapAt = D.run, D.runFrom end
-          local okH, hard, why = pcall(hardGround, t, sv, gx, gy)
-          if okH and hard then
+          if b.hard then
             D.hard = (D.hard or 0) + 1
             D.why = D.why or {}
-            D.why[why] = (D.why[why] or 0) + 1
-            if (D.hrun or 0) == 0 then D.hrunFrom = sv end
+            D.why[b.why] = (D.why[b.why] or 0) + 1
+            if (D.hrun or 0) == 0 then D.hrunFrom = b.sv end
             D.hrun = (D.hrun or 0) + M.DRV_STEP_M
             if D.hrun > (D.hgap or 0) then D.hgap, D.hgapAt = D.hrun, D.hrunFrom end
           else
@@ -800,7 +842,30 @@ function M.update(dt)
           end
         end
       end
+      buf = {}
     end
+    for sv = s0, s1, M.DRV_STEP_M do
+      local x, y = geo.at(t, sv)
+      local la, lo = geo.toGeo(t, x, y)
+      local gx, gy = a.toGame(la, lo, 0)
+      if gx and cp0 and (gx - cp0.x) ^ 2 + (gy - cp0.y) ^ 2 > M.DRV_REACH_M ^ 2 then gx = nil end   -- fuera del grafo cargado
+      if gx then
+        local z = core_terrain.getTerrainHeight(vec3(gx, gy, 0)) or 0
+        local n1, n2, d = map.findClosestRoad(vec3(gx, gy, z))
+        D.n = D.n + 1
+        if d and d <= M.DRV_ROAD_M then
+          local here = (d <= 6 and n1 and n2) and { n1, n2 } or nil
+          flush(here)
+          D.on = D.on + 1
+          D.run, D.hrun = 0, 0
+          if here then lastOn = here end
+        else
+          local okH, hard, why = pcall(hardGround, t, sv, gx, gy)
+          buf[#buf + 1] = { sv = sv, hard = okH and hard or false, why = why }
+        end
+      end
+    end
+    flush(nil)
     -- (8-dic) escalones de la carretera de Earth en este trozo (registro de obras). MARK:audit-works
     pcall(function()
       local st2 = require('earthRaid/steps')
