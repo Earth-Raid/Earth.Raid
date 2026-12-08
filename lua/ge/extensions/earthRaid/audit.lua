@@ -18,6 +18,7 @@ M.ALIGN_OK = 0.6             -- 1 - |coseno| entre la línea y la carretera (1 =
 -- carreteras) y se mira cada DRV_STEP_M del trazado si hay carretera del mapa a menos de DRV_ROAD_M. Menos de DRV_MIN_OK
 -- del tramo con carretera, o un trozo seguido sin ella de más de DRV_GAP_MAX_M = no conducible. MARK:audit-drivable
 M.DRIVABLE = true
+M.WORKS_FILE = '/settings/earthRaid/obras_registro.json'   -- (8-dic) registro de obras: cada auditoría añade una entrada por tramo
 M.DRV_SPAN_M = 1000
 M.DRV_STEP_M = 10
 M.DRV_ROAD_M = 15
@@ -706,6 +707,21 @@ function M.update(dt)
       elseif D.n > 0 and (pct < M.DRV_MIN_OK or D.gap > M.DRV_GAP_MAX_M) then
         A.res.generated = true   -- se conduce por camino generado sobre terreno llano o hielo (como Suecia SS2)
       end
+      -- trozos de carretera rota (escalones) y el registro de obras, para ver con el tiempo si BeamNG.Earth los arregla
+      A.res.works = {}
+      for _, w in ipairs(D.works or {}) do
+        A.res.works[#A.res.works + 1] = { km = math.floor(w.at) / 1000, rise = math.floor(w.rise * 10 + 0.5) / 10, len = math.floor(w.to - w.from) }
+        add(A.res, ('BROKEN ROAD at km %.2f: step of %.1f m over %d m'):format(w.at / 1000, w.rise, math.floor(w.to - w.from)))
+      end
+      pcall(function()
+        local f = M.WORKS_FILE
+        local reg = jsonReadFile(f) or {}
+        local key = tostring(A.res.event) .. '/' .. tostring(A.res.stage)
+        reg[key] = reg[key] or {}
+        table.insert(reg[key], { date = os.date('%Y-%m-%d %H:%M'), drivable = A.res.drivable, hardPct = A.res.hardPct,
+          hardLongest = A.res.hardLongest, works = A.res.works })
+        jsonWriteFile(f, reg, true)
+      end)
       log('I', TAG, ('audit drivable: %s/%s %d%% road, longest gap %d m, hard %d%% (longest %d m) %s'):format(tostring(A.res.event),
         tostring(A.res.stage), A.res.drivable, A.res.offRoadLongest, A.res.hardPct, A.res.hardLongest, dumps(D.why or {}):gsub('%s+', ' ')))
       A.drv = nil
@@ -785,6 +801,16 @@ function M.update(dt)
         end
       end
     end
+    -- (8-dic) escalones de la carretera de Earth en este trozo (registro de obras). MARK:audit-works
+    pcall(function()
+      local st2 = require('earthRaid/steps')
+      for _, r in ipairs(st2.scanRange(t, s0, s1)) do
+        D.works = D.works or {}
+        local dup = false
+        for _, w in ipairs(D.works) do if math.abs(w.at - r.at) < 20 then dup = true end end
+        if not dup then D.works[#D.works + 1] = { at = r.at, from = r.from, to = r.to, rise = r.rise, maxJump = r.maxJump } end
+      end
+    end)
     A.step, A.t = 'drvNext', 0
   end
 end

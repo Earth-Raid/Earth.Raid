@@ -1,0 +1,22 @@
+{
+ "earthRaid_obrasPlate": {
+  "name": "earthRaid_obrasPlate",
+  "mapTo": "earthRaid_obrasPlate",
+  "class": "Material",
+  "persistentId": "3c8e5b21-7d4f-4a90-b6e1-earthraid0obr",
+  "Stages": [
+   {
+    "colorMap": "/assets/materials/decalroad/dirt/road_gravel/t_dirt_road_02_b.color.png",
+    "diffuseColor": [0.38, 0.38, 0.37, 1],
+    "specularPower": 30,
+    "pixelSpecular": true,
+    "specular": [0.25, 0.25, 0.25, 1]
+   },
+   {},
+   {},
+   {}
+  ],
+  "groundType": "ASPHALT",
+  "translucent": false
+ }
+}

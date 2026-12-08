@@ -312,6 +312,7 @@ local function cleanupProps(keepTraffic, recycle)
   pcall(pathgen.clear)
   pcall(function() require('earthRaid/userlayout').clear() end)
   pcall(bridges.clear)
+  pcall(function() require('earthRaid/steps').clear() end)   -- MARK:steps-v1
   pcall(roadmesh.clear)
   if recycle then props.retire() else props.clear() props.setVirtualRoad(nil) end
   startclock.clear()
@@ -1348,6 +1349,7 @@ function M.start(ev, st, info)
     add(t.after)
     props.setVirtualRoad(pts, hw)
     pcall(bridges.set, t.woodBridges or (S and bridges.KNOWN[tostring(S.eventId) .. '/' .. tostring(S.stageId)]))
+    pcall(function() require('earthRaid/steps').set(t) end)   -- escalones de la carretera de Earth (MARK:steps-v1)
     if winter.active() then winter.setRoad(pts, hw) end   -- bancos de nieve a los lados del tramo
   end
   pcall(S.setVirtual)
@@ -1799,6 +1801,9 @@ function M.update(dtSim, dtReal)
   guide.tick(dtReal or dtSim)
   winter.update(dtReal or dtSim)
   pcall(bridges.update, dtReal or dtSim or 0)
+  if S and S.track and (S.phase == 'running' or S.phase == 'staging' or S.phase == 'countdown') then
+    pcall(function() require('earthRaid/steps').update(math.max(0, S.along or 0)) end)
+  end
   pcall(function() require('earthRaid/userlayout').update(dtReal or dtSim or 0) end)
   pcall(roadmesh.update, dtReal or dtSim or 0)
   pcall(preloadAhead, dtReal or dtSim or 0)
