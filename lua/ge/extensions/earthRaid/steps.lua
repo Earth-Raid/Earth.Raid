@@ -148,6 +148,8 @@ M.TF_END = 4.0           -- metros de transición a lo largo, en los dos extremo
 M.TF_SMOOTH = 2          -- pasadas de suavizado (media de los vecinos)
 M.TF_MIN_AHEAD = 180     -- se aplana con el coche a más de esto del trozo (que no se vea hacerlo)
 M.TF_RESTORE_M = 200     -- y se devuelve con el coche a esto pasado el trozo
+M.TF_SIDE_DZ = 1.5      -- (diferencia entre los dos lados a partir de la que uno es muro o barranco)
+M.TF_ALONG = 4         -- suavizado a lo largo: media de ±4 m
 M.TF_CHECK_S = 1         -- cada cuánto se mira si BeamNG.Earth ha vuelto a poner su terreno
 
 local function terrainBlock() return scenetree.findObject('bngEarthTerrain') end
@@ -190,11 +192,43 @@ local function terraform(t, r)
   pcall(function() if pA then local mi = tb:getMaterialIdxWs(vec3(pA.x, pA.y, 0)) if mi and mi ~= 0 then mat = mi end end end)
   local cells, order = {}, {}
   local from, to = r.from - M.TF_END, r.to + M.TF_END
+  -- (8-dic, el usuario: «no quiero bajar el césped; quiero aplanar el suelo a ras del césped para que quede más
+  -- natural») la altura de cada corte de la calzada es la del suelo natural a sus dos lados (donde está el césped), no una
+  -- recta entre los extremos: así no se cava una zanja ni el césped queda por encima. Si un lado es un muro o un
+  -- barranco (más de TF_SIDE_DZ de diferencia con el otro), vale el otro lado; si los dos, la recta. Luego se suaviza a lo
+  -- largo (media de ±TF_ALONG m) y en los extremos empalma con la carretera buena. MARK:steps-grass-level
+  local side = {}
   for sv = from, to, 0.5 do
     local p, fx, fy = axis(t, sv)
     if not p then return false, 'surface not loaded' end
     local u = math.max(0, math.min(1, (sv - r.from) / math.max(1, r.to - r.from)))
-    local zt = hA + (hB - hA) * (u * u * (3 - 2 * u))   -- empalme suave en los dos extremos
+    local line = hA + (hB - hA) * (u * u * (3 - 2 * u))
+    local dist = half + 1.5
+    local zl = thAt(p.x + fy * dist, p.y - fx * dist)
+    local zr = thAt(p.x - fy * dist, p.y + fx * dist)
+    local z
+    if zl and zr and math.abs(zl - zr) <= M.TF_SIDE_DZ then z = (zl + zr) / 2
+    elseif zl and math.abs(zl - line) <= M.TF_SIDE_DZ then z = zl
+    elseif zr and math.abs(zr - line) <= M.TF_SIDE_DZ then z = zr
+    else z = line end
+    side[#side + 1] = { s = sv, z = z }
+  end
+  local k = math.floor(M.TF_ALONG / 0.5)
+  local prof = {}
+  for i = 1, #side do
+    local sum, n = 0, 0
+    for j = math.max(1, i - k), math.min(#side, i + k) do sum, n = sum + side[j].z, n + 1 end
+    prof[i] = sum / n
+  end
+  local idx = 0
+  for sv = from, to, 0.5 do
+    idx = idx + 1
+    local p, fx, fy = axis(t, sv)
+    if not p then return false, 'surface not loaded' end
+    -- en los extremos (TF_END) se va pasando a la carretera buena
+    local e = math.min(1, math.max(0, (sv - (r.from - M.TF_END)) / M.TF_END), math.max(0, ((r.to + M.TF_END) - sv) / M.TF_END))
+    local zEnd = sv < (r.from + r.to) / 2 and hA or hB
+    local zt = (prof[idx] or zEnd) * e + zEnd * (1 - e)
     local ws = 1
     if sv < r.from then ws = 1 - (r.from - sv) / M.TF_END elseif sv > r.to then ws = 1 - (sv - r.to) / M.TF_END end
     for l = -(half + M.TF_BLEND), half + M.TF_BLEND, 0.5 do
