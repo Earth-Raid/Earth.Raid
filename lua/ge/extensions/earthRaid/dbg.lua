@@ -471,8 +471,14 @@ local function racerTick(dt)
     R.tryT = 0
     local route = racerRoute(st, along)
     if not route then return end
+    -- (9-dic, probador en SS15 km 1,8: al volver del piloto por trayectoria la IA se quedaba parada y encadenó 60
+    -- rescates) se deja el coche como al empezar: piloto antiguo fuera, mandos limpios, y la ruta se da 1 s después.
     if P then P.on = false end
-    R.mode, R.planAt = nil, nil
+    pcall(M.handBack)
+    pcall(blockPlayer, true)
+    veh:queueLuaCommand("local mc = controller and controller.mainController if mc and mc.setGearboxMode then pcall(mc.setGearboxMode, 'arcade') end")
+    R.mode, R.planAt, R.hold = nil, nil, 1
+    return
   end
   if R.planAt and along - R.planAt < M.R_REPLAN_M then return end
   local route = racerRoute(st, along)
@@ -500,7 +506,7 @@ local function testerSave()
   pcall(function()
     jsonWriteFile('/settings/earthRaid/probador.json', { event = T.event, stage = T.stage, started = T.started, km = T.km, timeS = R.time,
       avgKmh = R.time > 0 and R.dist / R.time * 3.6 or 0, finished = R.finished == true, stageTime = R.stageTime, counts = T.counts,
-      issues = T.issues, spikeWorstMs = T.spikeWorst }, true)
+      issues = T.issues, spikeWorstMs = T.spikeWorst, spikesBy = T.by }, true)
   end)
 end
 function M.tester(opts)
@@ -522,14 +528,38 @@ function M.tester(opts)
   if not S.__testWrapped then
     local up = S.update
     S.__testWrapped = up
+    -- quién gasta el tiempo: se miden las partes del mod que trabajan dentro del fotograma
+    local parts = {}
+    for _, pr in ipairs({ { 'ice', 'update' }, { 'winter', 'update' }, { 'dressing', 'runJobsNear' }, { 'dressing', 'collision' },
+      { 'props', 'pump' }, { 'props', 'reground' }, { 'steps', 'update' }, { 'pathgen', 'update' }, { 'userlayout', 'update' },
+      { 'guide', 'tick' }, { 'bridges', 'update' }, { 'vhud', 'update' }, { 'ghost', 'update' } }) do
+      local Mo = package.loaded['earthRaid/' .. pr[1]]
+      local f = Mo and Mo[pr[2]]
+      if type(f) == 'function' then
+        local name = pr[1] .. '.' .. pr[2]
+        Mo[pr[2]] = function(...)
+          local t0 = os.clockhp()
+          local a1, a2, a3, a4 = f(...)
+          parts[name] = (parts[name] or 0) + (os.clockhp() - t0) * 1000
+          return a1, a2, a3, a4
+        end
+      end
+    end
     S.update = function(a, b)
+      for k in pairs(parts) do parts[k] = nil end
       local t0 = os.clockhp()
       local r = up(a, b)
       local ms = (os.clockhp() - t0) * 1000
       if R and R.on and R.test and ms > M.TEST_SPIKE_MS then
         local s2 = S.state()
         if ms > R.test.spikeWorst then R.test.spikeWorst = ms end
-        R.test.issue('tiron', s2 and s2.along or 0, ('el mod tardó %.0f ms en un fotograma (fase %s)'):format(ms, tostring(s2 and s2.phase)))
+        local top, topMs = 'stage', 0
+        for k, v in pairs(parts) do if v > topMs then top, topMs = k, v end end
+        -- (winter.update incluye a ice.update: si el hielo es casi todo, se nombra el hielo)
+        if top == 'winter.update' and (parts['ice.update'] or 0) > 0.7 * topMs then top = 'ice.update' end
+        R.test.by = R.test.by or {}
+        R.test.by[top] = (R.test.by[top] or 0) + 1
+        R.test.issue('tiron', s2 and s2.along or 0, ('%.0f ms en un fotograma, sobre todo %s (%.0f ms)'):format(ms, top, topMs))
       end
       return r
     end
@@ -583,7 +613,9 @@ function M.testerReport()
   local c = {}
   for k, n in pairs(T.counts) do c[#c + 1] = k .. '=' .. n end
   table.sort(c)
-  return ('probador km %.1f | %s | peor tirón %.0f ms | %s'):format(T.km, table.concat(c, ' '), T.spikeWorst, M.racerReport())
+  local by = {}
+  for k, n in pairs(T.by or {}) do by[#by + 1] = k .. '=' .. n end
+  return ('probador km %.1f | %s | peor tirón %.0f ms [%s] | %s'):format(T.km, table.concat(c, ' '), T.spikeWorst, table.concat(by, ' '), M.racerReport())
 end
 M._testerTick, M._testerSave = testerTick, testerSave
 

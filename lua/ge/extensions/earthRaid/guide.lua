@@ -191,7 +191,11 @@ local function detourAt(a, t, s)
     end
   end
   local span = s2 - s1
-  if not best or bestL > 1.8 * span + 60 or bestL < 0.6 * span then detour.miss[bucket] = os.clock() return nil end
+  -- (9-dic, probador en SS15 km 1,74-1,80: el trazado corta una horquilla a 53 m de la carretera, el camino por el grafo
+  -- era más largo que 1,8 veces el hueco + 60 m y la línea se iba por el monte, 47 m bajo el terreno; el piloto se quedó
+  -- atascado ahí) mismos límites que el generador de caminos (MARK:pathgen-corner-cut-v3): hasta 3 veces el hueco + 100 m,
+  -- y sin mínimo práctico (dos ramas de una horquilla pueden estar a pocos metros por carretera). MARK:gps-detour-limits
+  if not best or bestL > 3 * span + 100 or bestL < 0.15 * span then detour.miss[bucket] = os.clock() return nil end
   detour.list[#detour.list + 1] = { s1 = s1, s2 = s2, poly = best, L = bestL }
   return detourAt(a, t, s)
 end
