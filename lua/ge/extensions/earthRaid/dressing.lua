@@ -1834,6 +1834,7 @@ M.guardedEdge = guardedEdge
 -- fuera: si hay quitamiedos, muro o talud que sube (rayo a 0,35 y 0,7 m que choca), o el terreno de fuera no cae más de
 -- FENCE_DROP_M, no hace falta barrera. Devuelve el motivo para no ponerla, o nil. MARK:fence-only-danger
 M.FENCE_DROP_M, M.FENCE_LOOK_M = 1.5, 5
+M.FENCE_WALL_TOL_M, M.FENCE_DROP_FAR_M = 0.4, 4
 local function noFenceNeeded(cx, cy, z)
   local ok, why = pcall(function()
     local n1, n2, d = map.findClosestRoad(vec3(cx, cy, z))
@@ -1855,25 +1856,39 @@ local function noFenceNeeded(cx, cy, z)
     local hs = Engine.castRay(vec3(ex, ey, zr + 3), vec3(ex, ey, zr - 6), true, false)
     local zs = hs and hs.pt and hs.pt.z or zr
     local len = r * 0.4 + M.FENCE_LOOK_M
-    for _, hgt in ipairs({ 0.35, 0.7 }) do
+    -- (9-dic, Montecarlo SS15 km 17,0, el usuario parado en una horquilla con 8-15 m de caída y sin nada: «curva MUY
+    -- peligrosa sin muro, quitamiedos ni vallas»; medido: 2.485 piezas descartadas por «protegidas» en el tramo, casi
+    -- todas porque el rayo bajo rozaba un bordillo o un bulto de la malla de BeamNG.Earth) solo cuenta como
+    -- protección lo que es vertical y llega al menos a 0,6 m: el rayo de 0,3 m y el de 0,6 m chocan los dos y a la
+    -- misma distancia (± FENCE_WALL_TOL_M). Un bordillo (solo el bajo) o un talud tendido (distancias distintas) no.
+    -- MARK:fence-guard-vertical
+    local function hitAt(hgt)
       local o = vec3(ex, ey, zs + hgt)
-      local left = len
+      local left, gone = len, 0
       for _ = 1, 4 do
         local h = Engine.castRay(o, o + vec3(ox, oy, 0) * left, true, false)
-        if not (h and h.dist and h.dist < left - 0.05) then break end
+        if not (h and h.dist and h.dist < left - 0.05) then return nil end
         local nm = tostring(h.obj and h.obj.getName and h.obj:getName() or '')
         if nm:find('^earthRaid') or nm:find('Forest') then
           -- lo nuestro y los árboles no cuentan: se sigue mirando detrás
           o = o + vec3(ox, oy, 0) * (h.dist + 0.3)
+          gone = gone + h.dist + 0.3
           left = left - h.dist - 0.3
-          if left <= 0.3 then break end
+          if left <= 0.3 then return nil end
         else
-          return 'guarded'
+          return gone + h.dist
         end
       end
+      return nil
     end
+    local d1 = hitAt(0.3)
+    local d2 = d1 and hitAt(0.6)
+    if d1 and d2 and math.abs(d1 - d2) <= M.FENCE_WALL_TOL_M then return 'guarded' end
+    -- y la caída se mira también más afuera: en esa horquilla el terraplén empieza a 8 m del borde (a 6 m solo caía
+    -- 0,9 m; a 10-15 m, 8,5 m)
     local th = core_terrain.getTerrainHeight(vec3(qx + ox * (r + 6), qy + oy * (r + 6), 0))
-    if th and zs - th < M.FENCE_DROP_M then return 'flat' end
+    local thFar = core_terrain.getTerrainHeight(vec3(qx + ox * (r + 12), qy + oy * (r + 12), 0))
+    if th and zs - th < M.FENCE_DROP_M and not (thFar and zs - thFar >= M.FENCE_DROP_FAR_M) then return 'flat' end
     return nil
   end)
   return ok and why or nil
