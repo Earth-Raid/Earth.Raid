@@ -169,7 +169,7 @@ const SettingsBlock = defineComponent({
           row("notesSafe"),
         ]),
         // la pantalla y las líneas
-        ...(s.value && s.value.racingLineMod ? [group(t("screenLines"), [row("racingLine")])] : []),
+        group(t("screenLines"), [row("racingLine")]),
         // (26-nov) la hora del rally: la del juego o una fija, para no obligar a correr de noche
         ...(props.rally ? [group(t("startHour"), [
           chips("startHour", [[-1, "hourGame"], [8, "8:00"], [10, "10:00"], [12, "12:00"], [14, "14:00"], [16, "16:00"]], o => (o[0] < 0 ? t(o[1]) : o[1])),

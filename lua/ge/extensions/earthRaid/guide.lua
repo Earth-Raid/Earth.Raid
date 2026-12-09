@@ -486,7 +486,10 @@ function M.hideNav(on) blueLine(not on) end
 
 -- en la salida del tramo (tras poner la ruta del GPS): on = ajuste del jugador
 function M.racingLine(on)
-  if not on then return false end
+  -- (9-dic, el usuario: «si la activo ha de verse la azul, o la verde si está instalada; si la desactivo, ninguna de las
+  -- dos») el ajuste es «línea de guía» sí o no: apagada no se ve ni la azul. MARK:guide-line-off
+  if not on then M.lineOff = true blueLine(false) return false end
+  M.lineOff = nil
   local ext = rlExt()
   if not (ext and ext.uiAction) then return false end
   rl.on, rl.wait = true, M.RL_DELAY_S
@@ -538,6 +541,7 @@ function M.release()
 end
 
 local function racingLineOff()
+  if M.lineOff then M.lineOff = nil blueLine(true) end   -- MARK:guide-line-off: vuelve la azul al acabar el tramo
   if not rl.on then return end
   racingLineOffForce()
 end

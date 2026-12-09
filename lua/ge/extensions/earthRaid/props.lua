@@ -642,9 +642,19 @@ local function cheapTh(it)
   local th = core_terrain and core_terrain.getTerrainHeight and core_terrain.getTerrainHeight(vec3(x, y, 0))
   return type(th) == 'number' and th or nil
 end
+-- (9-dic, el usuario: «en el cruce he llegado y no han aparecido los objetos») los objetos se crean al empezar el
+-- tramo, con el terreno de su zona sin cargar, y quedan a una altura cualquiera hasta que este repaso los pone en el
+-- suelo. El repaso iba por orden de lista en 900 m a la redonda, así que los de delante del coche podían esperar detrás
+-- de otros lejanos. Ahora primero los de menos de REGROUND_NEAR_M (con su propio cupo) y después el resto.
+-- MARK:reground-near-first
+M.REGROUND_NEAR_M = 320
 function M.reground(lat, lon, radiusM, free)
   local k = math.cos(math.rad(lat))
   local n, trees = 0, 0
+  if not free and radiusM > M.REGROUND_NEAR_M then
+    local okN, n1, t1 = pcall(M.reground, lat, lon, M.REGROUND_NEAR_M)
+    if okN then n, trees = n1 or 0, t1 or 0 end
+  end
   local full, rr = 0, 0
   local N = #items
   if N == 0 then return 0, 0 end

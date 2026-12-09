@@ -195,7 +195,7 @@ local function walls(list)
 end
 
 -- objetos con física del juego tal cual los dejó el usuario (vehículos de cinta, bidón, flechas...). MARK:user-vehicles
-M.VEH_NEAR_M = 230
+M.VEH_NEAR_M = 450
 local function groundZ(x, y, zHint)
   local top = (zHint or 0) + 60
   local h = Engine.castRay(vec3(x, y, top), vec3(x, y, top - 400), true, false)
@@ -223,6 +223,7 @@ local function vehTick()
               rot = quat(q[1], q[2], q[3], q[4]) * quatFromEuler(0, 0, math.pi), autoEnterVehicle = false, cling = true })
             if v then d.id = v:getID() pcall(function() v.playerUsable = false end) end
           end)
+          return   -- de uno en uno: el siguiente, en la pasada siguiente
         end
       elseif d.id and d2 > (M.VEH_NEAR_M + 60) ^ 2 then
         pcall(function() local v = be:getObjectByID(d.id) if v then v:delete() end end)
@@ -344,8 +345,27 @@ function M.build(t, st)
   local nt = tirewalls(L.tirewalls)
   local np = pots(L.pots)
   local nw = walls(L.walls)
+  -- (9-dic, el usuario: tirones serios y «en el cruce no han aparecido los objetos»; medido: 24 tirones por minuto y
+  -- hasta 615 ms al llegar al cruce del km 11,7, uno por cada vehículo con física creado a 230 m) las cintas, mallas y
+  -- bidones del montaje del usuario se ponen como objetos fijos del juego (los mismos del resto del tramo), creados al
+  -- empezar; solo lo que no tiene equivalente fijo (las flechas grandes) sigue siendo un vehículo, creado de lejos y de
+  -- uno en uno. MARK:user-vehicles-static
   S.V = {}
-  for _, d in ipairs(L.vehicles or {}) do S.V[#S.V + 1] = { model = d.model, config = d.config, pos = d.pos, dz = d.dz, q = d.q } end
+  local nStatic = 0
+  for _, d in ipairs(L.vehicles or {}) do
+    local cfg = tostring(d.config or '')
+    local kind = (d.model == 'trafficbarrel' and 'barrel') or (cfg:find('roadclosed_6m') and 'tape6') or (cfg:find('roadclosed_10m') and 'tape10') or (cfg:find('roadclosed') and 'tape')
+      or (cfg:find('safetymesh') and 'meshBarricade') or nil
+    local q = d.q or { 0, 0, 0, 1 }
+    local ax = quat(q[1], q[2], q[3], q[4]) * vec3(1, 0, 0)   -- el largo de la cinta es el eje X del vehículo; el del objeto fijo, su eje Y
+    if kind and d.pos then
+      local it = props.add(kind, d.pos[1], d.pos[2], ax.x, ax.y, 0)
+      if it then it.roadOk, it.closure, it.userFixed, it.edgeOk, it.userLayout = true, true, true, true, true end
+      nStatic = nStatic + 1
+    else
+      S.V[#S.V + 1] = { model = d.model, config = d.config, pos = d.pos, dz = d.dz, q = d.q }
+    end
+  end
   log('I', TAG, ('user layout: %d walls, %d physics objects'):format(nw, #S.V))
   jump(L.jump)
   log('I', TAG, ('user layout: %d fences, %d tire walls, %d tire stacks, jump %s'):format(nf, nt, np, tostring(L.jump ~= nil)))
