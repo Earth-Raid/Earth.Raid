@@ -13,6 +13,7 @@ M.DEFAULTS = {
   recoveryPenalty = true,        -- recuperar el coche en un tramo: +5 s
   closures = true,               -- cintas en las calles que salen del tramo
   ambience = true,               -- público, vallas, carpas y parque de asistencia
+  minimap = false,               -- (9-dic) minimapa durante los tramos: apagado de serie; en hardcore, siempre apagado
   racingLine = true,             -- con el mod Racing Line instalado: su línea de carrera en vez de la azul del GPS
   recModsAuto = true,            -- activar al cargar los mods recomendados que estén descargados
   sounds = false,                -- sonido de ambiente (público, generadores): apagado por defecto
@@ -88,7 +89,7 @@ end
 -- (22-nov, el usuario: "sin GPS es imposible orientarse en hardcore"): las flechas, los carteles de curva/peligro, las vallas
 -- y los cortes son objetos físicos del rally real, no ayudas de pantalla: en hardcore se quedan. Solo se quitan las ayudas
 -- (notas en pantalla y línea de carrera)
-M.HARDCORE_OFF = { visualNotes = false, racingLine = false }
+M.HARDCORE_OFF = { visualNotes = false, racingLine = false, minimap = false }
 function M.get()
   local sig = nativeSig()
   if eff and sig == effSig then return eff end

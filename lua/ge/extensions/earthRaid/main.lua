@@ -2729,6 +2729,18 @@ local function minimapTick()
     mm.setDrawTransform = MM.patched
   end
   local want = loader.active()
+  -- (9-dic, el usuario: «en el rally el minimapa no debería estar permitido; en todo caso una opción del menú, y en
+  -- hardcore desactivado como toda ayuda») durante un tramo el minimapa se oculta salvo que el jugador lo active
+  -- (ajuste `minimap`, apagado de serie; el modo hardcore lo apaga siempre). MARK:minimap-option
+  if not want then
+    pcall(function()
+      local cur = stage.state()
+      if cur and cur.phase and cur.phase ~= 'done' then
+        local st = require('earthRaid/settings').get()
+        if st.hardcore or not st.minimap then want = true end
+      end
+    end)
+  end
   if want and not MM.hiding then
     MM.hiding = true
     pcall(mm.hide)

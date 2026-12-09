@@ -140,7 +140,7 @@ const SettingsBlock = defineComponent({
   props: { rally: Boolean },
   setup(props) {
     // en hardcore las ayudas no se pueden activar (se apagan solas)
-    const AIDS = ["visualNotes", "racingLine"]
+    const AIDS = ["visualNotes", "racingLine", "minimap"]
     const row = k => {
       const locked = set.value.hardcore && AIDS.includes(k)
       return h("div", { class: ["toggle-row", { locked }], key: k, onClick: () => { if (!locked) toggle(k) } }, [h("span", t(k)), h("span", { class: ["toggle", { on: set.value[k] }] }, [h("span", { class: "knob" })])])
@@ -169,7 +169,7 @@ const SettingsBlock = defineComponent({
           row("notesSafe"),
         ]),
         // la pantalla y las líneas
-        group(t("screenLines"), [row("racingLine")]),
+        group(t("screenLines"), [row("racingLine"), row("minimap")]),
         // (26-nov) la hora del rally: la del juego o una fija, para no obligar a correr de noche
         ...(props.rally ? [group(t("startHour"), [
           chips("startHour", [[-1, "hourGame"], [8, "8:00"], [10, "10:00"], [12, "12:00"], [14, "14:00"], [16, "16:00"]], o => (o[0] < 0 ? t(o[1]) : o[1])),
