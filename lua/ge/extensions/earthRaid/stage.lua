@@ -1599,8 +1599,16 @@ function M.refineNotes()
   end
 end
 
+-- (9-dic, el usuario: tras llevarle al km 16,9 el copiloto estuvo minutos cantando las 181 notas de atrás) las notas
+-- que ya quedan más de NOTE_BEHIND_M por detrás del coche (salto de prueba, recolocación) se saltan sin cantarlas.
+-- MARK:notes-skip-passed
+M.NOTE_BEHIND_M = 40
 function M.callNotes(speed, force)
   local nt = S.notes[S.noteIdx]
+  while nt and nt.at < (S.along or 0) - M.NOTE_BEHIND_M do
+    S.noteIdx = S.noteIdx + 1
+    nt = S.notes[S.noteIdx]
+  end
   if not nt then return end
   local ahead = math.max(M.CALL_MIN_M, (speed or 0) * ((S.opt and S.opt.notesLeadS) or M.CALL_S))
   if force or nt.at - S.along <= ahead then

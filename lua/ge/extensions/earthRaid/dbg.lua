@@ -65,6 +65,13 @@ function M.seek(along)
   local _, _, i = geo.project(t, x, y, 1, 0, #t.pts)
   if not a.teleport(la, lo, 'earthRaid') then return false end
   st.along, st.hint = along, i or 1
+  -- las notas de atrás no se cantan y la cola de voz se vacía (MARK:notes-skip-passed)
+  if st.notes and st.noteIdx then
+    local k = st.noteIdx
+    while st.notes[k] and st.notes[k].at < along - 10 do k = k + 1 end
+    st.noteIdx = k
+  end
+  pcall(function() require('earthRaid/audio').clear() end)
   return true
 end
 
