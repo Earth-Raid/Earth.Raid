@@ -14,5 +14,13 @@
 "onDown": "if earthRaid_main then earthRaid_main.skipWait() end",
 "title": "Earth.Raid: skip the start wait",
 "desc": "With the car staged at the start line, starts the 10 s countdown now (Shift+E)."
+},
+"earthRaid_report": {
+"cat": "gameplay",
+"order": 101,
+"ctx": "tlua",
+"onDown": "if earthRaid_main then earthRaid_main.quickReport() end",
+"title": "Earth.Raid: quick bug report",
+"desc": "Marks this spot (stage, km, position and log) as a bug report without leaving the car, and sends it with Earth.Raid Online (Ctrl+I)."
 }
 }

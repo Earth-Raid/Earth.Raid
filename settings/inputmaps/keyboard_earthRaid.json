@@ -1,7 +1,17 @@
 {
   "displayName": "Keyboard",
-  "bindings":[
-    {"control":"shift e", "action":"earthRaid_skip"},
-    {"control":"ctrl shift e", "action":"earthRaid_skip"}
+  "bindings": [
+    {
+      "control": "shift e",
+      "action": "earthRaid_skip"
+    },
+    {
+      "control": "ctrl shift e",
+      "action": "earthRaid_skip"
+    },
+    {
+      "control": "ctrl i",
+      "action": "earthRaid_report"
+    }
   ]
 }

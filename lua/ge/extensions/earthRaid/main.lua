@@ -770,6 +770,35 @@ function M.uiBugReport(desc, send, tag)
   out({ copied = true })
 end
 
+-- (9-dic, el usuario: «un atajo de teclado para abrir el informe en carrera») informe rápido sin soltar el volante:
+-- marca el punto (tramo, km, posición, registro) con una descripción automática, lo guarda y, con Earth.Raid Online, lo
+-- envía. Avisa con un mensaje del juego. Tecla por defecto: Ctrl+I. Luego se puede completar desde el botón «Informe».
+-- MARK:quick-report
+function M.quickReport()
+  local es = spanish()
+  local S = stage.state()
+  local where = S and ('%s, km %.2f'):format(tostring(S.title or S.stageId), (S.along or 0) / 1000) or (es and 'fuera de tramo' or 'outside a stage')
+  local desc = (es and 'Informe rápido en carrera: ' or 'Quick in-race report: ') .. where
+  local okC, text = pcall(function() return require('earthRaid/report').copy(desc) end)
+  local function say(msg) guihooks.trigger('Message', { ttl = 6, msg = msg, category = 'earthRaidReport', icon = 'bug_report' }) end
+  if not (okC and text) then say(es and 'Earth.Raid: no se pudo crear el informe' or 'Earth.Raid: could not create the report') return false end
+  -- copia aparte de cada marca, para no pisar la anterior
+  pcall(function()
+    local list = jsonReadFile('/settings/earthRaid/informes_rapidos.json') or {}
+    list[#list + 1] = { t = os.date('%Y-%m-%d %H:%M:%S'), event = S and S.eventId, stage = S and S.stageId, km = S and (S.along or 0) / 1000, desc = desc }
+    while #list > 200 do table.remove(list, 1) end
+    jsonWriteFile('/settings/earthRaid/informes_rapidos.json', list, true)
+  end)
+  if online.model().state == 'ready' then
+    local sent = online.request('report.send', { text = desc, report = text, version = M.VERSION }, function(r, e)
+      if r and r.ok then say((es and 'Earth.Raid: informe #%s enviado (%s)' or 'Earth.Raid: report #%s sent (%s)'):format(tostring(r.id), where))
+      else say((es and 'Earth.Raid: informe guardado, no enviado (%s)' or 'Earth.Raid: report saved, not sent (%s)'):format(where)) end
+    end)
+    if sent then return true end
+  end
+  say((es and 'Earth.Raid: informe guardado (%s)' or 'Earth.Raid: report saved (%s)'):format(where))
+  return true
+end
 function M.toggleMenu() if U.open then M.uiClose() else M.uiOpen() end end
 function M.uiClose() U.open = false navigate('play') end
 function M.uiState() U.open = true M.publishState() end

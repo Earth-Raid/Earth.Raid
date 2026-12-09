@@ -414,7 +414,7 @@ local function racerTick(dt)
   local veh = be:getPlayerVehicle(0)
   if not (st and veh) then R.on = false return end
   if st.phase ~= 'running' and st.phase ~= 'toStop' then
-    if R.started then R.on, R.finished, R.stageTime = false, true, st.time M.handBack() end
+    if R.started then R.on, R.finished, R.stageTime = false, true, st.time pcall(M._testerSave) M.handBack() end
     return
   end
   R.started = true
@@ -433,6 +433,7 @@ local function racerTick(dt)
     if sp < 1.0 then R.lowT = (R.lowT or 0) + dt else R.lowT = 0 end
     if R.lowT > 5 then
       R.lowT, R.rescues = 0, (R.rescues or 0) + 1
+      if R.test then R.test.issue('rescate', along, 'parado 5 s (accidente o atasco)') end
       local g, a = require('earthRaid/guide'), api()
       local p = g.linePoint(a, st.track, along + 8)
       local q = g.linePoint(a, st.track, along + 18)
@@ -458,6 +459,8 @@ local function racerTick(dt)
   if R.hold then R.hold = R.hold - dt if R.hold > 0 then return end R.hold = nil end
   if st.phase == 'toStop' then
     -- pasada la meta: el piloto de siempre lo lleva al STOP
+    R.finished, R.stageTime = true, st.time
+    pcall(M._testerSave)
     if not (P and P.on) then R.on = false M.pilot({ profile = 'asphalt' }) end
     return
   end
@@ -475,6 +478,7 @@ local function racerTick(dt)
   local route = racerRoute(st, along)
   if not route then
     R.mode, R.fallback = 'script', R.fallback + 1
+    if R.test then R.test.issue('sin_carretera', along, 'sin carretera en el mapa: piloto por trayectoria') end
     M.pilot({ profile = 'asphalt', fast = true })
     return
   end
@@ -484,10 +488,109 @@ local function racerTick(dt)
     :format(table.concat(parts, ','), R.aggr))
   R.planAt, R.plans = along, R.plans + 1
 end
+-- (9-dic, el usuario: «necesitamos algo que pruebe rápido como un jugador y se encuentre los mismos problemas») probador:
+-- el piloto de carreras recorre el tramo entero y apunta, con su km, lo que le pasaría a un jugador: rescates (accidente
+-- o atasco), tramos sin carretera, tirones del mod (> TEST_SPIKE_MS), objetos dentro de la calzada, línea de guía fuera de
+-- la carretera y carreteras rotas detectadas. Guarda /settings/earthRaid/probador.json. dbg.tester() / dbg.testerReport().
+-- MARK:tester
+M.TEST_SPIKE_MS = 30
+local function testerSave()
+  if not (R and R.test) then return end
+  local T = R.test
+  pcall(function()
+    jsonWriteFile('/settings/earthRaid/probador.json', { event = T.event, stage = T.stage, started = T.started, km = T.km, timeS = R.time,
+      avgKmh = R.time > 0 and R.dist / R.time * 3.6 or 0, finished = R.finished == true, stageTime = R.stageTime, counts = T.counts,
+      issues = T.issues, spikeWorstMs = T.spikeWorst }, true)
+  end)
+end
+function M.tester(opts)
+  local st = stage().state()
+  if not st then return 'sin tramo' end
+  local ok = M.racer(opts)
+  if ok ~= true then return ok end
+  local T = { issues = {}, counts = {}, seen = {}, event = st.eventId, stage = st.stageId, started = os.date('%Y-%m-%d %H:%M'), km = 0, spikeWorst = 0, t = 0 }
+  function T.issue(kind, along, text, key)
+    key = key or (kind .. math.floor((along or 0) / 50))
+    if T.seen[key] then return end
+    T.seen[key] = true
+    T.counts[kind] = (T.counts[kind] or 0) + 1
+    if #T.issues < 400 then T.issues[#T.issues + 1] = { kind = kind, km = math.floor((along or 0)) / 1000, text = text } end
+  end
+  R.test = T
+  -- tirones del mod: se mide stage.update
+  local S = stage()
+  if not S.__testWrapped then
+    local up = S.update
+    S.__testWrapped = up
+    S.update = function(a, b)
+      local t0 = os.clockhp()
+      local r = up(a, b)
+      local ms = (os.clockhp() - t0) * 1000
+      if R and R.on and R.test and ms > M.TEST_SPIKE_MS then
+        local s2 = S.state()
+        if ms > R.test.spikeWorst then R.test.spikeWorst = ms end
+        R.test.issue('tiron', s2 and s2.along or 0, ('el mod tardó %.0f ms en un fotograma (fase %s)'):format(ms, tostring(s2 and s2.phase)))
+      end
+      return r
+    end
+  end
+  return true
+end
+local function testerTick(dt)
+  local T = R.test
+  T.t = T.t + dt
+  if T.t < 1 then return end
+  T.t = 0
+  local st = stage().state()
+  if not (st and st.phase == 'running') then return end
+  local along = st.along or 0
+  T.km = along / 1000
+  local a, g = api(), require('earthRaid/guide')
+  local m = map.getMap()
+  -- línea de guía fuera de la carretera
+  pcall(function()
+    local p = g.linePoint(a, st.track, along + 30)
+    local _, _, d = map.findClosestRoad(p)
+    if R.mode ~= 'script' and d and d > 3 then T.issue('linea_fuera', along + 30, ('la línea de guía va a %.0f m de la carretera'):format(d)) end
+  end)
+  -- objetos dentro de la calzada, por delante
+  pcall(function()
+    local veh = be:getPlayerVehicle(0)
+    local cp = veh:getPosition()
+    for _, it in ipairs(require('earthRaid/props').all()) do
+      if it.obj and not it.hidden and it.lat and it.kind ~= 'line' and it.kind ~= 'sensor' and not it.park then
+        local x, y = a.toGame(it.lat, it.lon)
+        if x and (x - cp.x) ^ 2 + (y - cp.y) ^ 2 < 70 * 70 then
+          local n1, n2, d = map.findClosestRoad(vec3(x, y, cp.z))
+          local r = n1 and m.nodes[n1] and m.nodes[n1].radius or 3
+          if d and d < r - 0.3 then
+            T.issue('objeto_en_calzada', along, ('%s a %.1f m del centro (calzada de %.1f m)'):format(tostring(it.kind), d, r), 'obj' .. tostring(it.kind) .. math.floor(x) .. '_' .. math.floor(y))
+          end
+        end
+      end
+    end
+  end)
+  -- carreteras rotas que ha visto el mod
+  pcall(function()
+    for _, f in ipairs(require('earthRaid/steps').debug().found or {}) do T.issue('carretera_rota', along, tostring(f), 'rota' .. tostring(f):sub(1, 12)) end
+  end)
+  T.saveT = (T.saveT or 0) + 1
+  if T.saveT >= 20 then T.saveT = 0 testerSave() end
+end
+function M.testerReport()
+  if not (R and R.test) then return 'sin probador' end
+  local T = R.test
+  local c = {}
+  for k, n in pairs(T.counts) do c[#c + 1] = k .. '=' .. n end
+  table.sort(c)
+  return ('probador km %.1f | %s | peor tirón %.0f ms | %s'):format(T.km, table.concat(c, ' '), T.spikeWorst, M.racerReport())
+end
+M._testerTick, M._testerSave = testerTick, testerSave
+
 function M._gear(g) if R then R.gearMax = math.max(R.gearMax, g or 0) end end
 
 function M.tick(dt)
-  if R and R.on then pcall(racerTick, dt) end
+  if R and R.on then pcall(racerTick, dt) if R.test then pcall(M._testerTick, dt) end end
   if M.directTick then pcall(M.directTick, dt) end
   if M.camTick then pcall(M.camTick, dt) end
   if M.cineGuard then pcall(M.cineGuard, dt) end
