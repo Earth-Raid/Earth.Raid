@@ -1613,22 +1613,33 @@ local sweepT = 0
 -- elemento del bosque cuyo tronco (o la parte de su copa que baja) cae dentro de la calzada (radio del grafo) se quita,
 -- y se restaura al limpiar el tramo como lo demás. Una consulta de bosque por pasada; lo que no es árbol (farolas, postes,
 -- papeleras) solo si está claramente en mitad de la calzada.
-M.ROAD_SWEEP_R = 110
+-- (9-dic, medido con el usuario conduciendo: la consulta al bosque y su basura eran ~80 de 400 muestras en los
+-- fotogramas lentos) radio 110 -> 75 m centrado 70 m por delante (cubre de 0 a 145 m; a 120 km/h se avanzan 66 m entre
+-- repasos), y la posición de cada elemento se lee sin crear una función por elemento. MARK:roadsweep-light
+M.ROAD_SWEEP_R = 75
+M.ROAD_SWEEP_AHEAD_M = 70
 M.ROAD_MARGIN_M = 0.4
 -- (9-dic, probador en SS15: este repaso era el tirón más repetido del tramo, 20-54 ms cada 2 s, 36 de 52 tirones) cada
 -- árbol u objeto del bosque se mira una sola vez: los ya comprobados (por su posición) se saltan; solo cuestan los que
 -- Earth va cargando nuevos. La memoria se vacía al cambiar de tramo. MARK:roadsweep-once
 local swept, sweptFor, sweptN = {}, nil, 0
+-- buscar los bosques recorre toda la escena (63 de 400 muestras en los fotogramas lentos): la lista se guarda 15 s
+local forestList, forestAt = nil, -1e9
+local function forestNames()
+  local now = os.clock()
+  if not forestList or now - forestAt > 15 then forestList, forestAt = scenetree.findClassObjects('Forest') or {}, now end
+  return forestList
+end
 function M.roadSweep(cx, cy, cz)
   local n, seen = 0, 0
   local mp = map.getMap()
   if sweptFor ~= T or sweptN > 60000 then swept, sweptFor, sweptN = {}, T, 0 end
-  for _, name in ipairs(scenetree.findClassObjects('Forest') or {}) do
+  for _, name in ipairs(forestNames()) do
     local f = scenetree.findObject(name)
     local ok, items = pcall(function() return f:getData():getItemsCircle(vec3(cx, cy, cz or 0), M.ROAD_SWEEP_R) end)
     if ok and items then
       for _, it in ipairs(items) do
-        local okP, ip = pcall(function() return it:getPosition() end)
+        local okP, ip = pcall(it.getPosition, it)
         local key = okP and ip and (math.floor(ip.x * 2) * 131072 + math.floor(ip.y * 2)) or nil
         if key and not swept[key] then
           seen = seen + 1
@@ -1729,7 +1740,7 @@ function M.update(t, along, dt)
   sweepT = sweepT + 1
   if sweepT >= M.SWEEP_S then
     sweepT = 0
-    local x, y = gpos(t, math.min(endAt(t), along + 60))
+    local x, y = gpos(t, math.min(endAt(t), along + M.ROAD_SWEEP_AHEAD_M))
     if x then
       local okR, nR = pcall(M.roadSweep, x, y, th(x, y))
       if not okR then log('W', TAG, 'pathgen roadSweep: ' .. tostring(nR)) end

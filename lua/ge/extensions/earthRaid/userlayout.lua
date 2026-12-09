@@ -203,7 +203,12 @@ local function groundZ(x, y, zHint)
   local tz = core_terrain and core_terrain.getTerrainHeight(vec3(x, y, 0))
   return tz
 end
+-- (9-dic, el usuario: «las flechas indicadoras con físicas las vamos a obviar si son problemáticas y no cargan») los
+-- objetos con física del montaje del usuario que no tienen equivalente fijo no se crean: cada uno era un tirón de
+-- 200-900 ms y no siempre llegaban a verse. MARK:user-vehicles-off
+M.PHYSICS_OBJECTS = false
 local function vehTick()
+  if not M.PHYSICS_OBJECTS then return end
   if not (S and S.V) then return end
   local pv = getPlayerVehicle and getPlayerVehicle(0)
   local pp = pv and pv:getPosition()

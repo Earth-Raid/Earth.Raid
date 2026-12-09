@@ -1878,7 +1878,34 @@ local function noFenceNeeded(cx, cy, z)
   end)
   return ok and why or nil
 end
+-- (9-dic, medido con el usuario conduciendo en SS15: estos rayos eran lo más caro del mod en marcha, ~140 de 400
+-- muestras en los fotogramas lentos) el resultado se guarda por casillas de 5 m: las piezas vecinas del mismo borde
+-- (2,5 m cada una) comparten quitamiedos, muro o terraplén, así que solo se lanza una tanda de rayos por casilla. La
+-- memoria se vacía en cada montaje y si BeamNG.Earth mueve el origen del mapa. MARK:fence-memo
+local fenceMemo, fenceRef = {}, nil
+local noFenceRays = noFenceNeeded
+noFenceNeeded = function(cx, cy, z)
+  local a = api()
+  if a and a.toGeo and a.toGame then
+    if fenceRef then
+      local rx, ry = a.toGame(fenceRef[1], fenceRef[2])
+      if not rx or math.abs(rx - fenceRef[3]) > 1 or math.abs(ry - fenceRef[4]) > 1 then fenceMemo, fenceRef = {}, nil end
+    end
+    if not fenceRef then
+      local la, lo = a.toGeo(cx, cy)
+      if la then fenceRef = { la, lo, cx, cy } end
+    end
+  end
+  local k = math.floor(cx / 5) .. ':' .. math.floor(cy / 5)
+  local v = fenceMemo[k]
+  if v == nil then
+    v = noFenceRays(cx, cy, z) or false
+    fenceMemo[k] = v
+  end
+  return v or nil
+end
 M.noFenceNeeded = noFenceNeeded
+function M.fenceMemoReset() fenceMemo, fenceRef = {}, nil end
 -- barreras rojas y blancas + malla naranja por el borde real exterior. Devuelve false si el grafo aún no está (reintentar).
 local function edgeFences(t, from, to, sideSign, eopts)
   if M.dry then
@@ -2221,7 +2248,7 @@ end
 -- (BeamNG.Earth carga el grafo de carreteras por zonas: stage.lua lo vuelve a llamar en marcha con la ventana por
 -- delante del coche; lo ya cortado se recuerda en `doneKeys` hasta el siguiente tramo)
 local doneKeys, tapeCount = {}, 0
-function M.resetClosures() doneKeys, tapeCount = {}, 0 M.medicQueue = nil M.corridorDone = {} end
+function M.resetClosures() doneKeys, tapeCount = {}, 0 M.medicQueue = nil M.corridorDone = {} if M.fenceMemoReset then M.fenceMemoReset() end end
 -- Calles que salen de un nodo contando como uno solo los nodos a menos de 3 m (cruces partidos): { nombre = true }, y el
 -- nombre canónico del grupo (el menor)
 local function farNb(name)
@@ -2300,6 +2327,16 @@ function M.junctionCorridor(t, along)
   end
 end
 
+M.USER_CLOSED_M = 20
+local function userClosedNear(a, x, y)
+  for _, it in ipairs(props.all()) do
+    if it.userLayout and it.closure and it.lat then
+      local ux, uy = a.toGame(it.lat, it.lon)
+      if ux and (ux - x) ^ 2 + (uy - y) ^ 2 < M.USER_CLOSED_M ^ 2 then return true end
+    end
+  end
+  return false
+end
 function M.closures(t, from, to)
   local a = api()
   if not (a and map and map.getMap) then return 0 end
@@ -2307,8 +2344,28 @@ function M.closures(t, from, to)
   if not ok or not (m and m.nodes) then return 0 end
   from, to = from or 0, to or t.total
   local done, n = doneKeys, 0
+  -- (9-dic, medido con el usuario conduciendo: el repaso de cada 8 s proyectaba TODOS los nodos del mapa sobre el tramo
+  -- entero, ~65 de 400 muestras en los fotogramas lentos) si solo se repasa un trozo, los nodos fuera del rectángulo de
+  -- ese trozo (más 60 m) se descartan antes de hacer ninguna cuenta. El resultado es el mismo. MARK:closures-bbox
+  local bx0, by0, bx1, by1
+  if from > 0 or to < t.total then
+    for i = 1, #t.pts do
+      local c = t.cum[i]
+      if c >= from - 60 and c <= to + 60 then
+        local la, lo = geo.toGeo(t, t.pts[i][1], t.pts[i][2])
+        local gx, gy = a.toGame(la, lo)
+        if gx then
+          bx0, by0 = math.min(bx0 or gx, gx), math.min(by0 or gy, gy)
+          bx1, by1 = math.max(bx1 or gx, gx), math.max(by1 or gy, gy)
+        end
+      end
+    end
+    if bx0 then bx0, by0, bx1, by1 = bx0 - 60, by0 - 60, bx1 + 60, by1 + 60 end
+  end
   for name, node in pairs(m.nodes) do
-    local nlat, nlon = a.toGeo(node.pos.x, node.pos.y, node.pos.z)
+    local nlat, nlon
+    local np = node.pos
+    if not bx0 or (np.x >= bx0 and np.x <= bx1 and np.y >= by0 and np.y <= by1) then nlat, nlon = a.toGeo(np.x, np.y, np.z) end
     if nlat then
       local nx, ny = geo.toLocal(t, nlat, nlon)
       local along, lateral, i = geo.project(t, nx, ny, 1, 0, #t.pts)
@@ -2339,6 +2396,10 @@ function M.closures(t, from, to)
         local degree = 0
         for _ in pairs(NB) do degree = degree + 1 end
         if degree < 3 then goto nextNode end
+        -- (9-dic, Montecarlo SS15 km 11,7: junto a la cinta que puso el usuario salía además el corte automático, con su
+        -- cinta, cinco barreras y un bidón a 5 m) un cruce que el usuario ya ha cortado a mano no lleva corte automático.
+        -- MARK:closures-skip-user
+        if userClosedNear(a, node.pos.x, node.pos.y) then goto nextNode end
         local fwdBest, fwdDot, backBest, backDot = nil, -2, nil, -2
         local fwdXY, backXY = nil, nil
         for other in pairs(NB) do

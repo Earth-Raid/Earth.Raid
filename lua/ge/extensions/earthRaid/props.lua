@@ -648,11 +648,16 @@ end
 -- de otros lejanos. Ahora primero los de menos de REGROUND_NEAR_M (con su propio cupo) y después el resto.
 -- MARK:reground-near-first
 M.REGROUND_NEAR_M = 320
-function M.reground(lat, lon, radiusM, free)
+-- (9-dic, medido con el usuario conduciendo: cada repaso lanzaba hasta 30 rayos al suelo en un solo fotograma, picos de
+-- 26-71 ms cada 1,5 s) con `div` el repaso se hace en `div` trozos más pequeños y seguidos: el mismo trabajo por
+-- segundo, repartido. MARK:reground-sliced
+function M.reground(lat, lon, radiusM, free, div)
+  div = (not free and div and div > 1) and div or 1
+  local MAXN, RRN = math.ceil(M.REGROUND_MAX / div), math.ceil(M.REGROUND_RR / div)
   local k = math.cos(math.rad(lat))
   local n, trees = 0, 0
   if not free and radiusM > M.REGROUND_NEAR_M then
-    local okN, n1, t1 = pcall(M.reground, lat, lon, M.REGROUND_NEAR_M)
+    local okN, n1, t1 = pcall(M.reground, lat, lon, M.REGROUND_NEAR_M, nil, div)
     if okN then n, trees = n1 or 0, t1 or 0 end
   end
   local full, rr = 0, 0
@@ -671,9 +676,9 @@ function M.reground(lat, lon, radiusM, free)
       else
         local th = cheapTh(it)
         if th and math.abs(th - it._th) > M.REGROUND_TH_EPS then go = true
-        elseif rr < M.REGROUND_RR then go = true rr = rr + 1 end
+        elseif rr < RRN then go = true rr = rr + 1 end
       end
-      if go and not free and full >= M.REGROUND_MAX then go = false end
+      if go and not free and full >= MAXN then go = false end
     end
     if go then
       full = full + 1

@@ -1704,18 +1704,24 @@ end
 
 -- ---- cada fotograma -----------------------------------------------------------------------------------------------------
 
-local regroundT = 0
+local regroundT, recheckT = 0, 0
+M.REGROUND_SLICES = 5      -- en marcha el repaso de alturas se reparte en 5 trozos seguidos (MARK:reground-sliced)
 local function reground(dt, heightOnly)
   regroundT = regroundT + dt
-  if regroundT < M.REGROUND_S then return end
+  recheckT = recheckT + dt
+  local free = dressing.loading()
+  local div = free and 1 or M.REGROUND_SLICES
+  if regroundT < M.REGROUND_S / div then return end
   regroundT = 0
   local a = api()
   local lat, lon
   if a and a.position then lat, lon = a.position() end
   if lat then
-    local ok, n, trees = pcall(props.reground, lat, lon, M.REGROUND_M, dressing.loading())
+    local ok, n, trees = pcall(props.reground, lat, lon, M.REGROUND_M, free, div)
     if ok and trees and trees > 0 then startclock.ensure() end
     if heightOnly then return end
+    if recheckT < M.REGROUND_S then return end
+    recheckT = 0
     -- y nada en la calzada: lo que se colocó sin la carretera cargada se repasa al acercarse
     local okR, err = pcall(dressing.recheck, lat, lon)
     if not okR then log('W', TAG, 'recheck: ' .. tostring(err)) end
