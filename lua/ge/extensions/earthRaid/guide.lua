@@ -45,6 +45,39 @@ function M.toStart(t, name)
   return ok
 end
 
+-- (9-dic, el usuario: «el GPS que arreglamos ayer en la salida del SS15 vuelve a volverse loco»; medido: el coche a
+-- 250 m de la salida sobre la carretera de llegada y, en la fase del TC, la ruta la ponía el planificador de Earth)
+-- la misma línea propia que a la salida, pero hasta el TC: por la carretera de llegada desde el coche hasta el punto
+-- del control. Devuelve false si el coche no está en esa carretera o el TC no queda por delante. MARK:gps-to-tc-own
+function M.toTC(t, tcLat, tcLon)
+  local a = api()
+  local okR, done = pcall(function()
+    local tb = t and t.before
+    local v = be:getPlayerVehicle(0)
+    if not (tb and tb.total and tb.total > 5 and v and a and a.toGeo and tcLat) then return false end
+    local p = v:getPosition()
+    local la, lo = a.toGeo(p.x, p.y, p.z)
+    if not la then return false end
+    local lx, ly = geo.toLocal(tb, la, lo)
+    local e, dist = geo.project(tb, lx, ly, 1, 0, #tb.pts)
+    local tx, ty = geo.toLocal(tb, tcLat, tcLon)
+    local eT, dT = geo.project(tb, tx, ty, 1, 0, #tb.pts)
+    if not (e and eT) or dist > 40 or dT > 40 or e < eT + 5 then return false end
+    local gp = {}
+    for d = e, eT, -5 do
+      local plat, plon = geo.toGeo(tb, geo.at(tb, d))
+      gp[#gp + 1] = { plat, plon }
+    end
+    gp[#gp + 1] = { tcLat, tcLon }
+    if #gp < 2 then return false end
+    if a.gpsClear then pcall(a.gpsClear) end   -- fuera la ruta del planificador: manda la nuestra
+    if not M.toStop(gp) then M.stopGeo = nil if a.gpsSet then pcall(a.gpsSet, tcLat, tcLon, 'TC') end return false end
+    M.startLine = true
+    return true
+  end)
+  return okR and done == true
+end
+
 -- por el trazado: puntos repartidos y la meta como destino
 function M.along(t, name, notes)
   local a = api()

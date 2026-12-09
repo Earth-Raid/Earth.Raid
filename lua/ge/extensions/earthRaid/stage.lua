@@ -1947,6 +1947,16 @@ function M.update(dtSim, dtReal)
   elseif S.phase == 'grid' then
     S.distM = 0
   elseif S.phase == 'tc' then
+    -- la línea al TC, propia y por la carretera de llegada (MARK:gps-to-tc-own): se intenta hasta 30 veces, una por
+    -- segundo (el coche puede estar aún colocándose); si no se puede, se queda la ruta del planificador
+    if not S.session and S.tcLat and (S.tcLineTries or 0) < 30 and not S.tcLineOk then
+      S.tcLineT = (S.tcLineT or 0) + (dtReal or dtSim or 0)
+      if S.tcLineT > 1 then
+        S.tcLineT = 0
+        S.tcLineTries = (S.tcLineTries or 0) + 1
+        if guide.toTC(S.track, S.tcLat, S.tcLon) then S.tcLineOk = true end
+      end
+    end
     -- al control horario y parado en su punto: fichado; la salida, al siguiente minuto entero con 35 s de margen
     S.distM = math.sqrt((x - S.tcX) ^ 2 + (y - S.tcY) ^ 2)
     local atStart = math.sqrt((x - sx) ^ 2 + (y - sy) ^ 2) < 15
