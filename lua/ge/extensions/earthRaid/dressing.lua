@@ -1818,12 +1818,15 @@ local function guardedEdge(cx, cy, z)
     local len = dist - r + M.GUARD_RAY_PAD_M
     if len <= 0.2 or len > 8 then return false end
     local dir = vec3(dx / dist, dy / dist, 0)
-    for _, hgt in ipairs({ 0.3, 0.7 }) do
-      local o = vec3(cx, cy, z + hgt)
-      local hd = castRayStatic(o, dir, len)
-      if hd and hd < len - 0.05 then return true end
-    end
-    return false
+    -- (9-dic, Montecarlo SS15 km 17,0: 139 de las 191 piezas de la horquilla descartadas aquí, con 8-15 m de caída y
+    -- sin quitamiedos) el rayo salía de la altura del terreno en la valla, que en un terraplén queda por debajo de la
+    -- calzada, y chocaba con el propio talud de la carretera. Ahora sale a la altura de la calzada y solo cuenta un
+    -- obstáculo vertical: los rayos de 0,3 y 0,6 m chocan los dos a la misma distancia. MARK:guardrail-skip-vertical
+    local zr = math.max(z, A.z + (B.z - A.z) * u)
+    local h1 = castRayStatic(vec3(cx, cy, zr + 0.3), dir, len)
+    if not (h1 and h1 < len - 0.05) then return false end
+    local h2 = castRayStatic(vec3(cx, cy, zr + 0.6), dir, len)
+    return h2 ~= nil and h2 < len - 0.05 and math.abs(h1 - h2) <= M.FENCE_WALL_TOL_M
   end)
   return ok and hit == true
 end
