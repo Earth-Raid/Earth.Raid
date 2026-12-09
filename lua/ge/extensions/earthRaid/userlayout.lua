@@ -194,6 +194,42 @@ local function walls(list)
   return n
 end
 
+-- (9-dic, Montecarlo SS15 km 17,0: el usuario colocó a mano el cordón de 22 barreras por el borde de la caída de la
+-- horquilla y movió un panel) objetos fijos cualesquiera tal cual los dejó el usuario: `props = {{kind, pos, dir}}`,
+-- con `dir` = eje Y del objeto. Lo automático no pone nada igual a menos de USER_SAME_M, ni barreras a menos de
+-- USER_BARRIER_M de un cordón del usuario. MARK:user-props
+M.USER_SAME_M, M.USER_BARRIER_M = 12, 45
+local userProps = {}
+local function isBarrier(kind) return kind == 'plasticBarrier' or kind == 'plasticBarrierW' or kind == 'meshBarricade' end
+function M.near(lat, lon, r, barrier, kind)
+  local k = math.cos(math.rad(lat)) * 111195
+  for _, u in ipairs(userProps) do
+    if (barrier and u.barrier) or (kind and u.kind == kind) then
+      local dx, dy = (u.lon - lon) * k, (u.lat - lat) * 111195
+      if dx * dx + dy * dy < r * r then return true end
+    end
+  end
+  return false
+end
+props.userGuard = function(kind, lat, lon)
+  if #userProps == 0 then return false end
+  if isBarrier(kind) then return M.near(lat, lon, M.USER_BARRIER_M, true) end
+  return M.near(lat, lon, M.USER_SAME_M, false, kind)
+end
+local function fixedProps(list)
+  local n = 0
+  for _, w in ipairs(list or {}) do
+    if w.kind and w.pos and w.dir then
+      local it = props.add(w.kind, w.pos[1], w.pos[2], w.dir[1], w.dir[2], 0, { user = true })
+      if it then
+        it.roadOk, it.closure, it.userFixed, it.edgeOk, it.userLayout = true, true, true, true, true
+        userProps[#userProps + 1] = { kind = w.kind, lat = w.pos[1], lon = w.pos[2], barrier = isBarrier(w.kind) }
+        n = n + 1
+      end
+    end
+  end
+  return n
+end
 -- objetos con física del juego tal cual los dejó el usuario (vehículos de cinta, bidón, flechas...). MARK:user-vehicles
 M.VEH_NEAR_M = 450
 local function groundZ(x, y, zHint)
@@ -350,6 +386,9 @@ function M.build(t, st)
   local nt = tirewalls(L.tirewalls)
   local np = pots(L.pots)
   local nw = walls(L.walls)
+  local nx = fixedProps(L.props)
+  S.rails = L.clearRails
+  log('I', TAG, ('user layout: %d fixed props'):format(nx))
   -- (9-dic, el usuario: tirones serios y «en el cruce no han aparecido los objetos»; medido: 24 tirones por minuto y
   -- hasta 615 ms al llegar al cruce del km 11,7, uno por cada vehículo con física creado a 230 m) las cintas, mallas y
   -- bidones del montaje del usuario se ponen como objetos fijos del juego (los mismos del resto del tramo), creados al
@@ -378,7 +417,30 @@ end
 
 -- confeti al pasar el coche bajo el arco
 M.JUMP_BUILD_M = 260
+-- (9-dic, SS15 km 17,0, el usuario: «los quitamiedos mal colocados, si podemos quitarlos sería genial»; contados: 34
+-- piezas de Earth a menos de 35 m, sueltas por la explanada y con huecos) `clearRails = {{center, r}}`: los quitamiedos
+-- de BeamNG.Earth dentro del círculo se quitan (Earth los carga tarde: se repasa cada 3 s con el jugador a menos de
+-- 350 m) y vuelven al limpiar el tramo. MARK:user-clear-rails
+local railsT = 0
+local function railsTick(dt)
+  railsT = railsT + (dt or 0)
+  if railsT < 3 or not (S and S.rails) then return end
+  railsT = 0
+  local pv = getPlayerVehicle and getPlayerVehicle(0)
+  local pp = pv and pv:getPosition()
+  local pg = package.loaded['earthRaid/pathgen']
+  if not (pp and pg and pg.removeNamed) then return end
+  for _, c in ipairs(S.rails) do
+    local x, y = toGame(c.center)
+    if x and (x - pp.x) ^ 2 + (y - pp.y) ^ 2 < 350 ^ 2 then
+      local z = core_terrain and core_terrain.getTerrainHeight and core_terrain.getTerrainHeight(vec3(x, y, 0)) or pp.z
+      local ok, n = pcall(pg.removeNamed, x, y, z, c.r or 10, 'guardrail')
+      if ok then M.railsRemoved = (M.railsRemoved or 0) + (n or 0) end
+    end
+  end
+end
 function M.update(dt)
+  railsTick(dt)
   -- el montaje del tramo se hace por delante del coche: el repaso (dedupe) se repite cada pocos segundos
   if S then
     S.dT = (S.dT or 0) + (dt or 0)
@@ -433,6 +495,7 @@ function M.update(dt)
 end
 
 function M.clear()
+  userProps = {}
   if not S then return end
   for _, id in pairs(S.ramps or {}) do pcall(function() local v = be:getObjectByID(id) if v then v:delete() end end) end
   if S.arch then pcall(function() S.arch:delete() end) end

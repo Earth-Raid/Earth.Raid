@@ -2218,6 +2218,16 @@ function M.barriers(t, notes)
                 lastV = near and v or nil
               end
               if not ready then M.later(nt.at, fences, t, 2.0) return end
+              -- donde el usuario ya ha puesto su cordón a mano, ni barreras ni cinta automáticas. MARK:user-props
+              do
+                local ul = package.loaded['earthRaid/userlayout']
+                if ul and ul.near then
+                  for al = nt.at, (nt.endAt or nt.at), 10 do
+                    local ula, ulo = at(t, al, 0, 0)
+                    if ula and ul.near(ula, ulo, 45, true) then return end
+                  end
+                end
+              end
               if not edgeFences(t, nt.at - 4, (nt.endAt or nt.at) + 8, sideSign, { brink = true }) then
                 tries = tries + 1
                 if tries < 45 then M.later(nt.at, fences, t, 2.0) end

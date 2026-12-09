@@ -548,6 +548,9 @@ local function stray(kind, lat, lon, opts)
 end
 
 function M.add(kind, lat, lon, dx, dy, yaw, opts)
+  -- lo que el usuario dejó colocado a mano manda: el montaje automático no pone otro objeto igual encima ni al lado
+  -- (userlayout pone M.userGuard). MARK:user-guard
+  if M.userGuard and not (opts and opts.user) and M.userGuard(kind, lat, lon) then return nil end
   local shape, prefab, snd = M.SHAPES[kind], M.PREFABS[kind], M.SOUNDS[kind]
   if not (shape or prefab or snd or kind == 'lamp') then return nil end
   local it = { kind = kind, lat = lat, lon = lon, dx = dx, dy = dy, yaw = yaw or 180, dz = opts and opts.dz, opts = opts, park = M.group == 'park' or nil }
