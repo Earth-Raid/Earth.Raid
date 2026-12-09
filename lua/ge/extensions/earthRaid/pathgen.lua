@@ -1619,6 +1619,7 @@ local sweepT = 0
 M.ROAD_SWEEP_R = 75
 M.ROAD_SWEEP_AHEAD_M = 70
 M.ROAD_MARGIN_M = 0.4
+M.ROAD_INSIDE_M = 0.3
 -- (9-dic, probador en SS15: este repaso era el tirón más repetido del tramo, 20-54 ms cada 2 s, 36 de 52 tirones) cada
 -- árbol u objeto del bosque se mira una sola vez: los ya comprobados (por su posición) se saltan; solo cuestan los que
 -- Earth va cargando nuevos. La memoria se vacía al cambiar de tramo. MARK:roadsweep-once
@@ -1689,7 +1690,10 @@ function M.roadSweep(cx, cy, cz)
             -- (medido en SS15 km 7,6: Earth pone sus quitamiedos a 3,8 m del eje aunque su radio diga 4,6: el radio exagera
             -- la calzada; solo se quita el que está en la mitad central)
             if rail then bad = d < hw * 0.5
-            elseif tree then bad = d - reach < hw + M.ROAD_MARGIN_M else bad = d < hw * 0.8 end
+            -- (9-dic 14:50, el usuario: «la limpieza de árboles y quitamiedos no debe hacerse a menos que estén estorbando el
+            -- paso en la calzada») solo lo que está DENTRO de la calzada: el tronco a más de ROAD_INSIDE_M del borde hacia
+            -- dentro. Lo de la cuneta y el arcén se queda. MARK:sweep-only-blocking
+            elseif tree then bad = d - reach < hw - M.ROAD_INSIDE_M else bad = d < hw * 0.6 end
             if bad and rail then M.stats.railsInRoad = (M.stats.railsInRoad or 0) + 1 end
             if bad then
               pcall(function()
