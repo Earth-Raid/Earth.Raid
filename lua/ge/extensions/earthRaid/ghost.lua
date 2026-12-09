@@ -62,7 +62,13 @@ local function removeCar()
   end
 end
 
+-- (9-dic, el usuario: «bastante bajón de rendimiento», sonido roto; medido en SS15 con su mejor tiempo ya guardado:
+-- 163 ms por fotograma con el coche fantasma y 23 ms sin él, y «PhysicsAndVLUA» 145 ms) el fantasma es un coche con
+-- física completa que se recoloca en cada fotograma: cada recolocación reinicia su física entera. APAGADO hasta
+-- rehacerlo sin física. Los tiempos se siguen grabando y guardando igual. MARK:ghost-car-off
+M.CAR = false
 local function spawnCar(t)
+  if not M.CAR then return end
   local pv = be:getPlayerVehicle(0)
   if not pv then return end
   local okA, api = pcall(function() return beamngEarth_api end)
