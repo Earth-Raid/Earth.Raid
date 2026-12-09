@@ -337,6 +337,14 @@ function M.events()
   if not S.index then M.loadIndex() end
   return S.index and S.index.events or {}
 end
+-- (9-dic, el usuario: la descripción de Montecarlo salía con los dos idiomas y las llaves) un texto con idiomas
+-- ({ en = ..., es = ... }) se entrega ya en el idioma del juego. MARK:loc-text
+function M.locText(v)
+  if type(v) ~= 'table' then return v end
+  local es = false
+  pcall(function() es = tostring(Lua:getSelectedLanguage() or ''):lower():sub(1, 2) == 'es' end)
+  return v[es and 'es' or 'en'] or v.es or v.en
+end
 function M.event(id)
   if S.loaded[id] then return S.loaded[id] end
   for _, e in ipairs(S.index and S.index.events or {}) do
@@ -346,7 +354,7 @@ function M.event(id)
         -- la carpeta del paquete y el logo de la entrada del catálogo (para la pantalla de carga)
         data._base = data._base or e._base or '/earthRaid/'
         data.logo = data.logo or e.logo
-        data.description = data.description or e.description
+        data.description = M.locText(data.description or e.description)
         -- tramos retirados del paquete (disabled: superespeciales sobre explanadas que el mapa no tiene como
         -- carretera; no cumplen la norma de las líneas en la calzada)
         if type(data.stages) == 'table' then
@@ -522,7 +530,7 @@ local function eventCard(ev, lat, lon)
     surfacePct = ev.surfacePct, dates = ev.dates, country = ev.country and tostring(ev.country):lower() or nil,
     city = ev.city, region = ev.region, championship = ev.championship, categories = categories(ev),
     organizer = ev.organizer, logo = ev.logo and ((ev._base or '/earthRaid/') .. ev.logo) or nil,
-    description = ev.description, stageCount = ev.stageCount, stageKm = ev.stageKmOfficial or ev.stageKm,
+    description = M.locText(ev.description), stageCount = ev.stageCount, stageKm = ev.stageKmOfficial or ev.stageKm,
     totalKm = ev.totalKmOfficial, boxM = d, near = d ~= nil and d <= radiusM(), status = statusOf(ev),
     stages = ev.stages, source = ev.source, link = ev.link, pack = ev._pack, custom = ev._pack == 'import' and (ev.type == 'custom' or not ev.dates) }
 end

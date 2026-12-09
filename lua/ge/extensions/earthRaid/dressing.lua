@@ -1631,7 +1631,8 @@ end
 M.BARRIER_LEN_M = 1.5          -- hr_plasticbarrier: 1,5 m de largo (eje X) y 0,6 de ancho
 M.BARRIER_MAX = 40
 M.EDGE_MARCH_M = 20          -- hasta aquí se busca el borde real de la calzada desde el eje del tramo
-M.BARRIER_PAD_M = 1.0        -- las barreras, a esto del borde real
+M.BARRIER_PAD_M = 0.5        -- las barreras, a esto del borde real (9-dic: sobre la línea exterior; antes 1,0)
+M.BRINK, M.APEX_TAPE = false, false
 M.MESH_PAD_M = 3.0           -- la malla naranja, detrás, a esto del borde real
 M.MESH_LEN_M = 10
 M.FENCE_NEAR_M = 280        -- las vallas de curva se montan con el jugador a menos de esto (grafo de la zona completo)
@@ -2228,10 +2229,15 @@ function M.barriers(t, notes)
                   end
                 end
               end
-              if not edgeFences(t, nt.at - 4, (nt.endAt or nt.at) + 8, sideSign, { brink = true }) then
+              -- (9-dic 13:14, el usuario tras probar: las barreras del borde de la caída quedaban «demasiado alejadas» y
+              -- «fuera de la calzada», la cinta del vértice cortaba el paso y veía desaparecer quitamiedos) NORMA: las
+              -- barreras van SOBRE LA LÍNEA EXTERIOR DE LA CALZADA, continuando el muro o quitamiedos que haya, hasta
+              -- zona segura. El borde de la caída (M.BRINK) y la cinta del vértice (M.APEX_TAPE) quedan apagados; con
+              -- ellos, tampoco se quita ningún quitamiedos de Earth. MARK:fence-on-road-line
+              if not edgeFences(t, nt.at - 4, (nt.endAt or nt.at) + 8, sideSign, M.BRINK and { brink = true } or nil) then
                 tries = tries + 1
                 if tries < 45 then M.later(nt.at, fences, t, 2.0) end
-              elseif nt.grade == 'hairpin' then
+              elseif nt.grade == 'hairpin' and M.APEX_TAPE then
                 pcall(M.apexTape, t, nt, sideSign)
               end
             end
