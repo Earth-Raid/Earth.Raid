@@ -254,6 +254,8 @@
           </div>
           <button v-else-if="mode === 'stage'" class="go-btn bottom" :disabled="!pick || !s.pos" @click="startPick">{{ t("start") }}</button>
           <button v-else class="go-btn bottom" :disabled="!s.pos || !itinerary.length || rallyHere || anyActive" @click="startRally">{{ rallyHere ? t("rallyRunning", { l: s.rallyActive.label || '' }) : t("startRally") }}</button>
+          <!-- (9-dic) por qué Iniciar está en gris: antes no se decía nada -->
+          <div v-if="!s.pos && !anyActive" class="wait-why">{{ waitText }}</div>
         </div>
 
         <!-- tramos del rally -->
@@ -769,6 +771,13 @@ watch(() => [s.value && s.value.stageActive && s.value.stageActive.stageId, sel.
 // sin tramo al revés en el rally, siempre en su sentido
 watch(() => pick.value && pick.value.id, () => { if (pick.value && !pick.value.hasReverse && !isRunning(pick.value)) reverse.value = false })
 // Iniciar: si estás lejos, el tramo se carga y el coche aparece 100 m antes del control horario (pantalla de carga)
+const waitText = computed(() => {
+  const w = s.value && s.value.waitWhy
+  if (w === 'earth') return t("waitEarth", { r: (s.value && s.value.reason) || '' })
+  if (w === 'world') return t("waitWorld")
+  if (w === 'app') return t("waitApp")
+  return t("waitLoading")
+})
 function startPick() { if (pick.value && !anyActive.value) call("uiPlay", sel.value.id, pick.value.id, reverse.value) }
 </script>
 
@@ -878,6 +887,7 @@ h1 { margin: 0; font-size: 34px; font-style: italic; font-weight: 800; }
   font: inherit; font-size: 22px; font-weight: 800; font-style: italic; cursor: pointer; }
 .go-btn:hover { filter: brightness(1.1); }
 .go-btn:disabled { opacity: .45; cursor: default; }
+.wait-why { margin-top: 6px; font-size: 12px; color: #ffb066; text-align: center; }
 
 // ---- ficha del rally
 .rally { position: absolute; inset: 1.2vh 1vw; display: grid; grid-template-columns: minmax(780px, 1.35fr) minmax(420px, 1fr); gap: 14px; }

@@ -3,7 +3,7 @@
 -- menú (catálogo, ficha del rally, ajustes, clasificaciones) y arranca los tramos (stage.lua).
 local M = {}
 local TAG = 'earthRaid'
-M.VERSION = '0.12.0'
+M.VERSION = '0.12.1'
 M.NEEDS = { 'pose', 'gps', 'teleport', 'notify', 'events', 'options' }
 M.INDEX = '/earthRaid/index.json'
 -- Más paquetes de eventos: carpetas con su index.json (mismo formato) dentro del mod o en la carpeta del jugador, y
@@ -616,7 +616,22 @@ local function buildModel()
   if not S.index then M.loadIndex() end
   local a = api()
   local lat, lon
-  if S.earth and a and a.ready and a.ready() then lat, lon = a.position() end
+  -- (9-dic, probador: «el botón de iniciar sale en gris») la posición solo se mandaba con a.ready() (app conectada y
+  -- terreno cargado) en el instante de abrir el menú, y el menú no se refrescaba: si se abría un poco antes, Iniciar y
+  -- Rally completo quedaban grises para siempre. Ahora la posición va en cuanto Earth la conoce (el viaje/carga ya
+  -- esperan por su cuenta) y waitWhy dice qué falta cuando no la hay. MARK:start-grey-fix
+  local waitWhy
+  if S.earth and a then
+    pcall(function() lat, lon = a.position() end)
+    if not lat then
+      local okW, inW = pcall(a.inWorld)
+      local okC, con = pcall(a.connected)
+      if okW and inW == false then waitWhy = 'world'
+      elseif okC and con == false then waitWhy = 'app'
+      else waitWhy = 'loading' end
+    end
+  else waitWhy = 'earth' end
+  S.uiHadPos = lat ~= nil
   local st = stage.state()
   local rs = rally.state()
   local m = { earth = S.earth, reason = S.reason, version = M.VERSION, lang = spanish() and 'es' or 'en',
@@ -625,7 +640,7 @@ local function buildModel()
     rallyActive = rally.active() and (function() local R = rally.state() return { eventId = R.ev and R.ev.id, name = R.ev and R.ev.name, idx = R.idx } end)() or nil,
     rallyActive = rs and { eventId = rs.ev.id, phase = rs.phase, idx = rs.idx, count = #rs.it.items,
       label = rs.it.items[rs.idx] and rs.it.items[rs.idx].label or nil } or nil,
-    pos = lat and { lat = lat, lon = lon } or nil, proposalId = S.proposal and S.proposal.event.id or nil,
+    pos = lat and { lat = lat, lon = lon } or nil, waitWhy = waitWhy, proposalId = S.proposal and S.proposal.event.id or nil,
     target = S.target, events = {}, total = #S.index.events,
     facets = { country = {}, type = {}, category = {}, surface = {}, status = {} },
     settings = settings.get(), voicepacks = settings.voicepacks(), today = os.date('%Y-%m-%d'), online = M.onlineModel(),
@@ -2754,6 +2769,12 @@ end
 
 function M.onUpdate(dtReal, dtSim)
   pcall(minimapTick)
+  -- (9-dic) menú abierto sin posición todavía: se vuelve a mandar el estado cada segundo hasta que Earth la tenga
+  -- (antes los botones de inicio se quedaban grises aunque el mundo terminara de cargar). MARK:start-grey-fix
+  if U.open and not S.uiHadPos then
+    S.uiPosT = (S.uiPosT or 0) + (dtReal or 0)
+    if S.uiPosT > 1 then S.uiPosT = 0 if S.earth == false or S.earth == nil then pcall(refresh) end pcall(M.publishState) end
+  else S.uiPosT = 0 end
   pcall(online.tick, dtReal)   -- (antes del corte por repetición: el enlace con el companion sigue vivo)
   pcall(mpevent.tick, dtReal)  -- (5-dic) BeamMP: registra los mensajes del plugin de eventos en cuanto existen
   pcall(earthMapTick)          -- (5-dic) el mapa 3D de BeamNG.Earth, volando al rally cuando termina de abrirse
