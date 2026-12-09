@@ -1684,9 +1684,11 @@ function M.roadSweep(cx, cy, cz)
             local reach = nm:find('group') and canopy(it) or 0.5
             -- (9-dic, el usuario: «veo desaparecer quitamiedos; los que te pedí quitar eran los de mitad de la calzada») los
             -- quitamiedos de Earth contaban como árboles y se quitaban los del borde. Solo se quitan los que están DENTRO
-            -- de la calzada (a más de 0,3 m del borde hacia dentro). MARK:sweep-rails-inside-only
+            -- de la calzada. MARK:sweep-rails-inside-only
             local rail = nm:find('guardrail', 1, true) ~= nil
-            if rail then bad = d < hw - 0.3
+            -- (medido en SS15 km 7,6: Earth pone sus quitamiedos a 3,8 m del eje aunque su radio diga 4,6: el radio exagera
+            -- la calzada; solo se quita el que está en la mitad central)
+            if rail then bad = d < hw * 0.5
             elseif tree then bad = d - reach < hw + M.ROAD_MARGIN_M else bad = d < hw * 0.8 end
             if bad and rail then M.stats.railsInRoad = (M.stats.railsInRoad or 0) + 1 end
             if bad then
