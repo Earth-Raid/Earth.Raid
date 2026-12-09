@@ -1924,6 +1924,85 @@ noFenceNeeded = function(cx, cy, z)
 end
 M.noFenceNeeded = noFenceNeeded
 function M.fenceMemoReset() fenceMemo, fenceRef = {}, nil end
+-- ¿hay un quitamiedos de BeamNG.Earth (elemento de su bosque) a menos de RAIL_NEAR_M? Los rayos no los ven: Earth los
+-- pone como elementos del bosque, igual que los árboles. MARK:rail-forest
+M.RAIL_NEAR_M = 2.5
+local railForests, railAt = nil, -1e9
+local function railNear(cx, cy, z, r)
+  local now = os.clock()
+  if not railForests or now - railAt > 15 then railForests, railAt = scenetree.findClassObjects('Forest') or {}, now end
+  local hit = false
+  for _, name in ipairs(railForests) do
+    pcall(function()
+      local f = scenetree.findObject(name)
+      for _, it in ipairs(f:getData():getItemsCircle(vec3(cx, cy, z or 0), r or M.RAIL_NEAR_M) or {}) do
+        if tostring(it:getData():getName()):lower():find('guardrail', 1, true) then hit = true return end
+      end
+    end)
+    if hit then break end
+  end
+  return hit
+end
+M.railNear = railNear
+-- (9-dic, Montecarlo SS15 km 17,0, dibujo del usuario: «la línea roja han de ser las vallas rojas y blancas», por el
+-- borde de la explanada de la horquilla, donde empieza la caída, no a 1 m de la calzada del grafo) NORMA: en las curvas
+-- con caída las barreras van por el BORDE DE LA CAÍDA. Desde cada punto del borde de la calzada se sale hacia fuera
+-- metro a metro mirando la altura del terreno: el borde está donde el terreno empieza a caer (más de BRINK_START_M) si
+-- la caída se confirma (más de BRINK_DROP_M antes de BRINK_MAX_M). Sin caída, sin barrera. MARK:fence-brink
+M.BRINK_MAX_M, M.BRINK_START_M, M.BRINK_DROP_M, M.BRINK_BACK_M, M.BRINK_BARRIER_MAX = 30, 0.6, 2.5, 0.8, 70
+M.BRINK_RAIL_M = 3
+local function brinkRuns(run)
+  local function th(x, y)
+    local z = core_terrain and core_terrain.getTerrainHeight and core_terrain.getTerrainHeight(vec3(x, y, 0))
+    return type(z) == 'number' and z > -1e5 and z or nil
+  end
+  local offs = {}
+  for i, p in ipairs(run) do
+    local z0 = th(p[1], p[2])
+    if z0 then
+      local start
+      for s = 1, M.BRINK_MAX_M do
+        local x, y = p[1] + p[3] * s, p[2] + p[4] * s
+        local z = th(x, y)
+        if not z or z - z0 > 1.5 then break end                 -- sube (talud o muro): por aquí no hay caída
+        if s > 2 and onRoadG(x, y, 0) then break end            -- otra calzada: no es un borde
+        if not start and z0 - z > M.BRINK_START_M then start = s end
+        if start and z0 - z < M.BRINK_START_M * 0.5 then start = nil end   -- era un badén
+        if z0 - z > M.BRINK_DROP_M then offs[i] = math.max(M.BARRIER_PAD_M, (start or s) - 1 - M.BRINK_BACK_M) break end
+      end
+    end
+  end
+  -- huecos cortos (hasta 4 m) se rellenan con los vecinos; mediana de 5 para quitar dientes
+  local n = #run
+  for i = 1, n do
+    if not offs[i] then
+      local a, b
+      for k = 1, 4 do if offs[i - k] then a = offs[i - k] break end end
+      for k = 1, 4 do if offs[i + k] then b = offs[i + k] break end end
+      if a and b then offs[i] = (a + b) / 2 end
+    end
+  end
+  local sm = {}
+  for i = 1, n do
+    if offs[i] then
+      local w = {}
+      for k = -2, 2 do if offs[i + k] then w[#w + 1] = offs[i + k] end end
+      table.sort(w)
+      sm[i] = w[math.ceil(#w / 2)]
+    end
+  end
+  local out, cur = {}, nil
+  for i = 1, n do
+    if sm[i] then
+      if not cur then cur = {} out[#out + 1] = cur end
+      local p = run[i]
+      cur[#cur + 1] = { p[1] + p[3] * sm[i], p[2] + p[4] * sm[i], off = sm[i], ex = p[1], ey = p[2] }
+    else
+      cur = nil
+    end
+  end
+  return out
+end
 -- barreras rojas y blancas + malla naranja por el borde real exterior. Devuelve false si el grafo aún no está (reintentar).
 local function edgeFences(t, from, to, sideSign, eopts)
   if M.dry then
@@ -1943,11 +2022,16 @@ local function edgeFences(t, from, to, sideSign, eopts)
       return 'skip'
     end
     local z = core_terrain and core_terrain.getTerrainHeight and core_terrain.getTerrainHeight(vec3(cx, cy, 0)) or 0
-    if guardedEdge(cx, cy, z) then
+    if railNear(cx, cy, z) then
+      M.noNeed = M.noNeed or {}
+      M.noNeed.rail = (M.noNeed.rail or 0) + 1
+      return 'skip'
+    end
+    if not (eopts and eopts.brink) and guardedEdge(cx, cy, z) then
       M.guardSkips = (M.guardSkips or 0) + 1
       return 'skip'
     end
-    local why = noFenceNeeded(cx, cy, z)
+    local why = not (eopts and eopts.brink) and noFenceNeeded(cx, cy, z) or nil
     if why then
       M.noNeed = M.noNeed or {}
       M.noNeed[why] = (M.noNeed[why] or 0) + 1
@@ -1967,6 +2051,38 @@ local function edgeFences(t, from, to, sideSign, eopts)
     local it = props.add(kind, la, lo, dx, dy, yaw, opts)
     if it then it.roadOk = true end
     return it
+  end
+  if eopts and eopts.brink then
+    local pg = package.loaded['earthRaid/pathgen']
+    for _, run in ipairs(runs) do
+      if #run >= 2 then
+        for _, P in ipairs(brinkRuns(run)) do
+          if #P >= 2 then
+            -- los quitamiedos de Earth que quedan DENTRO de la explanada (entre la calzada y nuestro borde) se quitan:
+            -- uno cruzaba la entrada de la horquilla. Se devuelven al limpiar el tramo.
+            if pg and pg.removeNamed then
+              -- (donde la caída empieza a BRINK_RAIL_M o más del borde de la calzada, el quitamiedos que Earth pone en
+              -- ese borde no protege de nada: fuera, y la barrera va en la caída; más cerca, el quitamiedos vale)
+              for i = 1, #P do
+                local q = P[i]
+                if q.off >= M.BRINK_RAIL_M then
+                  local mx, my = (q[1] + q.ex) / 2, (q[2] + q.ey) / 2
+                  local okR, nR = pcall(pg.removeNamed, mx, my, core_terrain.getTerrainHeight(vec3(mx, my, 0)) or 0, q.off / 2 + 1, 'guardrail')
+                  if okR then M.railsRemoved = (M.railsRemoved or 0) + (nR or 0) end
+                end
+              end
+            end
+            chordChain(P, M.BARRIER_LEN_M + 0.02, function(cx, cy, dx, dy)
+              if nB >= M.BRINK_BARRIER_MAX then return false end
+              if put((nB + 1) % 2 == 1 and 'plasticBarrier' or 'plasticBarrierW', cx, cy, dx, dy, 90, nil, 0.35) == 'skip' then return 'skip' end
+              nB = nB + 1
+            end)
+          end
+        end
+      end
+    end
+    M.brinkPlaced = (M.brinkPlaced or 0) + nB
+    return true
   end
   for _, run in ipairs(runs) do
     if #run >= 2 then
@@ -2033,6 +2149,42 @@ function M.edgeAdFences(t, from, to, sideSign, pad)
   end
   return n > 0
 end
+-- (9-dic, mismo dibujo: «la línea amarilla, las cintas amarillas de peligro») en las horquillas, cinta de 6 m del juego
+-- por el borde interior en el vértice, para que nadie recorte por la punta. MARK:apex-tape
+M.APEX_TAPE_HALF_M, M.APEX_TAPE_PAD_M = 9, 0.5
+function M.apexTape(t, nt, sideSign)
+  local hx, hy = geo.dirAt(t, nt.at)
+  local apex
+  for al = nt.at, (nt.endAt or nt.at), 2 do
+    local dx, dy = geo.dirAt(t, al)
+    if dx * hx + dy * hy <= 0 then apex = al break end
+  end
+  if not apex then return 0 end
+  -- tres puntos por dentro de la curva (antes del vértice, en el vértice y después), cada uno fuera de la calzada del
+  -- juego; la cinta va de uno a otro, en V alrededor de la punta
+  local a = api()
+  local P = {}
+  for _, al in ipairs({ apex - M.APEX_TAPE_HALF_M, apex, apex + M.APEX_TAPE_HALF_M }) do
+    local L = hwAt(t, al) + M.APEX_TAPE_PAD_M
+    for _ = 1, 10 do
+      local la, lo = at(t, al, -sideSign * L, 0)
+      local gx, gy = a.toGame(la, lo, 0)
+      if not gx then return 0 end
+      if not onRoadG(gx, gy, 0.3) then P[#P + 1] = { gx, gy } break end
+      L = L + 0.75
+    end
+  end
+  if #P < 3 then return 0 end
+  local n = 0
+  chordChain(P, 6.0, function(cx, cy, dx, dy)
+    local la, lo = a.toGeo(cx, cy, 0)
+    if not la then return false end
+    local it = props.add('tape6', la, lo, dx, dy, 0)
+    if it then it.roadOk, it.closure = true, true n = n + 1 end
+  end)
+  M.apexTapes = (M.apexTapes or 0) + n
+  return n
+end
 function M.barriers(t, notes)
   local prevEnd = 0
   for _, nt in ipairs(notes) do
@@ -2066,9 +2218,11 @@ function M.barriers(t, notes)
                 lastV = near and v or nil
               end
               if not ready then M.later(nt.at, fences, t, 2.0) return end
-              if not edgeFences(t, nt.at - 4, (nt.endAt or nt.at) + 8, sideSign) then
+              if not edgeFences(t, nt.at - 4, (nt.endAt or nt.at) + 8, sideSign, { brink = true }) then
                 tries = tries + 1
                 if tries < 45 then M.later(nt.at, fences, t, 2.0) end
+              elseif nt.grade == 'hairpin' then
+                pcall(M.apexTape, t, nt, sideSign)
               end
             end
             fences()
@@ -2137,7 +2291,9 @@ function M.arrows(t, notes, hw)
         -- en las curvas más peligrosas (horquillas, escuadras, 1 y 2), protección donde se saldría el coche: colchones
         -- a la salida, por fuera, como en los rallies del juego; nunca en la calzada (offRoad las aparta)
         local danger = nt.grade == 'hairpin' or nt.grade == 'square' or (type(nt.grade) == 'number' and nt.grade <= 2)
-        if danger and M.protection ~= false then
+        -- (9-dic, el usuario: «los cubos amarillos los veo muy desordenados y sin sentido») apagados: en explanadas
+        -- anchas quedaban sueltos en medio; la protección la dan las barreras del borde de la caída. MARK:cushions-off
+        if danger and M.protection ~= false and M.CUSHIONS then
           for k = 0, M.BALES - 1 do
             local a2 = math.min(t.total, along + 4 + k * 2.6)
             local s2 = sideSign * (hwAt(t, a2) + 2.2)

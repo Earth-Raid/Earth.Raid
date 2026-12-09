@@ -1630,6 +1630,30 @@ local function forestNames()
   if not forestList or now - forestAt > 15 then forestList, forestAt = scenetree.findClassObjects('Forest') or {}, now end
   return forestList
 end
+-- quita (y apunta para devolverlos al limpiar el tramo) los elementos del bosque de BeamNG.Earth cuyo nombre contiene
+-- `pattern` en un círculo. Lo usa el montaje para los quitamiedos de Earth que quedan dentro de una explanada que
+-- nosotros perimetramos por el borde de la caída. MARK:forest-remove-named
+function M.removeNamed(cx, cy, cz, r, pattern)
+  local n = 0
+  for _, name in ipairs(forestNames()) do
+    local f = scenetree.findObject(name)
+    local ok, items = pcall(function() return f:getData():getItemsCircle(vec3(cx, cy, cz or 0), r) end)
+    if ok and items then
+      for _, it in ipairs(items) do
+        pcall(function()
+          local dat = it:getData()
+          if not tostring(dat:getName()):lower():find(pattern, 1, true) then return end
+          local rec = { forest = name, data = dat, tr = copyTr(it), sc = it:getScale() }
+          if not sane(rec.tr) then return end
+          f:getData():removeItem(it)
+          removed[#removed + 1] = rec
+          n = n + 1
+        end)
+      end
+    end
+  end
+  return n
+end
 function M.roadSweep(cx, cy, cz)
   local n, seen = 0, 0
   local mp = map.getMap()
