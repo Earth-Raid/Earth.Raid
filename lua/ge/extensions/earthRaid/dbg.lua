@@ -581,19 +581,23 @@ local function testerTick(dt)
   pcall(function()
     local p = g.linePoint(a, st.track, along + 30)
     local _, _, d = map.findClosestRoad(p)
-    if R.mode ~= 'script' and d and d > 3 then T.issue('linea_fuera', along + 30, ('la línea de guía va a %.0f m de la carretera'):format(d)) end
+    if R.mode ~= 'script' and d and d > 3 and d < 100 then T.issue('linea_fuera', along + 30, ('la línea de guía va a %.0f m de la carretera'):format(d)) end
   end)
   -- objetos dentro de la calzada, por delante
   pcall(function()
     local veh = be:getPlayerVehicle(0)
     local cp = veh:getPosition()
     for _, it in ipairs(require('earthRaid/props').all()) do
-      if it.obj and not it.hidden and it.lat and it.kind ~= 'line' and it.kind ~= 'sensor' and not it.park then
+      if it.obj and not it.hidden and it.lat and it.kind ~= 'line' and it.kind ~= 'sensor' and not it.park and not it.closure and not it.userLayout then
         local x, y = a.toGame(it.lat, it.lon)
         if x and (x - cp.x) ^ 2 + (y - cp.y) ^ 2 < 70 * 70 then
           local n1, n2, d = map.findClosestRoad(vec3(x, y, cp.z))
           local r = n1 and m.nodes[n1] and m.nodes[n1].radius or 3
-          if d and d < r - 0.3 then
+          -- solo cuenta la carretera DEL TRAMO (no una calle lateral cortada): el objeto tiene que estar junto a la línea
+          local okS, sO = pcall(function() local lx, ly = require('earthRaid/geo').toLocal(st.track, it.lat, it.lon) return (require('earthRaid/geo').project(st.track, lx, ly, 1, 0, #st.track.pts)) end)
+          local lp = okS and sO and g.linePoint(a, st.track, sO)
+          local dl = lp and math.sqrt((lp.x - x) ^ 2 + (lp.y - y) ^ 2) or 99
+          if d and d < r - 0.3 and dl < r - 0.3 then
             T.issue('objeto_en_calzada', along, ('%s a %.1f m del centro (calzada de %.1f m)'):format(tostring(it.kind), d, r), 'obj' .. tostring(it.kind) .. math.floor(x) .. '_' .. math.floor(y))
           end
         end
@@ -619,9 +623,108 @@ function M.testerReport()
 end
 M._testerTick, M._testerSave = testerTick, testerSave
 
+-- (9-dic, el usuario: «déjame conducir y pon al piloto a aprender de mí y de mis errores») mientras conduce el jugador
+-- (sin piloto), se graba su pasada: cada LEARN_STEP_M metros del tramo, la velocidad, la posición respecto a la línea
+-- (lado y distancia) y la marcha; y aparte sus errores con su km: recuperaciones (R), paradas, golpes (daño que sube) y
+-- salidas de la calzada. Se guarda en /settings/earthRaid/aprendizaje/<rally>_<tramo>.json (se queda la mejor velocidad
+-- limpia de cada punto entre pasadas). El piloto lo usará como ritmo y trazada de referencia. MARK:pilot-learn
+M.LEARN, M.LEARN_STEP_M = true, 5
+local Lr
+local function learnFile(st) return ('/settings/earthRaid/aprendizaje/%s_%s.json'):format(tostring(st.eventId or 'evento'), tostring(st.stageId or 'tramo')) end
+local function learnSave()
+  if not (Lr and Lr.n > 0) then return end
+  pcall(function()
+    local old = jsonReadFile(Lr.file) or {}
+    local pts = old.pts or {}
+    for k, v in pairs(Lr.pts) do
+      local o = pts[k]
+      -- entre pasadas: la más rápida que no acabó en error en los 60 m siguientes
+      if not o or (not v.bad and (o.bad or v.v > o.v)) then pts[k] = v end
+    end
+    local errs = old.errors or {}
+    for _, e in ipairs(Lr.errors) do errs[#errs + 1] = e end
+    while #errs > 500 do table.remove(errs, 1) end
+    jsonWriteFile(Lr.file, { step = M.LEARN_STEP_M, passes = (old.passes or 0) + (Lr.counted and 0 or 1), updated = os.date('%Y-%m-%d %H:%M'), pts = pts, errors = errs }, true)
+    Lr.counted = true
+    Lr.errors = {}
+  end)
+end
+local function learnErr(kind, along, text)
+  Lr.errors[#Lr.errors + 1] = { kind = kind, km = math.floor(along) / 1000, text = text, t = os.date('%H:%M:%S') }
+  Lr.nErr = (Lr.nErr or 0) + 1
+  -- lo grabado en los 60 m anteriores no vale como referencia: llevó a un error
+  for k = math.floor((along - 60) / M.LEARN_STEP_M), math.floor(along / M.LEARN_STEP_M) do
+    local v = Lr.pts[tostring(k)]
+    if v then v.bad = true end
+  end
+end
+local function learnTick(dt)
+  local st = stage().state()
+  local veh = be:getPlayerVehicle(0)
+  if not (st and veh and st.phase == 'running') then
+    if Lr and Lr.n > 0 and not Lr.saved then Lr.saved = true learnSave() end
+    if not st then Lr = nil end
+    return
+  end
+  if not Lr or Lr.track ~= st.track then
+    Lr = { track = st.track, file = learnFile(st), pts = {}, errors = {}, n = 0, last = -1, t = 0, slow = 0 }
+  end
+  Lr.saved = false
+  local along = st.along or 0
+  local vel = veh:getVelocity()
+  local sp = math.sqrt(vel.x * vel.x + vel.y * vel.y)
+  local k = math.floor(along / M.LEARN_STEP_M)
+  if k ~= Lr.last then
+    Lr.last = k
+    local cp = veh:getPosition()
+    local okL, lat = pcall(function()
+      local a, g = api(), require('earthRaid/guide')
+      local p = g.linePoint(a, st.track, along)
+      local q = g.linePoint(a, st.track, along + 2)
+      local dx, dy = q.x - p.x, q.y - p.y
+      local l = math.sqrt(dx * dx + dy * dy)
+      if l < 0.1 then return 0 end
+      return ((cp.x - p.x) * dy - (cp.y - p.y) * dx) / l   -- + a la derecha de la línea
+    end)
+    Lr.pts[tostring(k)] = { v = math.floor(sp * 36) / 10, lat = okL and math.floor(lat * 10) / 10 or 0, g = Lr.gear or 0 }
+    Lr.n = Lr.n + 1
+  end
+  -- errores
+  Lr.t = Lr.t + dt
+  if sp < 1 and along > 30 then Lr.slow = Lr.slow + dt else Lr.slow = 0 Lr.slowSaid = nil end
+  if Lr.slow > 3 and not Lr.slowSaid then Lr.slowSaid = true learnErr('parada', along, 'parado más de 3 s') end
+  local pen = tonumber(st.penalty) or 0
+  if Lr.pen and pen > Lr.pen then learnErr('recuperacion', along, 'recuperó el coche (+' .. tostring(pen - Lr.pen) .. ' s)') end
+  Lr.pen = pen
+  if Lr.t >= 0.5 then
+    Lr.t = 0
+    local dmg = map.objects[veh:getId()] and map.objects[veh:getId()].damage or 0
+    if Lr.dmg and dmg > Lr.dmg + 400 then learnErr('golpe', along, ('golpe a %.0f km/h (daño +%.0f)'):format(sp * 3.6, dmg - Lr.dmg)) end
+    Lr.dmg = dmg
+    local cp = veh:getPosition()
+    local n1, _, d = map.findClosestRoad(cp)
+    local m = map.getMap()
+    local r = n1 and m.nodes[n1] and m.nodes[n1].radius or 3
+    local off = d and d < 100 and d > r + 1.5
+    if off and not Lr.off then learnErr('salida', along, ('fuera de la calzada a %.0f km/h'):format(sp * 3.6)) end
+    Lr.off = off
+    veh:queueLuaCommand("obj:queueGameEngineLua('local d=package.loaded[\"earthRaid/dbg\"] if d and d._lgear then d._lgear(' .. tostring(electrics.values.gearIndex or 0) .. ') end')")
+    Lr.saveT = (Lr.saveT or 0) + 1
+    if Lr.saveT >= 60 then Lr.saveT = 0 learnSave() end
+  end
+end
+function M._lgear(g) if Lr then Lr.gear = g end end
+function M.learnReport()
+  if not Lr then return 'sin grabación' end
+  return ('aprendizaje: %d puntos grabados, %d errores, archivo %s'):format(Lr.n, Lr.nErr or 0, Lr.file)
+end
+function M.learnSave() learnSave() return M.learnReport() end
+M._learnTick = learnTick
+
 function M._gear(g) if R then R.gearMax = math.max(R.gearMax, g or 0) end end
 
 function M.tick(dt)
+  if M.LEARN and not (R and R.on) and not (P and P.on) then pcall(M._learnTick, dt) end   -- MARK:pilot-learn
   if R and R.on then pcall(racerTick, dt) if R.test then pcall(M._testerTick, dt) end end
   if M.directTick then pcall(M.directTick, dt) end
   if M.camTick then pcall(M.camTick, dt) end
