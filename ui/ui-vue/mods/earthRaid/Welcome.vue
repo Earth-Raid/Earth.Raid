@@ -123,7 +123,7 @@ const countries = computed(() => {
   return COUNTRIES.map(code => ({ code, name: countryName(code, lang) })).sort((a, b) => a.name.localeCompare(b.name, lang))
 })
 const countryItems = computed(() => [{ label: t("countryNone"), value: "" }, ...countries.value.map(c => ({ label: c.name, value: c.code }))])
-const cars = [{ id: "asfalto" }, { id: "tierra" }, { id: "invierno" }, { id: "nieve" }, { id: "hielo" }]
+const cars = [{ id: "asfalto" }, { id: "tierra" }, { id: "invierno" }, { id: "nieve" }]
 const nick = ref("")
 const num = ref("")
 function saveDriver() {

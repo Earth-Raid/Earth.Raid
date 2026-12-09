@@ -71,7 +71,7 @@ for need in lua/ge/extensions/earthRaid/main.lua ui/ui-vue/mods/earthRaid/index.
             earthRaid/flags/LICENSE-flag-icons.txt art/earthRaid/brand/fonts/OFL.txt CREDITS.md LICENSE mod_info/earthraid/info.json; do
   printf '%s' "$L" | grep -q " $need\$" || { say "  FALTA en el zip: $need"; fail=1; }
 done
-for c in asfalto tierra invierno nieve hielo; do
+for c in asfalto tierra invierno nieve; do
   printf '%s' "$L" | grep -q " vehicles/sunburst2/earthraid_$c.jpg\$" || { say "  FALTA la preview de $c"; fail=1; }
 done
 bad=$(printf '%s' "$L" | awk '{print $4}' | grep -E '(^|/)(tools|online|docs|node_modules|__pycache__)/|\.(bak|orig|tmp|log|pyc)$|~$' || true)

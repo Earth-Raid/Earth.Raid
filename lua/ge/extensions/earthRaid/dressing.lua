@@ -2023,7 +2023,9 @@ local function edgeFences(t, from, to, sideSign, eopts)
       return 'skip'
     end
     local z = core_terrain and core_terrain.getTerrainHeight and core_terrain.getTerrainHeight(vec3(cx, cy, 0)) or 0
-    if railNear(cx, cy, z) then
+    -- (9-dic: la malla naranja salía a 3 m, sola, donde las barreras se habían saltado por un quitamiedos; la malla
+    -- mira el quitamiedos en todo su ancho) MARK:mesh-rail
+    if railNear(cx, cy, z, kind == 'meshBarricade' and (M.MESH_PAD_M + 1.5) or nil) then
       M.noNeed = M.noNeed or {}
       M.noNeed.rail = (M.noNeed.rail or 0) + 1
       return 'skip'

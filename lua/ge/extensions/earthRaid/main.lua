@@ -1045,7 +1045,9 @@ end
 -- La respuesta va a la tarjeta del catálogo por 'EarthRaidOnline' (phase 'challenge').
 -- (7-dic) asistente de inicio, paso «coche»: pone el Sunburst de Earth.Raid de la superficie elegida (antes el botón
 -- llamaba a una función que no existía y no hacía nada)
-M.CARS = { asfalto = true, tierra = true, invierno = true, nieve = true, hielo = true }
+-- (9-dic, el usuario: el de hielo agarraba demasiado en asfalto y volcaba; en BeamNG el agarre del neumático se
+-- multiplica igual en todas las superficies, no se puede hacer peor en asfalto y mejor en hielo) retirado.
+M.CARS = { asfalto = true, tierra = true, invierno = true, nieve = true }
 function M.uiSpawnCar(id)
   id = tostring(id or '')
   if not M.CARS[id] then return false end

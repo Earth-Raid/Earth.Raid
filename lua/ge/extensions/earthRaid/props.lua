@@ -573,6 +573,21 @@ function M.add(kind, lat, lon, dx, dy, yaw, opts)
 end
 
 -- crea lo encolado hasta gastar budgetMs (o M.PUMP_MS); devuelve cuántos quedan
+-- (9-dic, el usuario: «los objetos que se colocan bajo la pista o encima y no se ven no tienen sentido; si no se
+-- pueden poner junto a la carretera, se omiten y se ahorran objetos») un objeto automático con algo sólido del mapa
+-- (un puente, un viaducto, la calzada de otra carretera) entre 0,4 y 6 m por encima de su sitio no se crea: no se vería.
+-- Lo colocado a mano por el usuario no se toca. MARK:skip-covered
+M.COVER_FROM, M.COVER_TO = 0.4, 6
+function M.covered(it)
+  if it.userLayout or it.userFixed or (it.opts and it.opts.user) or it.line or not it.lat then return false end
+  local ok, res = pcall(function()
+    local x, y, z = M.ground(it.lat, it.lon)
+    if not x then return false end
+    local d = castRayStatic(vec3(x, y, z + M.COVER_FROM), vec3(0, 0, 1), M.COVER_TO - M.COVER_FROM)
+    return d ~= nil and d < M.COVER_TO - M.COVER_FROM - 0.05
+  end)
+  return ok and res == true
+end
 function M.pump(budgetMs)
   if #queue == 0 then return 0 end
   local t0 = os.clock()
@@ -580,6 +595,10 @@ function M.pump(budgetMs)
   local i = 1
   while i <= #queue do
     local it = queue[i]
+    if not it.dead and not it.hidden and M.covered(it) then
+      it.dead = true
+      M.coveredSkips = (M.coveredSkips or 0) + 1
+    end
     if not it.dead and not it.hidden then
       local ok, obj = pcall(create, it.kind, it.opts)
       if ok and obj then it.obj = obj pcall(apply, it) else log('W', TAG, 'props ' .. it.kind .. ': ' .. tostring(obj)) end

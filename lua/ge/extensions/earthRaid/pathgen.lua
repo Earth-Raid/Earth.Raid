@@ -1682,7 +1682,13 @@ function M.roadSweep(cx, cy, cz)
             -- carretera real: el tronco es lo que se toca (0,5 m de tronco); la copa solo cuenta en los GRUPOS de árboles, que
             -- reparten troncos por todo su radio. Los setos de árboles junto al arcén se quedan
             local reach = nm:find('group') and canopy(it) or 0.5
-            if tree then bad = d - reach < hw + M.ROAD_MARGIN_M else bad = d < hw * 0.8 end
+            -- (9-dic, el usuario: «veo desaparecer quitamiedos; los que te pedí quitar eran los de mitad de la calzada») los
+            -- quitamiedos de Earth contaban como árboles y se quitaban los del borde. Solo se quitan los que están DENTRO
+            -- de la calzada (a más de 0,3 m del borde hacia dentro). MARK:sweep-rails-inside-only
+            local rail = nm:find('guardrail', 1, true) ~= nil
+            if rail then bad = d < hw - 0.3
+            elseif tree then bad = d - reach < hw + M.ROAD_MARGIN_M else bad = d < hw * 0.8 end
+            if bad and rail then M.stats.railsInRoad = (M.stats.railsInRoad or 0) + 1 end
             if bad then
               pcall(function()
                 local dat = it:getData()
