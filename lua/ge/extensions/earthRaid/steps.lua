@@ -445,6 +445,15 @@ function M.update(along)
   if not (t and along) then return end
   local target = math.min(t.total, along + M.AHEAD)
   local n = 0
+  -- (9-dic, medido con el jugador conduciendo: este repaso era el tirón más repetido del mod, 21 de 37 fotogramas
+  -- lentos y hasta 62 ms) dos causas: tras un salto en el tramo medía todo lo de detrás del coche, y en la frontera
+  -- (donde el mapa aún no ha cargado) reintentaba el mismo punto en cada fotograma, con la búsqueda cara de la línea de
+  -- guía cada vez. Ahora no mide nada por detrás del coche y, cuando tiene que esperar al mapa, espera medio segundo.
+  -- MARK:steps-wait-throttle
+  if S.upTo < along - 20 then S.upTo = math.floor(along - 20) S.run = nil end
+  local nowT = os.clockhp()
+  if S.waitT and nowT < S.waitT then target = S.upTo end
+  local function waitMap() S.waitT = os.clockhp() + 0.5 end
   while S.upTo < target and n < M.PER_TICK do
     local s = S.upTo
     S.upTo = S.upTo + M.STEP
@@ -455,11 +464,11 @@ function M.update(along)
     -- metros se saltaban para siempre. Lejos del coche (> SURE_AHEAD m) un punto dudoso o sin carretera se ESPERA; solo
     -- cerca, con el grafo ya cargado, se salta. MARK:steps-wait-graph
     if mid == false then
-      if s > along + M.SURE_AHEAD then S.upTo = s break end
+      if s > along + M.SURE_AHEAD then S.upTo = s waitMap() break end
       goto nextSample
     end
-    if not mid then S.upTo = s break end   -- aún sin cargar: se vuelve a intentar en el siguiente fotograma
-    if not zr and s > along + M.SURE_AHEAD then S.upTo = s break end
+    if not mid then S.upTo = s waitMap() break end   -- aún sin cargar: se vuelve a intentar en el siguiente fotograma
+    if not zr and s > along + M.SURE_AHEAD then S.upTo = s waitMap() break end
     if zr then
       local dev = mid - zr
       -- (la carretera inclinada de lado, km 1,13-1,15: el centro 1,1-1,4 m sobre la vía pero un lado 3-4 m más alto que

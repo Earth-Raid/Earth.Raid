@@ -51,6 +51,23 @@ function M.go(along, back)
   return true
 end
 
+-- (9-dic, «envíame al kilómetro 10») salto a un punto del tramo en marcha: el viaje lo hace BeamNG.Earth (carga la zona
+-- y deja el coche en la carretera) y el tramo sigue contando desde ahí (avance e índice del trazado). MARK:dbg-seek
+function M.seek(along)
+  local st = stage().state()
+  local a = api()
+  if not (st and st.track and a and a.teleport) then return false end
+  local t = st.track
+  along = math.max(0, math.min(t.total - 5, along))
+  local geo = require('earthRaid/geo')
+  local x, y = geo.at(t, along)
+  local la, lo = geo.toGeo(t, x, y)
+  local _, _, i = geo.project(t, x, y, 1, 0, #t.pts)
+  if not a.teleport(la, lo, 'earthRaid') then return false end
+  st.along, st.hint = along, i or 1
+  return true
+end
+
 function M.run()
   local s = stage()
   local st = s.state()
