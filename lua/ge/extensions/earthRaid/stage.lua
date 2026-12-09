@@ -1841,7 +1841,7 @@ function M.update(dtSim, dtReal)
       local a = api()
       local plat, plon
       if a and a.position then plat, plon = a.position() end
-      local n = plat and dressing.runJobsNear(plat, plon, require('earthRaid/loader').active() and 4 or 2, (S.phase == 'running') and S.along or nil) or 0
+      local n = plat and dressing.runJobsNear(plat, plon, require('earthRaid/loader').active() and 4 or ((S.phase == 'running') and 1 or 2), (S.phase == 'running') and S.along or nil) or 0
       -- el repuesto de esta zona que no se ha reutilizado, fuera (ya está montada)
       if plat and props.spareCount() > 0 and dressing.pendingJobsNear(plat, plon) == 0 then
         local k = math.cos(math.rad(plat))

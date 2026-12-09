@@ -631,7 +631,7 @@ M.NEAR_FREEZE_M = 130
 -- (REGROUND_RR) para no perder los parches de Earth por encima del terreno; como mucho REGROUND_MAX por llamada.
 -- MARK:reground-budget
 M.REGROUND_RR = 10
-M.REGROUND_MAX = 30
+M.REGROUND_MAX = 15
 M.REGROUND_TH_EPS = 0.05
 local rrCursor = 0
 local function cheapTh(it)

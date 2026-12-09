@@ -1615,18 +1615,26 @@ local sweepT = 0
 -- papeleras) solo si está claramente en mitad de la calzada.
 M.ROAD_SWEEP_R = 110
 M.ROAD_MARGIN_M = 0.4
+-- (9-dic, probador en SS15: este repaso era el tirón más repetido del tramo, 20-54 ms cada 2 s, 36 de 52 tirones) cada
+-- árbol u objeto del bosque se mira una sola vez: los ya comprobados (por su posición) se saltan; solo cuestan los que
+-- Earth va cargando nuevos. La memoria se vacía al cambiar de tramo. MARK:roadsweep-once
+local swept, sweptFor, sweptN = {}, nil, 0
 function M.roadSweep(cx, cy, cz)
   local n, seen = 0, 0
   local mp = map.getMap()
+  if sweptFor ~= T or sweptN > 60000 then swept, sweptFor, sweptN = {}, T, 0 end
   for _, name in ipairs(scenetree.findClassObjects('Forest') or {}) do
     local f = scenetree.findObject(name)
     local ok, items = pcall(function() return f:getData():getItemsCircle(vec3(cx, cy, cz or 0), M.ROAD_SWEEP_R) end)
     if ok and items then
       for _, it in ipairs(items) do
         local okP, ip = pcall(function() return it:getPosition() end)
-        if okP and ip then
+        local key = okP and ip and (math.floor(ip.x * 2) * 131072 + math.floor(ip.y * 2)) or nil
+        if key and not swept[key] then
           seen = seen + 1
           local n1, n2, d = map.findClosestRoad(vec3(ip.x, ip.y, ip.z))
+          -- (solo se da por mirado con carretera conocida cerca: sin grafo cargado se vuelve a mirar después)
+          if d and d < 100 then swept[key] = true sweptN = sweptN + 1 end
           if d and d < 12 then
             local r1 = n1 and mp.nodes[n1] and mp.nodes[n1].radius or 0
             local r2 = n2 and mp.nodes[n2] and mp.nodes[n2].radius or 0

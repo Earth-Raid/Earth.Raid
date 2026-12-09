@@ -35,7 +35,7 @@ M.HALF_W = 2.5        -- media anchura de la rampa (la que se mide)
 M.SEG = 2.5           -- largo máximo de cada placa
 M.SURE_AHEAD = 250    -- más lejos que esto el grafo de Earth puede no estar cargado: lo dudoso se espera
 M.AHEAD = 700         -- metros por delante del coche que se miran
-M.PER_TICK = 40       -- muestras por fotograma
+M.PER_TICK = 10       -- muestras por fotograma
 M.WARN_M = 350        -- se avisa al jugador de un trozo sin arreglar a esta distancia
 
 local S = { t = nil, upTo = 0, prevH = nil, run = nil, found = {}, objs = {}, matsLoaded = false, serial = 0 }
