@@ -1847,6 +1847,11 @@ function M.collision() pcall(function() be:reloadStaticCollision(false) end) end
 -- mismos trabajos, por cercanía, sin cronómetro ni guardián) y se quita al salir de la repetición. MARK:replay-dressing
 local RP = nil
 M.REPLAY_NEAR_M = 400
+-- (10-dic, el usuario: «en la repetición debería verse idéntico a como se juega; si no es posible, mejor no tocar ni romper
+-- nada. Nos centramos en que el tramo se genere correctamente»). Montar de nuevo el tramo en la repetición no lo deja
+-- idéntico (el terreno del camino generado no se puede tocar con la repetición en marcha: cierre del juego), así que
+-- queda apagado. Para rodar: abrir la repetición sin retirar el montaje del tramo. MARK:replay-dressing-off
+M.REPLAY_DRESSING = false
 function M.replayActive() return RP ~= nil end
 local function replayCar()
   local v = be:getPlayerVehicle(0)
@@ -1867,6 +1872,7 @@ local function replayIndex()
   return (ok and type(d) == 'table' and type(d.runs) == 'table') and d or { runs = {} }
 end
 function M.replaySave(L)
+  if not M.REPLAY_DRESSING then return end
   if not (L and L.t) then return end
   local key = replayKey(L)
   local t = {}
@@ -1929,6 +1935,7 @@ end
 
 local rpSkip = nil
 function M.replayBegin()
+  if not M.REPLAY_DRESSING then return false end
   if RP or S then return false end
   local file = core_replay and core_replay.getLoadedFile and core_replay.getLoadedFile()
   if rpSkip and rpSkip == file then return false end

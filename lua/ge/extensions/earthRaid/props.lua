@@ -153,7 +153,10 @@ function M.ground(lat, lon)
     local okI, ice = pcall(require, 'earthRaid/ice')
     local zt = okI and ice.topAt and ice.topAt(x, y)
     local th = zt and core_terrain and core_terrain.getTerrainHeight and core_terrain.getTerrainHeight(vec3(x, y, 0))
-    if zt and type(th) == 'number' and th > -15.9 and zt > th then return x, y, zt, true end
+    -- (10-dic: con el terreno de la zona aún sin cargar —«-16»— se ponía en el fondo y la meta del shakedown estuvo bajo
+    -- el hielo hasta pasarla; tampoco cabía la caseta del TC: el rayo daba con la losa «encima») si hay losa, su cara.
+    -- MARK:ground-ice-first
+    if zt and (type(th) ~= 'number' or th <= -15.9 or zt > th) then return x, y, zt, true end
   end
   do
     local g = M.trueGround(x, y)

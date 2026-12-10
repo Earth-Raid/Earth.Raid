@@ -1277,7 +1277,17 @@ function nets(S, sec)
           local x, y = p.x + p.nx * M.NET_SIDE_M * sg, p.y + p.ny * M.NET_SIDE_M * sg
           local z = th(x, y) or p.th or p.h or p.z or 0   -- (siempre un número: vec3 con nil daba error)
           local onRoad = false
-          for _, q in ipairs({ { x, y }, { x + dx * 5, y + dy * 5 }, { x - dx * 5, y - dy * 5 } }) do
+          -- (10-dic, el usuario se chocó con una malla en mitad del camino generado: en las curvas cerradas una pieza recta
+          -- de 10 m a 5 m del eje corta por dentro de la curva) los dos extremos de la pieza tienen que quedar fuera del
+          -- camino (a más de HALF_M + 0,8 m de cualquier punto del eje cercano). MARK:pathgen-nets-curve
+          for _, e in ipairs({ { x + dx * M.NET_LEN_M / 2, y + dy * M.NET_LEN_M / 2 }, { x - dx * M.NET_LEN_M / 2, y - dy * M.NET_LEN_M / 2 } }) do
+            for k2 = math.max(1, i - 3 * half), math.min(#S, i + 3 * half) do
+              local q2 = S[k2]
+              if (q2.x - e[1]) ^ 2 + (q2.y - e[2]) ^ 2 < (M.HALF_M + 0.8) ^ 2 then onRoad = true break end
+            end
+            if onRoad then break end
+          end
+          for _, q in ipairs(onRoad and {} or { { x, y }, { x + dx * 5, y + dy * 5 }, { x - dx * 5, y - dy * 5 } }) do
             local okR, n1, _, dd = pcall(props.nearestRoad, q[1], q[2], z, 6)
             if okR and n1 and dd and dd < 3.5 then onRoad = true break end
           end
