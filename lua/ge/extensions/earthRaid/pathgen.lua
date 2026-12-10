@@ -80,6 +80,7 @@ local function th(x, y)
 end
 
 local T                                -- el tramo en curso
+local nets                             -- (10-dic) MARK:pathgen-nets
 local status, scanK, run = {}, 0, nil  -- clasificación: status[k] (k = along / SCAN_STEP_M), true = hay camino
 local offs = {}                        -- distancia con signo a una carretera paralela cercana, por muestra
 local sections = {}                    -- { from, to, built, S = puntos, probe, cleared, marked }
@@ -1242,6 +1243,59 @@ local function barrelPair(S, i, half, marks, gap)
   end
 end
 
+-- NORMA (10-dic, el usuario: «en tramos de nieve o shakedowns, para identificar bien la delimitación y como es más fácil
+-- salirse, usamos vallas de red naranja; en los caminos que generamos, como apenas se diferencian, conviene delimitarlos;
+-- sin pasarse donde no hace falta». Y: «hacer los tramos pensando en que no hay ninguna ayuda: ni GPS ni copiloto, solo
+-- las señales visuales y sus delimitaciones»). El camino generado (no puentes ni agua: el puente lleva sus bidones y el
+-- hielo sus propias mallas) va marcado a los dos lados con la malla naranja de 10 m del juego, una cada NET_STEP_M, a
+-- NET_SIDE_M del eje; ni en los NO_MARK_END_M de la salida y la meta ni en los NET_END_M de cada extremo del camino
+-- (donde entra en la carretera), ni donde la pieza pisaría una carretera del juego. MARK:pathgen-nets
+M.NETS = true
+M.NET_STEP_M, M.NET_SIDE_M, M.NET_END_M, M.NET_LEN_M = 16, 5.0, 14, 10
+function nets(S, sec)
+  if not M.NETS or #S < 4 then return 0 end
+  local a = api()
+  if not a then return 0 end
+  local s0, s1 = S[1].s, S[#S].s
+  local placed, lastS = 0, -1e9
+  local half = math.floor(M.NET_LEN_M / 2 / M.STEP_M)
+  for i = 1 + half, #S - half do
+    local p = S[i]
+    local ok = p.s - lastS >= M.NET_STEP_M
+      and not (p.bridge or p.ramp or p.water or p.ice)
+      and (sec.joinPrev or p.s - s0 >= M.NET_END_M) and (sec.joinNext or s1 - p.s >= M.NET_END_M)
+      and not (T and (p.s < M.NO_MARK_END_M or p.s > T.total - M.NO_MARK_END_M))
+    if ok then
+      local A, B = S[i - half], S[i + half]
+      if A.bridge or B.bridge or A.water or B.water then ok = false end
+      local dx, dy = B.x - A.x, B.y - A.y
+      local L = math.sqrt(dx * dx + dy * dy)
+      if ok and L > 1 then
+        dx, dy = dx / L, dy / L
+        lastS = p.s
+        for _, sg in ipairs({ 1, -1 }) do
+          local x, y = p.x + p.nx * M.NET_SIDE_M * sg, p.y + p.ny * M.NET_SIDE_M * sg
+          local z = th(x, y) or p.th
+          local onRoad = false
+          for _, q in ipairs({ { x, y }, { x + dx * 5, y + dy * 5 }, { x - dx * 5, y - dy * 5 } }) do
+            local okR, n1, _, dd = pcall(props.nearestRoad, q[1], q[2], z, 6)
+            if okR and n1 and dd and dd < 3.5 then onRoad = true break end
+          end
+          if not onRoad then
+            local la, lo = a.toGeo(x, y, z)
+            if la then
+              local it = props.add('meshBarricade', la, lo, dx, dy, 0, { noCollision = true })
+              if it then it.roadOk, it.edgeOk, it.pathgen = true, true, true placed = placed + 1 end
+            end
+          end
+        end
+      end
+    end
+  end
+  if placed > 0 then log('I', TAG, ('pathgen: %d orange nets along %.0f-%.0f m'):format(placed, s0, s1)) end
+  return placed
+end
+
 local function mark(S, sec, near)
   local marks = {}
   local per = 1 / M.STEP_M
@@ -1264,6 +1318,7 @@ local function mark(S, sec, near)
     else i = i + 1 end
     ::continue::
   end
+  pcall(nets, S, sec)   -- MARK:pathgen-nets
   -- NORMA (22-nov, el usuario: "demasiadas señales innecesarias; solo en estrechamientos o peligros, no cada 100 m, y nunca
   -- en la salida ni dentro de la calzada"): los bidones quedan solo en las entradas de puentes y pasos elevados (aquí) y
   -- donde una carretera ancha pasa a estrecha (narrowing). Ni en los extremos del camino generado ni por árboles cercanos
@@ -1522,6 +1577,12 @@ local function fixDecalZ(objs, budget)
         local okP, pos = pcall(function() return o:getNodePosition(i) end)
         if okP and pos then
           local z = th(pos.x, pos.y)
+          -- (10-dic, el usuario: «en el camino de hielo, unas pasadas de ruedas por encima del hielo, para ayudar y dar
+          -- realismo»: las rodadas ya iban por todo el tramo, pero aquí se bajaban al fondo del lago, bajo la losa)
+          -- sobre el hielo, la cara de la losa. MARK:ruts-on-ice
+          local ice = package.loaded['earthRaid/ice']
+          local top = ice and ice.topAt and ice.topAt(pos.x, pos.y)
+          if top and (not z or top > z) then z = top end
           if z and z > -10 and math.abs(pos.z - (z + 0.01)) > 0.06 then
             pcall(function() o:setNodePosition(i, vec3(pos.x, pos.y, z + 0.01)) end)
             fixed = fixed + 1

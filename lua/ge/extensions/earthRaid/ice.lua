@@ -68,6 +68,7 @@ M.surfaceAt = surfaceAt
 
 local function addSlab(key, x, y, z)
   if slabs[key] or count >= M.MAX then return false end
+  pcall(function() require('earthRaid/props').matGuard() end)   -- MARK:mats-guard
   if not matsLoaded then
     matsLoaded = true
     pcall(loadJsonMaterialsFile, M.MATERIALS)
@@ -77,7 +78,7 @@ local function addSlab(key, x, y, z)
   end
   local ok, o = pcall(function()
     local s = createObject('TSStatic')
-    s:setField('shapeName', 0, M.SHAPE)
+    s:setField('shapeName', 0, require('earthRaid/props').shapePath(M.SHAPE))
     s:setField('collisionType', 0, 'Visible Mesh')
     s:setField('decalType', 0, 'Visible Mesh')
     s:setField('canSave', 0, '0')
@@ -373,6 +374,7 @@ function M.update(dt)
   t = t + (dt or 0)
   if t < M.RECHECK_S then return end
   t = 0
+  pcall(function() require('earthRaid/props').matGuard() end)   -- MARK:mats-guard
   -- parado o casi (TC, salida) y sin nada nuevo la última vez: no se repite hasta moverse 150 m o pasar 20 s. MARK:ice-local
   local v = be:getPlayerVehicle(0)
   local c = v and v:getPosition()

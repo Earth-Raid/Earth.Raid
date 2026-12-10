@@ -268,6 +268,58 @@ M.SOLID = { tireArrowsL = true, tireArrowsR = true, tireStack = true, potPlant =
 -- (20-nov, norma del usuario: las vallas que delimitan el circuito NO chocan, para ahorrar; lo que cierra una calle o una
 -- zona de escape —pacas y barreras de plástico— sí, con la malla visible, para que el coche no se salga del tramo)
 M.HARD = { tireArrowsL = true, tireArrowsR = true, tireStack = true, potPlant = true, hayBale = true, hayBale2 = true, plasticBarrier = true, plasticBarrierW = true }
+-- (10-dic, el usuario: «las texturas del puente y del hielo estaban en naranja, NO MATERIAL») algo de la sesión borra
+-- los materiales que cargamos a mano (earthRaid_ice, earthRaid_bridge_*: medido, ninguno vivo tras reiniciar el tramo) y
+-- los módulos no los volvían a cargar (cargado = true para toda la sesión). Además, el modelo (.dae) se queda en la caché
+-- del juego con «NO MATERIAL» y aunque se cargue el material no se arregla: solo con otra ruta al mismo archivo
+-- (/dir/./x.dae) se vuelve a leer. matGuard() mira cada pocos segundos si faltan, los carga, sube la generación y
+-- vuelve a poner el modelo de cada objeto nuestro con la ruta nueva; shapePath() da la ruta de la generación actual.
+-- MARK:mats-guard
+M.MAT_SETS = {
+  { json = '/art/earthRaid/ice/main.materials.json', names = { 'earthRaid_ice' } },
+  { json = '/art/earthRaid/bridge/main.materials.json', names = { 'earthRaid_bridge_deck', 'earthRaid_bridge_beam' } },
+}
+M.matGen = 0
+local matT = 1e9
+function M.shapePath(path)
+  if M.matGen <= 0 then return path end
+  local dir, file = tostring(path):match('^(.*/)([^/]+)$')
+  if not dir then return path end
+  return dir .. string.rep('./', M.matGen) .. file
+end
+function M.matGuard(force)
+  local now = os.clock()
+  if not force and now - matT < 3 then return false end
+  matT = now
+  local missing = false
+  for _, set in ipairs(M.MAT_SETS) do
+    for _, n in ipairs(set.names) do
+      if not scenetree.findObject(n) then missing = true break end
+    end
+    if missing then break end
+  end
+  if not missing then return false end
+  for _, set in ipairs(M.MAT_SETS) do pcall(loadJsonMaterialsFile, set.json) end
+  M.matGen = M.matGen + 1
+  local n = 0
+  for _, nm in ipairs(scenetree.findClassObjects('TSStatic') or {}) do
+    if tostring(nm):find('^earthRaid_ice_') or tostring(nm):find('^earthRaid_bridge') then
+      local o = scenetree.findObject(nm)
+      if o then
+        pcall(function()
+          local sh = tostring(o:getField('shapeName', 0)):gsub('/%./', '/')
+          o:preApply()
+          o:setField('shapeName', 0, M.shapePath(sh))
+          o:postApply()
+        end)
+        n = n + 1
+      end
+    end
+  end
+  log('W', TAG, ('materials were gone: reloaded (gen %d), %d objects refreshed'):format(M.matGen, n))
+  return true
+end
+
 function M.isSolid(kind) return M.SOLID[kind] == true end
 
 -- Las dos paredes de neumáticos con flechas (MARK:tirewall-static): del modelo del juego se quitan las otras cuatro lonas

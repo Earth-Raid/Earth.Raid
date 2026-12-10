@@ -78,7 +78,7 @@ M.RAMP_W, M.RAMP_FROM, M.RAMP_LEN, M.RAMP_SEG, M.RAMP_MAX_RAISE = 5, 10, 40, 2.5
 local function addPlate(x, y, z, fx, fy, fz, len)
   local ok, o = pcall(function()
     local s = createObject('TSStatic')
-    s:setField('shapeName', 0, M.RAMP_SHAPE)
+    s:setField('shapeName', 0, require('earthRaid/props').shapePath(M.RAMP_SHAPE))
     s:setField('collisionType', 0, 'Visible Mesh')
     s:setField('decalType', 0, 'Visible Mesh')
     s:setField('canSave', 0, '0')
@@ -225,10 +225,11 @@ end
 local function place(b)
   local d = deckLine(b)
   if not d then return false end   -- relieve aún sin cargar
+  pcall(function() require('earthRaid/props').matGuard(true) end)   -- MARK:mats-guard
   if not matsLoaded then matsLoaded = true pcall(loadJsonMaterialsFile, M.MATERIALS) end
   local ok, o = pcall(function()
     local s = createObject('TSStatic')
-    s:setField('shapeName', 0, M.SHAPE)
+    s:setField('shapeName', 0, require('earthRaid/props').shapePath(M.SHAPE))
     s:setField('collisionType', 0, 'Visible Mesh')
     s:setField('decalType', 0, 'Visible Mesh')
     s:setField('canSave', 0, '0')
@@ -336,6 +337,7 @@ function M.update(dt)
   acc = acc + (dt or 0)
   if acc < 1 then return end
   acc = 0
+  pcall(function() require('earthRaid/props').matGuard() end)   -- MARK:mats-guard
   local changed = false
   for _, b in ipairs(list) do
     if not b.placed and not b.failed and place(b) then changed = true end
