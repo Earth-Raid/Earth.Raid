@@ -1891,6 +1891,15 @@ function M.centerAt(t, along)
   return nil
 end
 
+-- ¿hay (o habrá) camino generado en `along`? también los trozos encontrados aún sin hacer (MARK:crest-not-on-generated)
+function M.gapAt(t, along)
+  if t ~= T then return false end
+  for _, sec in ipairs(sections) do
+    if sec.from and sec.to and along >= sec.from - 5 and along <= sec.to + 5 then return true end
+  end
+  return false
+end
+
 -- ¿en `along` el camino generado va por un puente, su rampa o agua? (ahí la línea de guía va por el camino generado)
 function M.bridgeAt(t, along)
   if t ~= T then return false end

@@ -2402,6 +2402,21 @@ function M.crestNets(t, at, mod)
   local key = tostring(t) .. ':' .. math.floor(at / 30)
   if crestDone[key] then return 0 end
   crestDone[key] = true
+  -- (10-dic, el usuario se chocó con vallas en mitad de la calzada a la salida del camino generado: cresta del km 1,89
+  -- justo donde acaba el camino del km 1,84-1,89) en el camino generado y sus 40 m de alrededor no hay carretera del
+  -- juego y el borde «real» sale de otra calle: ahí delimita el propio camino (pathgen-nets). MARK:crest-not-on-generated
+  local function nearGenerated()
+    local pg = package.loaded['earthRaid/pathgen']
+    if not (pg and pg.centerAt) then return false end
+    for _, ds in ipairs({ -40, -20, 0, 20, 40 }) do
+      local a2 = math.max(0, math.min(t.total, at + ds))
+      local okC, c = pcall(pg.centerAt, t, a2)
+      local okG, g = pcall(function() return pg.gapAt and pg.gapAt(t, a2) end)
+      if (okC and c) or (okG and g) then return true end
+    end
+    return false
+  end
+  if nearGenerated() then log('I', TAG, ('%s at %.0f m: on/near a generated road, no crest nets'):format(tostring(mod), at)) return 0 end
   local both = mod == 'jump' or mod == 'bigJump'
   local n = 0
   for _, sg in ipairs({ 1, -1 }) do
@@ -2411,6 +2426,7 @@ function M.crestNets(t, at, mod)
       n = n + 1
       local tries = 0
       local function go()
+        if nearGenerated() then return end   -- (se mira otra vez al montar: el camino se encuentra más tarde)
         if not edgeFences(t, math.max(0, at - M.CREST_BEFORE_M), math.min(t.total, at + M.CREST_AFTER_M), sg, nil) then
           tries = tries + 1
           if tries < 20 then M.later(at, go, t, 2.0) end

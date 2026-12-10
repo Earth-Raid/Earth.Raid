@@ -2010,7 +2010,8 @@ function M.replayTick(dt)
   pcall(winter.update, dt)
   pcall(bridges.update, dt)
   pcall(roadmesh.update, dt)
-  pcall(pathgen.update, t, RP.along or 0, dt)
+  -- (10-dic) el juego se cerró en la repetición justo al rehacer un camino generado (terreno editado con la repetición
+  -- en marcha): en la repetición no se toca el terreno; los objetos sí. MARK:replay-no-terrain
   local left = props.pump()
   RP.collT = RP.collT + dt
   if left == 0 and props.collisionDirty and RP.collT >= M.COLLISION_EVERY_S then
