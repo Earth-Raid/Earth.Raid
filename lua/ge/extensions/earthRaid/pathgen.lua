@@ -1616,8 +1616,10 @@ local sweepT = 0
 -- (9-dic, medido con el usuario conduciendo: la consulta al bosque y su basura eran ~80 de 400 muestras en los
 -- fotogramas lentos) radio 110 -> 75 m centrado 70 m por delante (cubre de 0 a 145 m; a 120 km/h se avanzan 66 m entre
 -- repasos), y la posición de cada elemento se lee sin crear una función por elemento. MARK:roadsweep-light
-M.ROAD_SWEEP_R = 75
-M.ROAD_SWEEP_AHEAD_M = 70
+-- (10-dic, el usuario: «desaparecen algunos árboles del frente junto a la calzada y el borrado queda a la vista») con
+-- el repaso de una sola vez por árbol (roadsweep-once) se puede mirar más lejos: de 70 a 270 m por delante. MARK:roadsweep-far
+M.ROAD_SWEEP_R = 100
+M.ROAD_SWEEP_AHEAD_M = 170
 M.ROAD_MARGIN_M = 0.4
 M.ROAD_INSIDE_M = 0.3
 -- (9-dic, probador en SS15: este repaso era el tirón más repetido del tramo, 20-54 ms cada 2 s, 36 de 52 tirones) cada

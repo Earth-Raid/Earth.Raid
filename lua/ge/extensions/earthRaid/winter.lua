@@ -40,7 +40,7 @@ local function roadGroundReady()
 end
 -- (7-dic) lo que se cambió en los materiales se guarda también en disco: si el mod se recarga con la nieve puesta, al quitarla
 -- se puede volver a dejar el mundo como estaba (antes la nieve se quedaba pegada al siguiente tramo, sin nieve). MARK:winter-saved-file
-local wxRestore   -- (7-dic) el tiempo del rally, más abajo (MARK:rally-weather)
+local wxRestore, earthSnowOn, earthLook   -- (7-dic) el tiempo del rally, más abajo (MARK:rally-weather)
 M.SAVED_FILE = '/temp/earthRaid/winter_saved.json'   -- (23-nov) Rock = la calzada sobre río helado   -- (23-nov, 5.ª, el usuario) los bancos son MUD blanco: ruedas enterradas, frena, levanta barro
 M.PLAIN_MAT = 1              -- bngEarthGroundGrass (SNOW): lo que sustituye al barro de Earth cerca de la calzada sin banco
 M.BANK_MAT = 4               -- material del terreno con el que se pintan los bancos (nieve sucia con barro)
@@ -62,6 +62,7 @@ M.VEG_CHECK_S = 5                -- las hojas cargan con el primer árbol de su 
 M.BANK = { enabled = true, gap = 1.2, rise = 1.8, flat = 0.8, fall = 1.6, h = 0.35, outer = 0.45, wobble = 0.12, window = 300,
   chunk = 24, budgetMs = 3, junctionR = 9, junctionFade = 5, curveWin = 12, trigger = 130, batch = 8, endClear = 20 }
 
+local earthT = 0                 -- MARK:earth-snow-keep
 local saved = nil                -- { mats, veg = { [name] = { bcm, bcf } }, preset, seasonUpdate }
 local road = nil                 -- { pts = { {x, y} ... }, hw, cum = {..}, done = { [chunk] = true } }
 local banks = nil                -- { file = terrainFile, orig = { [key] = { x, y, h0 } }, add = { [key] = m } }
@@ -478,8 +479,42 @@ local function updateBanks()
   end
 end
 
+-- (10-dic, el usuario: «se ve todo demasiado oscuro, esto no puede quedarse así») de noche (hora real) BeamNG.Earth deja
+-- la neblina del cielo (ScatterSky atmoMie*) con mucha más extinción que dispersión: una bruma que absorbe la luz. Con
+-- el sol a 20-23° (Mónaco a mediodía forzado) la escena salía gris oscura y sin sombras; medido: extinción 9,62 y
+-- dispersión 0,74 (la luz que se dispersa es el 8 %). Con dispersión ≈ 0,9 × extinción y la extinción a lo sumo
+-- SKY_EXT_MAX vuelve la luz del día (comprobado en Mónaco). Se mira cada SKY_CHECK_S y solo se escribe si hace falta.
+-- MARK:sky-mie-absorb
+M.SKY_CHECK_S, M.SKY_EXT_MAX, M.SKY_ALBEDO = 2, 1.2, 0.9
+M.skyGuardOn = true
+local skyT = 0
+local function vec3of(str)
+  local a, b, c = tostring(str or ''):match('([%-%d%.eE]+)%s+([%-%d%.eE]+)%s+([%-%d%.eE]+)')
+  return tonumber(a), tonumber(b), tonumber(c)
+end
+function M.skyGuard(dt)
+  if not M.skyGuardOn then return end
+  skyT = skyT + (dt or 0)
+  if skyT < M.SKY_CHECK_S then return end
+  skyT = 0
+  local names = scenetree.findClassObjects and scenetree.findClassObjects('ScatterSky')
+  local sky = names and names[1] and scenetree.findObject(names[1])
+  if not sky then return end
+  local e = vec3of(sky:getField('atmoMieExtinction', 0))
+  local sc = vec3of(sky:getField('atmoMieScattering', 0))
+  if not (e and sc) or e <= 0 then return end
+  local ne = math.min(e, M.SKY_EXT_MAX)
+  local ns = math.max(math.min(sc, ne), ne * M.SKY_ALBEDO)
+  if math.abs(ne - e) < 1e-3 and math.abs(ns - sc) < 1e-3 then return end
+  local fmt = function(v) return string.format('%.4f %.4f %.4f', v, v, v) end
+  sky:setField('atmoMieExtinction', 0, fmt(ne))
+  sky:setField('atmoMieScattering', 0, fmt(ns))
+  log('I', TAG, string.format('sky: mie ext %.2f->%.2f scat %.2f->%.2f', e, ne, sc, ns))
+end
+
 -- Cada fotograma (barato si no hay nieve): bancos y vegetación que cargó tarde
 function M.update(dt)
+  pcall(M.skyGuard, dt)   -- MARK:sky-mie-absorb
   if not saved then return end
   pcall(ice.update, dt)
   vegT = vegT + (dt or 0)
@@ -488,6 +523,60 @@ function M.update(dt)
   -- fotograma para ver si había trozo cerca: 4 veces por segundo basta (a 100 km/h, 7 m). MARK:banks-throttle
   bankT = bankT + (dt or 0)
   if bankT >= M.BANK_CHECK_S then bankT = 0 updateBanks() end
+  -- (9-dic) el servidor de BeamNG.Earth vuelve a 'real' al cambiar de zona (visto al saltar del km 1 al 11,5): se
+  -- comprueba cada EARTH_CHECK_S y se pide otra vez (tras un salto contesta con retraso: no insistir más a menudo). MARK:earth-snow-keep
+  if saved.earthSnow then
+    earthT = earthT + (dt or 0)
+    if earthT >= M.EARTH_CHECK_S then
+      earthT = 0
+      local wl = earthLook()
+      local st = wl and wl.status and wl.status()
+      local mode = st and st.state and st.state.mode
+      if wl and mode ~= M.EARTH_SNOW then pcall(wl.request, M.EARTH_SNOW) log('I', TAG, 'earth snow look: again (' .. tostring(mode) .. ')') end
+      -- Earth ya tiene su nieve: fuera el blanco uniforme del mod (MARK:earth-snow-fallback)
+      if wl and mode == M.EARTH_SNOW and saved.ownWhite then
+        saved.ownWhite = false
+        for n, s in pairs(saved.mats) do
+          local m = scenetree.findObject(n)
+          if m then m.baseColorDetailTex = s.tex m.baseColorDetailStrength = Point2F(s.sx, s.sy) end
+        end
+        local tb = terrain()
+        if tb then pcall(refresh, tb) end
+        log('I', TAG, 'earth snow look confirmed: own white ground off')
+      end
+    end
+  end
+end
+
+-- (9-dic, el usuario: «en los vídeos hay mucha más nieve: montículos a los lados en sombra y zonas con mucha nieve en la
+-- calzada») BeamNG.Earth trae su propio invierno (expWinter, del servidor): calzada con nieve pisada y rodadas, bancos de
+-- nieve de quitanieves a los lados, suelo blanco cortado por el relieve (menos en solanas) y hierba bajo la nieve. Se pide
+-- su preset mientras dura el tramo de nieve y al terminar vuelve el modo que tenía (normalmente 'real'). Sin tocar el
+-- terreno (los bancos del mod siguen en alpha). Comparado con el Col de Turini 2026 (calzada blanca, bancos altos).
+-- MARK:earth-snow-look
+M.EARTH_SNOW = 'alpine'
+M.EARTH_CHECK_S = 20   -- el servidor tarda en contestar mientras texturiza una zona nueva: no repetir antes
+earthLook = function()
+  local ok, wl = pcall(require, 'beamngEarth/winterlook')
+  if not (ok and wl and wl.request) then return nil end
+  local on = true
+  pcall(function() on = beamngEarth_settings.get('expWinter') ~= false end)
+  return on and wl or nil
+end
+earthSnowOn = function()
+  local wl = earthLook()
+  if not wl then return nil end
+  local prev = 'real'
+  pcall(function() local st = wl.status() prev = (st and st.state and st.state.mode) or 'real' end)
+  if prev == M.EARTH_SNOW then prev = 'real' end
+  pcall(wl.request, M.EARTH_SNOW)
+  log('I', TAG, 'earth snow look: ' .. M.EARTH_SNOW .. ' (was ' .. tostring(prev) .. ')')
+  return prev
+end
+local function earthSnowOff(prev)
+  if not prev then return end
+  local wl = earthLook()
+  if wl then pcall(wl.request, prev) log('I', TAG, 'earth snow look: back to ' .. tostring(prev)) end
 end
 
 function M.enable()
@@ -498,6 +587,15 @@ function M.enable()
   local roadOk = roadGroundReady()
   local useTex = FS:fileExists(M.TEXTURE)
   if not useTex then log('W', TAG, 'missing ' .. M.TEXTURE .. ': snow grip and weather only') end
+  -- (9-dic) con el invierno de BeamNG.Earth su suelo ya va nevado según el relieve (sin nieve en roca ni en solanas): el
+  -- blanco uniforme del mod lo tapaba todo. Se deja el suyo; el agarre y los árboles nevados siguen siendo del mod.
+  saved.earthSnow = earthSnowOn()   -- MARK:earth-snow-look
+  -- (10-dic, el usuario en el Shakedown de Umeå: «no veo nieve en el suelo, ¿Suecia no era todo nevado?»: el servidor de
+  -- Earth se quedaba en 'real' toda la pasada —«earth snow look: again (real)» cada 20 s— y el blanco del mod estaba
+  -- apagado esperándolo) el suelo blanco del mod se pone siempre y solo se quita cuando Earth confirma su nieve.
+  -- MARK:earth-snow-fallback
+  local groundTex = useTex
+  saved.ownWhite = useTex
   for _, n in ipairs(M.MATERIALS) do
     local m = scenetree.findObject(n)
     if m then
@@ -506,7 +604,7 @@ function M.enable()
       local gm = M.GROUNDMODELS[n] or M.GROUNDMODEL
       if gm == M.ROAD_GM and not roadOk then gm = 'GRAVEL_WET' end
       m.groundmodelName = gm
-      if useTex then
+      if groundTex then
         m.baseColorDetailTex = M.TEXTURE
         local ds = (n == 'bngEarthGroundMud') and M.BANK_DETAIL or M.DETAIL_STRENGTH
         m.baseColorDetailStrength = Point2F(ds[1], ds[2])
@@ -528,7 +626,8 @@ function M.enable()
   local sl = extensions.beamngEarth_seasonlook
   if sl and sl.update then saved.seasonUpdate = sl.update sl.update = function() end end
   if useTex then snowVeg() end
-  pcall(jsonWriteFile, M.SAVED_FILE, { mats = saved.mats, veg = saved.veg, wet = saved.wet, preset = saved.preset }, true)
+  pcall(jsonWriteFile, M.SAVED_FILE, { mats = saved.mats, veg = saved.veg, wet = saved.wet, preset = saved.preset,
+    earthSnow = saved.earthSnow }, true)
   log('I', TAG, 'winter on (' .. (useTex and 'white ground' or 'no texture') .. ', roads ' .. (roadOk and M.ROAD_GM or 'GRAVEL_WET') .. ')')
   return true
 end
@@ -596,6 +695,7 @@ function M.disable(force)
   refresh(tb)
   restoreVeg(s.veg)
   restoreWet(s.wet)
+  earthSnowOff(s.earthSnow)   -- MARK:earth-snow-look
   restoreBanks()
   local sl = extensions.beamngEarth_seasonlook
   if sl and s.seasonUpdate then sl.update = s.seasonUpdate end

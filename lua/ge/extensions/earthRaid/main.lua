@@ -2156,7 +2156,7 @@ end
 function M.onExtensionLoaded()
   pcall(guide.restoreBlueLine)
   pcall(function()
-    local n = require('earthRaid/props').purgeOrphans()
+    local n = require('earthRaid/props').purgeOrphans(true)
     if n > 0 then log('I', TAG, 'removed ' .. n .. ' leftover objects') end
   end)
   M.loadIndex()

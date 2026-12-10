@@ -129,6 +129,7 @@ end
 -- de unos 500 m alrededor del coche y el planificador evita las pistas estrechas, así que una ruta puesta en la salida con
 -- un punto cada 340 m se iba por otras calles (incluso cortadas). Durante el tramo la ruta se renueva sobre la marcha: un
 -- punto cada ROLL_STEP_M sobre el trazado para los próximos ~650 m, y se vuelve a poner cada ROLL_EVERY_M recorridos.
+M.BRIDGE_NEAR_M = 40          -- (10-dic) MARK:gps-bridge-exit
 M.ROLL_STEP_M = 10           -- un punto de la línea cada esto (7-dic: 15 → 10, sigue mejor las curvas de la carretera)
 M.ROLL_AHEAD_M = 650         -- la línea llega hasta aquí por delante del coche
 M.ROLL_EVERY_M = 250         -- y se rehace cada esto recorrido
@@ -246,6 +247,15 @@ local function linePoint(a, t, s)
   -- curvas que corta el trazado se generaba un camino por el campo y la línea se iba por él). MARK:gps-road-first
   if genC and pg.bridgeAt then
     local okB, br = pcall(pg.bridgeAt, t, s)
+    -- (10-dic, el usuario en el Shakedown de Umeå: «la línea verde se sale de la calzada que generamos tras el puente»)
+    -- a la salida de un puente el eje del camino generado vuelve al trazado poco a poco (BRIDGE_SHIFT_M) y la línea se
+    -- pegaba a una carretera del juego cercana: hasta BRIDGE_NEAR_M del puente manda el camino generado. MARK:gps-bridge-exit
+    if okB and not br then
+      for _, ds in ipairs({ -M.BRIDGE_NEAR_M, M.BRIDGE_NEAR_M, -M.BRIDGE_NEAR_M / 2, M.BRIDGE_NEAR_M / 2 }) do
+        local okN, nb = pcall(pg.bridgeAt, t, math.max(0, math.min(t.total, s + ds)))
+        if okN and nb then br = true break end
+      end
+    end
     if okB and br then return genC end
   end
   local x, y = geo.at(t, s)

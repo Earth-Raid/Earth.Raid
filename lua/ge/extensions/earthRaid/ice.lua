@@ -27,6 +27,7 @@ M.FLAG_SHAPE = '/art/shapes/race/ut_race_mesh_barricade_.DAE'
 M.FLAG_LEN = 12
 M.FLAG_STEP, M.FLAG_SIDE = 14, 6.0
 M.RECHECK_S = 4
+M.KEEP_NEAR_M = 70   -- (10-dic) MARK:ice-keep-near-car
 M.BUILD_R = 500      -- solo se hiela alrededor del coche (el resto, al acercarse)
 M.LEVEL_R = M.TILE * 1.5   -- losas vecinas (también en diagonal)
 M.LEVEL_MAX = 0.5         -- diferencia máxima que se iguala (más: son aguas distintas, p. ej. un río que baja)
@@ -216,9 +217,14 @@ local function build()
   end
   -- y las ya puestas que, con el terreno ya cargado, resultan no estar sobre agua (orilla alta): fuera
   local removed = 0
+  -- (10-dic, el usuario: «el suelo que generamos a veces desaparece y el coche cae o da saltos») ni se quita ni se mueve
+  -- una losa con el coche encima o cerca: el terreno de Earth recién cargado da alturas que cambian. MARK:ice-keep-near-car
+  local pv = be:getPlayerVehicle(0)
+  local cp = pv and pv:getPosition()
+  local function nearCar(p) return cp and (p.x - cp.x) ^ 2 + (p.y - cp.y) ^ 2 < M.KEEP_NEAR_M ^ 2 end
   for key, o in pairs(slabs) do
     local okP, pos = pcall(function() return o:getPosition() end)
-    if okP and pos then
+    if okP and pos and not nearCar(pos) then
       local water, unknown = false, false
       for _, of in ipairs({ { 0, 0 }, { -0.4, -0.4 }, { 0.4, -0.4 }, { 0.4, 0.4 }, { -0.4, 0.4 } }) do
         local x, y = pos.x + of[1] * T, pos.y + of[2] * T
@@ -246,7 +252,7 @@ local function build()
       end
     end
     for _, a in ipairs(list) do
-      if math.abs(a.z - a.p.z) > 0.001 then pcall(function() a.o:setPosition(vec3(a.p.x, a.p.y, a.z)) end) end
+      if math.abs(a.z - a.p.z) > 0.001 and not nearCar(a.p) then pcall(function() a.o:setPosition(vec3(a.p.x, a.p.y, a.z)) end) end
     end
     pcall(function() be:reloadStaticCollision(false) end)
     -- (27-nov, el usuario: «la meta no la he visto») lo que ya estaba puesto sobre el agua (la meta del shakedown cae en el

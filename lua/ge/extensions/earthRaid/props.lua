@@ -191,7 +191,13 @@ end
 
 -- Objetos del addon que siguen en la escena sin que este módulo los lleve (de una recarga del addon con un tramo
 -- montado): fuera, o se duplican al montar de nuevo
-function M.purgeOrphans()
+-- (10-dic, el usuario: «el suelo que generamos a veces desaparece y el coche cae bajo el suelo o da saltos») al empezar
+-- un tramo encima de otro (reinicio) esto borraba también lo de los otros módulos que empieza por earthRaid_: losas de
+-- hielo, puentes y rampas, caminos de tierra, rodadas... y esos módulos seguían creyendo que estaban puestos. Ahora, salvo
+-- con all (recarga del addon), solo se borra lo que es de este módulo (su tipo de objeto). MARK:purge-props-only
+M.FOREIGN = { ice = true, iceflag = true, bridge = true, bridgeramp = true, dirtroad = true, ruts = true,
+  obrasPlate = true, jumpArch = true, confetti = true }
+function M.purgeOrphans(all)
   local mine = {}
   for _, it in ipairs(items) do if it.obj then pcall(function() mine[it.obj:getName()] = true end) end end
   for _, l in pairs(M._spare or {}) do
@@ -200,7 +206,9 @@ function M.purgeOrphans()
   local n = 0
   for _, cls in ipairs({ 'TSStatic', 'Prefab', 'DecalRoad', 'SFXEmitter', 'PointLight' }) do
     for _, name in ipairs(scenetree.findClassObjects(cls) or {}) do
-      if tostring(name):find('^earthRaid_') and not mine[name] then
+      local kind = tostring(name):match('^earthRaid_([%w]+)_')
+      local ours = all or (kind and (kind == 'line' or M.SHAPES[kind] or M.PREFABS[kind]) and not M.FOREIGN[kind])
+      if tostring(name):find('^earthRaid_') and not mine[name] and ours then
         local o = scenetree.findObject(name)
         if o then pcall(function() if o.unload then o:unload() end o:delete() end) n = n + 1 end
       end

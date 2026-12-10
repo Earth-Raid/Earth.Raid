@@ -729,7 +729,23 @@ local function roadAt(j)
   if not (x and y) then return false end
   local z = core_terrain.getTerrainHeight(vec3(x, y, 0)) or 0
   local n1, n2, d = map.findClosestRoad(vec3(x, y, z))
-  if not (n1 and d and d < M.JOB_ROAD_M) then j.seen = nil return false end
+  if not (n1 and d and d < M.JOB_ROAD_M) then
+    -- (10-dic, Shakedown de Umeå: la meta cae en el lago helado, sin carretera del grafo a 30 m: su trabajo no se hacía
+    -- nunca y no había meta ni vallas) donde el tramo va por un camino generado o por el hielo, vale eso. MARK:jobs-on-generated
+    local okG, gen = pcall(function()
+      local ice = package.loaded['earthRaid/ice']
+      if ice and ice.topAt and ice.topAt(x, y) then return true end
+      local pg = package.loaded['earthRaid/pathgen']
+      return pg and pg.centerAt and j.at and M._t and pg.centerAt(M._t, math.max(0, math.min(M._t.total, j.at))) ~= nil
+    end)
+    if okG and gen then
+      local now = os.clockhp()
+      if not j.seen or j.seen.key ~= 'gen' then j.seen = { key = 'gen', d = 0, t = now } return false end
+      return now - j.seen.t >= M.GRAPH_STABLE_S
+    end
+    j.seen = nil
+    return false
+  end
   local key = tostring(n1) .. '|' .. tostring(n2)
   local now = os.clockhp()
   if not j.seen or j.seen.key ~= key or math.abs(j.seen.d - d) > 0.5 then j.seen = { key = key, d = d, t = now } return false end
@@ -2035,6 +2051,11 @@ local function edgeFences(t, from, to, sideSign, eopts)
       return 'skip'
     end
     local why = not (eopts and eopts.brink) and noFenceNeeded(cx, cy, z) or nil
+    -- (10-dic, el usuario en el Shakedown de Umeå: «había que perimetrar la calzada en zonas de peligro con vallas de red
+    -- naranjas, para ayudar a identificar la dirección del tramo»; medido: 200 piezas quitadas por terreno llano y solo 9
+    -- mallas en todo el tramo) la malla naranja marca la dirección de la curva peligrosa: va aunque fuera no haya caída.
+    -- Las barreras rojas y blancas siguen solo donde hay caída; junto a quitamiedos o muro, nada. MARK:mesh-marks-direction
+    if why == 'flat' and kind == 'meshBarricade' then why = nil end
     if why then
       M.noNeed = M.noNeed or {}
       M.noNeed[why] = (M.noNeed[why] or 0) + 1
