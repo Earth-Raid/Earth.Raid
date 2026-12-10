@@ -485,7 +485,9 @@ end
 -- dispersión 0,74 (la luz que se dispersa es el 8 %). Con dispersión ≈ 0,9 × extinción y la extinción a lo sumo
 -- SKY_EXT_MAX vuelve la luz del día (comprobado en Mónaco). Se mira cada SKY_CHECK_S y solo se escribe si hace falta.
 -- MARK:sky-mie-absorb
-M.SKY_CHECK_S, M.SKY_EXT_MAX, M.SKY_ALBEDO = 2, 1.2, 0.9
+-- (10-dic, 21 h, el usuario en Córdoba: «veo el cielo muy nublado»; con 1,2 el cielo de un día despejado salía blanco
+-- lechoso; con 0,35 sale azul) MARK:sky-mie-absorb
+M.SKY_CHECK_S, M.SKY_EXT_MAX, M.SKY_ALBEDO = 2, 0.35, 0.9
 M.skyGuardOn = true
 local skyT = 0
 local function vec3of(str)
