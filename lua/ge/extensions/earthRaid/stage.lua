@@ -1417,6 +1417,7 @@ function M.start(ev, st, info)
   M.last = { t = t, notes = opt.arrows and S.notes or {}, hazards = opt.cautions and hazards or {}, splitAt = splitAt,
     surface = S.surface, eventId = S.eventId, stageId = S.stageId, ambience = opt.ambience, closures = opt.closures,
     reversed = st.reverse == true, circuit = S.circuitMode == true, st = st }
+  pcall(M.replaySave, M.last)   -- MARK:replay-store
   pcall(function() require('earthRaid/userlayout').build(t, st) end)   -- MARK:user-layout
   if okB and startObj then startclock.setClock(startObj) end
   M.collision()
@@ -1520,6 +1521,7 @@ function M.stop(keepTraffic, recycle)
   end) end
   if not recycle then guide.release() end
   if S then
+    pcall(M.replayRunEnd)   -- MARK:replay-store
     S = nil
     if not recycle then winter.disable() end
     clearScreen()
@@ -1850,34 +1852,102 @@ local function replayCar()
   local v = be:getPlayerVehicle(0)
   return v and v:getPosition()
 end
-local rpSkip = nil
-function M.replayBegin()
-  local L = M.last
-  if RP or S or not (L and L.t) then return false end
-  local t = L.t
-  -- solo si la repetición es de ese tramo: el coche de la repetición, a menos de REPLAY_NEAR_M del trazado
-  local file = core_replay and core_replay.getLoadedFile and core_replay.getLoadedFile()
-  if rpSkip and rpSkip == file then return false end
-  do
-    local a0, c0 = api(), replayCar()
-    if not (a0 and c0) then return false end
-    local la, lo = a0.toGeo(c0.x, c0.y, c0.z)
-    if not la then return false end
-    local lx, ly = geo.toLocal(t, la, lo)
-    local _, off = geo.project(t, lx, ly, 1, 0, #t.pts)
-    local near = off and off < M.REPLAY_NEAR_M
-    if not near and t.before and t.before.pts then
-      local bx, by = geo.toLocal(t.before, la, lo)
-      local _, offB = geo.project(t.before, bx, by, 1, 0, #t.before.pts)
-      near = offB and offB < M.REPLAY_NEAR_M
-    end
-    if not near then
-      rpSkip = file
-      log('I', TAG, 'replay: not of the last stage (' .. tostring(L.stageId) .. '), no dressing')
-      return false
+-- NORMA (10-dic, el usuario: «lo suyo sería guardar las repeticiones con los objetos, para permitir a los jugadores
+-- guardar sus repeticiones»). Cada tramo que se corre deja sus datos de montaje en REPLAY_DIR (uno por tramo, el
+-- último) y un índice con la hora de empezar y de acabar. Al abrir cualquier repetición se busca su tramo: por la hora
+-- del nombre del archivo (el juego las llama AAAA-MM-DD_HH-MM-SS) y, si no casa (renombrada), probando los tramos más
+-- recientes; vale el que tenga el coche de la repetición a menos de REPLAY_NEAR_M de su trazado. MARK:replay-store
+M.REPLAY_DIR = '/settings/earthRaid/replays/'
+M.REPLAY_INDEX_MAX = 300
+local function replayKey(L)
+  return (tostring(L.eventId) .. '__' .. tostring(L.stageId) .. (L.reversed and '_R' or '')):gsub('[^%w%-_]', '_')
+end
+local function replayIndex()
+  local ok, d = pcall(jsonReadFile, M.REPLAY_DIR .. 'index.json')
+  return (ok and type(d) == 'table' and type(d.runs) == 'table') and d or { runs = {} }
+end
+function M.replaySave(L)
+  if not (L and L.t) then return end
+  local key = replayKey(L)
+  local t = {}
+  for k, v in pairs(L.t) do if k ~= '_samp' then t[k] = v end end
+  local data = { t = t, notes = L.notes, hazards = L.hazards, splitAt = L.splitAt, surface = L.surface,
+    eventId = L.eventId, stageId = L.stageId, ambience = L.ambience, closures = L.closures, reversed = L.reversed,
+    circuit = L.circuit, saved = os.time() }
+  jsonWriteFile(M.REPLAY_DIR .. key .. '.json', data, false)
+  local idx = replayIndex()
+  idx.runs[#idx.runs + 1] = { from = os.time(), key = key }
+  while #idx.runs > M.REPLAY_INDEX_MAX do table.remove(idx.runs, 1) end
+  jsonWriteFile(M.REPLAY_DIR .. 'index.json', idx, false)
+  L.key = key
+end
+function M.replayRunEnd()
+  if not (M.last and M.last.key) then return end
+  local idx = replayIndex()
+  local r = idx.runs[#idx.runs]
+  if r and r.key == M.last.key and not r.to then r.to = os.time() jsonWriteFile(M.REPLAY_DIR .. 'index.json', idx, false) end
+end
+local function replayLoad(key)
+  local ok, d = pcall(jsonReadFile, M.REPLAY_DIR .. key .. '.json')
+  if not (ok and type(d) == 'table' and type(d.t) == 'table' and type(d.t.pts) == 'table') then return nil end
+  d.key = key
+  return d
+end
+-- los candidatos, del más probable al menos: el de la hora del archivo, el último corrido, los más recientes
+local function replayCandidates(file)
+  local out, seen = {}, {}
+  local function add(L) if L and L.t and not seen[L.key or L] then seen[L.key or L] = true out[#out + 1] = L end end
+  local idx = replayIndex()
+  local y, mo, d, h, mi, se = tostring(file or ''):match('(%d%d%d%d)%-(%d%d)%-(%d%d)_(%d%d)%-(%d%d)%-(%d%d)')
+  if y then
+    local rt = os.time({ year = tonumber(y), month = tonumber(mo), day = tonumber(d), hour = tonumber(h), min = tonumber(mi), sec = tonumber(se) })
+    for k = #idx.runs, 1, -1 do
+      local r = idx.runs[k]
+      if rt >= (r.from or 0) - 180 and rt <= (r.to or (r.from or 0) + 3600) + 60 then add(replayLoad(r.key)) break end
     end
   end
+  if M.last then M.last.key = M.last.key or replayKey(M.last) add(M.last) end
+  local n = 0
+  for k = #idx.runs, 1, -1 do
+    if n >= 12 then break end
+    local key = idx.runs[k].key
+    if not seen[key] then n = n + 1 add(replayLoad(key)) end
+  end
+  return out
+end
+local function replayNear(t, la, lo)
+  local lx, ly = geo.toLocal(t, la, lo)
+  local _, off = geo.project(t, lx, ly, 1, 0, #t.pts)
+  if off and off < M.REPLAY_NEAR_M then return true end
+  if t.before and t.before.pts then
+    local bx, by = geo.toLocal(t.before, la, lo)
+    local _, offB = geo.project(t.before, bx, by, 1, 0, #t.before.pts)
+    if offB and offB < M.REPLAY_NEAR_M then return true end
+  end
+  return false
+end
+
+local rpSkip = nil
+function M.replayBegin()
+  if RP or S then return false end
+  local file = core_replay and core_replay.getLoadedFile and core_replay.getLoadedFile()
+  if rpSkip and rpSkip == file then return false end
+  local a0, c0 = api(), replayCar()
+  if not (a0 and c0) then return false end
+  local la0, lo0 = a0.toGeo(c0.x, c0.y, c0.z)
+  if not la0 then return false end
+  local L
+  for _, cand in ipairs(replayCandidates(file)) do
+    local okN, near = pcall(replayNear, cand.t, la0, lo0)
+    if okN and near then L = cand break end
+  end
+  if not L then
+    rpSkip = file
+    log('I', TAG, 'replay: no Earth.Raid stage here, no dressing')
+    return false
+  end
   rpSkip = nil
+  local t = L.t
   RP = { t = t, along = 0, dressT = 0, collT = 0 }
   dressing.resetJobs()
   pcall(function() dressing.resetClosures() end)
