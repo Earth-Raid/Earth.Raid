@@ -2787,7 +2787,12 @@ function M.onUpdate(dtReal, dtSim)
   -- y el guardián sumaba sanciones (+160 s en 40 s de repetición): tramo, rally y guardián se congelan mientras dura.
   do
     local okR, rs = pcall(function() return core_replay and core_replay.getState() end)
+    local wasReplay = S.replay
     S.replay = okR and rs == 'playback' or nil
+    -- (10-dic, el usuario: «¿puedes quitar la ventana de tramo terminado durante la repetición para ver los objetos?») el
+    -- HUD del mod (tramo terminado, crono) se oculta mientras dura la repetición y vuelve al salir. MARK:replay-hud
+    if S.replay and not wasReplay then pcall(guihooks.trigger, 'EarthRaidHud', { phase = 'idle' }) end
+    if wasReplay and not S.replay then pcall(stage.sendHud) end
     -- (10-dic) el montaje del último tramo, mientras se ve su repetición. MARK:replay-dressing
     if S.replay then
       if not stage.replayActive() then pcall(stage.replayBegin) end
