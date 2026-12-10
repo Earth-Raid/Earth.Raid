@@ -32,7 +32,9 @@ function M.scan(t, from)
   local a1 = math.min(t.total, from + M.AHEAD_M)
   for d = a0, a1, M.STEP_M do
     local h = heightAt(t, d)
-    if not h then return {} end
+    -- (10-dic) un punto sin terreno cargado cortaba toda la mirada (se devolvía vacío y en el Shakedown no salía ninguna
+    -- cresta antes del km 1,9): se mira hasta donde haya terreno. MARK:relief-partial
+    if not h then break end
     hs[#hs + 1] = { d = d, h = h }
   end
   local k = math.floor(M.BASE_M / M.STEP_M)

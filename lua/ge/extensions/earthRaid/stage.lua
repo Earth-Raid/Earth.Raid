@@ -1844,15 +1844,40 @@ function M.collision() pcall(function() be:reloadStaticCollision(false) end) end
 -- repetición del último tramo corrido, sin tramo en marcha, se vuelve a montar alrededor del coche de la repetición (los
 -- mismos trabajos, por cercanía, sin cronómetro ni guardián) y se quita al salir de la repetición. MARK:replay-dressing
 local RP = nil
+M.REPLAY_NEAR_M = 400
 function M.replayActive() return RP ~= nil end
 local function replayCar()
   local v = be:getPlayerVehicle(0)
   return v and v:getPosition()
 end
+local rpSkip = nil
 function M.replayBegin()
   local L = M.last
   if RP or S or not (L and L.t) then return false end
   local t = L.t
+  -- solo si la repetición es de ese tramo: el coche de la repetición, a menos de REPLAY_NEAR_M del trazado
+  local file = core_replay and core_replay.getLoadedFile and core_replay.getLoadedFile()
+  if rpSkip and rpSkip == file then return false end
+  do
+    local a0, c0 = api(), replayCar()
+    if not (a0 and c0) then return false end
+    local la, lo = a0.toGeo(c0.x, c0.y, c0.z)
+    if not la then return false end
+    local lx, ly = geo.toLocal(t, la, lo)
+    local _, off = geo.project(t, lx, ly, 1, 0, #t.pts)
+    local near = off and off < M.REPLAY_NEAR_M
+    if not near and t.before and t.before.pts then
+      local bx, by = geo.toLocal(t.before, la, lo)
+      local _, offB = geo.project(t.before, bx, by, 1, 0, #t.before.pts)
+      near = offB and offB < M.REPLAY_NEAR_M
+    end
+    if not near then
+      rpSkip = file
+      log('I', TAG, 'replay: not of the last stage (' .. tostring(L.stageId) .. '), no dressing')
+      return false
+    end
+  end
+  rpSkip = nil
   RP = { t = t, along = 0, dressT = 0, collT = 0 }
   dressing.resetJobs()
   pcall(function() dressing.resetClosures() end)

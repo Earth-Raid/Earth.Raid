@@ -1275,7 +1275,7 @@ function nets(S, sec)
         lastS = p.s
         for _, sg in ipairs({ 1, -1 }) do
           local x, y = p.x + p.nx * M.NET_SIDE_M * sg, p.y + p.ny * M.NET_SIDE_M * sg
-          local z = th(x, y) or p.th
+          local z = th(x, y) or p.th or p.h or p.z or 0   -- (siempre un número: vec3 con nil daba error)
           local onRoad = false
           for _, q in ipairs({ { x, y }, { x + dx * 5, y + dy * 5 }, { x - dx * 5, y - dy * 5 } }) do
             local okR, n1, _, dd = pcall(props.nearestRoad, q[1], q[2], z, 6)
