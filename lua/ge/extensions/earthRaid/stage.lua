@@ -1995,6 +1995,50 @@ function M.replayEnd()
   pcall(winter.disable)
   log('I', TAG, 'replay: dressing removed')
 end
+-- (10-dic, el usuario: «en la repetición deberíamos ver los máximos árboles y detalles del mundo posibles» y «que los
+-- objetos se vean bien colocados») con el montaje del tramo aún puesto (el truco de rodaje), mientras dura la repetición:
+-- 1) calidad de BeamNG.Earth subida (árboles, distancias de árboles, hierba, edificios y objetos) y devuelta al salir;
+--    la de antes se guarda en un archivo por si el juego se cierra en mitad y se devuelve al cargar el mod;
+-- 2) los objetos se recolocan en altura según carga el terreno (solo altura: el terreno no se toca, MARK:replay-no-terrain).
+-- MARK:replay-look
+M.REPLAY_LOOK = { trees = 'high', treeDistance = 'far', grassDistance = 'far', buildingDistance = 'far', propDistance = 'far' }
+M.REPLAY_LOOK_FILE = '/settings/earthRaid/replay_quality.json'
+local lookOn = false
+local function earthSettings() return extensions and extensions.beamngEarth_settings end
+function M.replayLookRestore()
+  if not FS:fileExists(M.REPLAY_LOOK_FILE) then return false end
+  local saved = jsonReadFile(M.REPLAY_LOOK_FILE)
+  local s = earthSettings()
+  if not (saved and s and s.set) then return false end
+  for k, v in pairs(saved) do pcall(s.set, k, v) end
+  FS:removeFile(M.REPLAY_LOOK_FILE)
+  log('I', TAG, 'replay look: Earth quality restored')
+  return true
+end
+function M.replayLook(on, dt)
+  if on then
+    if not lookOn then
+      lookOn = true
+      local s = earthSettings()
+      if s and s.get and s.set and not FS:fileExists(M.REPLAY_LOOK_FILE) then
+        local saved, any = {}, false
+        for k, v in pairs(M.REPLAY_LOOK) do
+          local cur = s.get(k)
+          if cur ~= nil and cur ~= v then saved[k] = cur any = true end
+        end
+        if any then
+          jsonWriteFile(M.REPLAY_LOOK_FILE, saved, false)
+          for k in pairs(saved) do pcall(s.set, k, M.REPLAY_LOOK[k]) end
+          log('I', TAG, 'replay look: Earth quality raised for the replay')
+        end
+      end
+    end
+    if props.count() > 0 then pcall(reground, dt or 0, true) end
+  elseif lookOn then
+    lookOn = false
+    pcall(M.replayLookRestore)
+  end
+end
 function M.replayTick(dt)
   if not RP then return end
   dt = dt or 0

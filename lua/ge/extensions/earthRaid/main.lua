@@ -2157,6 +2157,7 @@ function M.onExtensionLoaded()
   pcall(guide.restoreBlueLine)
   pcall(function()
     local n = require('earthRaid/props').purgeOrphans(true)
+    pcall(function() require('earthRaid/stage').replayLookRestore() end)   -- MARK:replay-look (cierre en mitad)
     if n > 0 then log('I', TAG, 'removed ' .. n .. ' leftover objects') end
   end)
   M.loadIndex()
@@ -2797,10 +2798,12 @@ function M.onUpdate(dtReal, dtSim)
     if S.replay then
       if not stage.replayActive() then pcall(stage.replayBegin) end
       pcall(stage.replayTick, dtReal)
+      if not stage.replayActive() then pcall(stage.replayLook, true, dtReal) end   -- MARK:replay-look
       return
     elseif stage.replayActive() then
       pcall(stage.replayEnd)
     end
+    if wasReplay and not S.replay then pcall(stage.replayLook, false) end
   end
   loadPriority(loader.active())
   loadMute(loader.active())

@@ -2600,6 +2600,49 @@ function M.junctionCorridor(t, along)
 end
 
 M.USER_CLOSED_M = 20
+-- (10-dic, Córdoba SS4, pueblo de Espiel: 6 de 22 cruces sin cortar y el usuario no sabía por dónde tirar) MARK:town-closures
+-- 1) el nodo del cruce vale hasta a 10 m del trazado (en el pueblo el KMZ va hasta 9 m desplazado; antes 8);
+-- 2) si una calle va «hacia fuera» se mide 30 m calle adentro siguiendo el grafo, no en el nodo vecino: en el pueblo los
+--    nodos están a 5-15 m y el vecino aún quedaba a menos de 12 m del trazado (se daba por la propia carretera del tramo);
+-- 3) una calle que no se pudo cortar se vuelve a probar en los repasos siguientes (antes quedaba como hecha para siempre);
+-- 4) en un cruce donde el tramo gira y no hay calle que siga recto, flecha de dirección igualmente (antes solo con calle recta).
+M.JUNCTION_LAT_M = 10
+M.SIDE_PROBE_M = 30
+M.TAPE_TRIES = 6
+M.tapeTries = {}
+local function sideProbe(m, a, t, nodeName, firstName)
+  -- sigue la calle desde firstName alejándose de nodeName; devuelve el punto (local) a ~SIDE_PROBE_M y el largo recorrido
+  local prev, cur, len = nodeName, firstName, 0
+  local nodes = m.nodes
+  local p0 = nodes[nodeName] and nodes[nodeName].pos
+  for _ = 1, 12 do
+    local cn, pn = nodes[cur], nodes[prev]
+    if not (cn and pn) then break end
+    len = len + math.sqrt((cn.pos.x - pn.pos.x) ^ 2 + (cn.pos.y - pn.pos.y) ^ 2)
+    if len >= M.SIDE_PROBE_M then break end
+    local dx, dy = cn.pos.x - pn.pos.x, cn.pos.y - pn.pos.y
+    local best, bd = nil, 0.3
+    for o in pairs(props.neighbors(cur)) do
+      local on = nodes[o]
+      if on and o ~= prev and o ~= nodeName then
+        local ex, ey = on.pos.x - cn.pos.x, on.pos.y - cn.pos.y
+        local el, dl = math.sqrt(ex * ex + ey * ey), math.sqrt(dx * dx + dy * dy)
+        if el > 0.1 and dl > 0.1 then
+          local dot = (ex * dx + ey * dy) / (el * dl)
+          if dot > bd then best, bd = o, dot end
+        end
+      end
+    end
+    if not best then break end
+    prev, cur = cur, best
+  end
+  local cn = nodes[cur]
+  if not cn then return nil end
+  local la, lo = a.toGeo(cn.pos.x, cn.pos.y, cn.pos.z)
+  if not la then return nil end
+  local x, y = geo.toLocal(t, la, lo)
+  return x, y, len
+end
 local function userClosedNear(a, x, y)
   for _, it in ipairs(props.all()) do
     if it.userLayout and it.closure and it.lat then
@@ -2645,7 +2688,7 @@ function M.closures(t, from, to)
       -- (8-dic, Montecarlo SS15: el trazado de rally-maps iba a más de 8 m del cruce y no se cortó ni se puso la zona de
       -- escape) también los nodos a menos de 25 m del trazado si están a menos de 8 m de la línea de guía, que va por el
       -- eje de la carretera. MARK:closures-snapped
-      local nearLine = lateral < 8
+      local nearLine = lateral < M.JUNCTION_LAT_M
       if not nearLine and lateral < 25 then
         pcall(function()
           local g = package.loaded['earthRaid/guide']
@@ -2801,6 +2844,32 @@ function M.closures(t, from, to)
             end
           end
         end
+        -- MARK:town-closures (4): el tramo gira en el cruce y no hay calle que siga recto: cartel de dirección enfrente de
+        -- quien llega (en la prolongación de su calle, fuera de la calzada), para que se vea por dónde se gira
+        if fwdXY and backXY and not doneKeys['arrow|' .. canon] then
+          local ix, iy = nx - backXY[1], ny - backXY[2]
+          local fx, fy = fwdXY[1] - nx, fwdXY[2] - ny
+          local il, fl = math.sqrt(ix * ix + iy * iy), math.sqrt(fx * fx + fy * fy)
+          if il > 0.5 and fl > 0.5 then
+            ix, iy, fx, fy = ix / il, iy / il, fx / fl, fy / fl
+            if ix * fx + iy * fy < 0.8 then
+              local right = (ix * fy - iy * fx) < 0
+              local r0 = (node.radius or 3)
+              for _, dd in ipairs({ r0 + 2.5, r0 + 4, r0 + 6, r0 + 8.5 }) do
+                local qx, qy = nx + ix * dd, ny + iy * dd
+                local _, qLat = geo.project(t, qx, qy, 1, 0, #t.pts)
+                if qLat > 3 then
+                  local al, ao = offRoad('cornerR', geo.toGeo(t, qx, qy))
+                  if al then
+                    local itA = props.add(right and 'cornerR' or 'cornerL', al, ao, ix, iy, -90, { scale = M.ESCAPE_ARROW_SCALE })
+                    if itA then itA.roadOk = true itA.closure = true doneKeys['arrow|' .. canon] = true end
+                    break
+                  end
+                end
+              end
+            end
+          end
+        end
         -- (los cortes con cinta tienen un tope por tramo; las flechas y zonas de escape de arriba, no)
         if tapeCount >= M.TAPE_MAX then goto nextNode end
         for other in pairs(NB) do
@@ -2812,6 +2881,18 @@ function M.closures(t, from, to)
             local olat, olon = a.toGeo(on.pos.x, on.pos.y, on.pos.z)
             local ox, oy = geo.toLocal(t, olat, olon)
             local _, oLat = geo.project(t, ox, oy, i, 20, 20)
+            -- MARK:town-closures (2): la calle medida 30 m adentro
+            local probeLen, leaves = nil, false
+            do
+              local okP, px0, py0, pl0 = pcall(sideProbe, m, a, t, name, other)
+              if okP and px0 then
+                local _, pLat = geo.project(t, px0, py0, 1, 0, #t.pts)
+                if pLat > 12 and pl0 > 8 then
+                  leaves = true
+                  if oLat <= 12 then oLat, probeLen = pLat, pl0 end
+                end
+              end
+            end
             -- (22-nov, el usuario: "el acceso a la línea de salida está cortado con una cinta"): la calle de llegada al
             -- tramo (el enlace t.before hasta el TC1) nunca se corta
             local onApproach = false
@@ -2821,7 +2902,7 @@ function M.closures(t, from, to)
               onApproach = dB < 10
             end
             -- el tramo pasa por esta calle en otra pasada (cruce por el que se pasa dos veces): sin cinta
-            if not onApproach then
+            if not onApproach and not leaves then
               local ex0, ey0 = ox - nx, oy - ny
               local l0 = math.sqrt(ex0 * ex0 + ey0 * ey0)
               if l0 > 0.5 then
@@ -2835,8 +2916,11 @@ function M.closures(t, from, to)
               -- la calle que sale: dirección (ex, ey) desde el cruce
               local ex, ey = ox - nx, oy - ny
               local l = math.sqrt(ex * ex + ey * ey)
+              -- (town-closures) con la sonda, el largo útil de la calle es el recorrido, no el del primer tramo del grafo
+              if probeLen then l = math.max(l, math.min(probeLen, 26)) end
               if l > 4 then
-                ex, ey = ex / l, ey / l
+                local el = math.sqrt(ex * ex + ey * ey)
+                ex, ey = ex / el, ey / el
                 -- la cinta a lo ancho de la lateral (6, 8 o 10 m según su anchura)
                 local rw = on.radius or node.radius or 3
                 -- NORMA (22-nov, el usuario: "la cinta no corta la calle; ponla en la boca, horizontal, y justo detrás las vallas
@@ -2920,6 +3004,11 @@ function M.closures(t, from, to)
                     n, tapeCount, placed = n + 1, tapeCount + 1, true
                   end
                   d = d + 0.5
+                end
+                -- MARK:town-closures (3): sin sitio esta vez, se vuelve a probar en el siguiente repaso (hasta TAPE_TRIES)
+                if not placed then
+                  M.tapeTries[key] = (M.tapeTries[key] or 0) + 1
+                  if M.tapeTries[key] < M.TAPE_TRIES then done[key] = nil end
                 end
               end
             end
