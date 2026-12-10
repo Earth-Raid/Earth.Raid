@@ -28,6 +28,15 @@ M.FLAG_LEN = 12
 M.FLAG_STEP, M.FLAG_SIDE = 14, 6.0
 M.RECHECK_S = 4
 M.KEEP_NEAR_M = 70   -- (10-dic) MARK:ice-keep-near-car
+-- (10-dic, segunda pasada del usuario: «me he caído al agua en la meta porque el hielo no estaba bien cargado») lejos
+-- del coche el terreno de Earth es el de baja resolución y da alturas que no son las del agua: las losas del camino se
+-- quitaban como «en tierra seca» (95 de golpe) y se volvían a poner. Las que están a menos de ROUTE_KEEP_M del trazado
+-- no se quitan nunca (si de verdad caen en tierra, quedan enterradas y no se ven). MARK:ice-route-keep
+M.ROUTE_KEEP_M = 50
+-- y las losas del trazado se recuerdan por tramo (lat/lon y altura): la próxima vez se ponen nada más empezar, sin
+-- esperar a que cargue el terreno de la zona (la meta del shakedown cae en el lago y salía 100 m antes de llegar).
+-- MARK:ice-cache
+M.CACHE_DIR = '/settings/earthRaid/icecache/'
 M.BUILD_R = 500      -- solo se hiela alrededor del coche (el resto, al acercarse)
 M.LEVEL_R = M.TILE * 1.5   -- losas vecinas (también en diagonal)
 M.LEVEL_MAX = 0.5         -- diferencia máxima que se iguala (más: son aguas distintas, p. ej. un río que baja)
@@ -42,6 +51,15 @@ local matsLoaded = false
 local serialF = 0
 
 -- superficie del agua que cubre (x, y) si el suelo z queda por debajo; nil si no hay agua
+local function onRoute(x, y, r)
+  if not road then return false end
+  local r2 = r * r
+  for k = 1, #road do local p = road[k] if (p[1] - x) ^ 2 + (p[2] - y) ^ 2 <= r2 then return true end end
+  return false
+end
+M.onRoute = onRoute
+local cacheId, cacheWant = nil, false
+
 local function surfaceAt(list, x, y, z)
   local best
   for _, w in ipairs(list or {}) do
@@ -225,7 +243,7 @@ local function build()
   local function nearCar(p) return cp and (p.x - cp.x) ^ 2 + (p.y - cp.y) ^ 2 < M.KEEP_NEAR_M ^ 2 end
   for key, o in pairs(slabs) do
     local okP, pos = pcall(function() return o:getPosition() end)
-    if okP and pos and not nearCar(pos) then
+    if okP and pos and not nearCar(pos) and not onRoute(pos.x, pos.y, M.ROUTE_KEEP_M) then
       local water, unknown = false, false
       for _, of in ipairs({ { 0, 0 }, { -0.4, -0.4 }, { 0.4, -0.4 }, { 0.4, 0.4 }, { -0.4, 0.4 } }) do
         local x, y = pos.x + of[1] * T, pos.y + of[2] * T
@@ -363,14 +381,59 @@ function M.topAt(x, y)
   return ok and p and p.z or nil
 end
 
+local function cachePath()
+  return cacheId and (M.CACHE_DIR .. cacheId:gsub('[^%w%-_]', '_') .. '.json') or nil
+end
+local function cacheLoad()
+  local f = cachePath()
+  local a = rawget(_G, 'beamngEarth_api')
+  if not (f and a and a.toGame and FS:fileExists(f)) then return 0 end
+  local ok, d = pcall(jsonReadFile, f)
+  if not (ok and type(d) == 'table' and type(d.slabs) == 'table') then return 0 end
+  local n = 0
+  for _, e in ipairs(d.slabs) do
+    local x, y = a.toGame(e[1], e[2], e[3])
+    if x and y then
+      local i, j = math.floor(x / M.TILE), math.floor(y / M.TILE)
+      local key = i .. '_' .. j
+      if not slabs[key] and addSlab(key, (i + 0.5) * M.TILE, (j + 0.5) * M.TILE, e[3]) then n = n + 1 end
+    end
+  end
+  if n > 0 then
+    pcall(function() be:reloadStaticCollision(false) end)
+    log('I', TAG, ('ice: %d slabs of the route from the cache'):format(n))
+  end
+  return n
+end
+local function cacheSave()
+  local f = cachePath()
+  local a = rawget(_G, 'beamngEarth_api')
+  if not (f and a and a.toGeo and road) then return end
+  local list = {}
+  for _, o in pairs(slabs) do
+    local okP, p = pcall(function() return o:getPosition() end)
+    if okP and p and onRoute(p.x, p.y, M.ICE_R + M.TILE) then
+      local la, lo = a.toGeo(p.x, p.y, p.z)
+      if la then list[#list + 1] = { la, lo, p.z } end
+    end
+  end
+  if #list > 0 then pcall(jsonWriteFile, f, { slabs = list, saved = os.time() }, false) end
+end
+
 function M.setRoad(pts)
   road = pts
   t = M.RECHECK_S
+  -- el tramo en curso (para la caché de losas). MARK:ice-cache
+  pcall(function()
+    local st = require('earthRaid/stage').state()
+    if st and st.stageId then cacheId = tostring(st.eventId or '') .. '__' .. tostring(st.stageId) cacheWant = true end
+  end)
 end
 
 local lastB = nil
 function M.update(dt)
   if not road then return end
+  if cacheWant then cacheWant = false pcall(cacheLoad) end   -- MARK:ice-cache
   t = t + (dt or 0)
   if t < M.RECHECK_S then return end
   t = 0
@@ -386,6 +449,7 @@ function M.update(dt)
 end
 
 function M.clear()
+  pcall(cacheSave)   -- MARK:ice-cache
   for _, f in ipairs(flags) do pcall(function() f.o:delete() end) end
   flags, flagDone = {}, {}
   local n = 0

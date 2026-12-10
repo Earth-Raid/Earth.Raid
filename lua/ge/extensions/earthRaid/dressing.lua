@@ -541,7 +541,14 @@ function M.edgeGuard(plat, plon)
                 it.roadOk, it.checks = nil, nil   -- (29-nov) MARK:edge-guard-recheck: que offRoad mire el sitio nuevo (cruces)
                 moved = moved + 1
               end
-            elseif M.WARN_FAR_HIDE[it.kind] and d >= r + M.BOARD_PULL_MAX_M and d2 < 300 * 300 then
+            elseif M.WARN_FAR_HIDE[it.kind] and d >= r + M.BOARD_PULL_MAX_M and d2 < 300 * 300
+              -- (10-dic) sobre el hielo o el camino generado no hay carretera del grafo: ahí el aviso es bueno. MARK:warn-far-generated
+              and not (function()
+                local ice = package.loaded['earthRaid/ice']
+                local pg = package.loaded['earthRaid/pathgen']
+                return (ice and ice.onRoute and ice.topAt and ice.topAt(q.x, q.y) ~= nil)
+                  or (pg and pg.hasCell and pg.hasCell(q.x, q.y))
+              end)() then
               -- (7-dic, auditoría de Finlandia SS19 y Monte-Carlo SS6) un aviso puesto sobre el eje del archivo donde este
               -- se aparta de la carretera queda a 20 m, en el campo: mejor sin aviso que un cartel perdido. MARK:warn-far-hide
               props.hide(it) hidden = hidden + 1
@@ -2380,6 +2387,42 @@ function M.crestCorner(t, nt, along)
   log('I', TAG, ('blind crest into a %s %s at %.0f m: %d signs'):format(tostring(g), tostring(nt.side), nt.at, n))
   return n
 end
+
+-- NORMA (10-dic, el usuario tras volcar en el Shakedown de Umeå, km 1,43, a 124 km/h: «no hay valla naranja a los lados
+-- del montículo y desde dentro del coche no se aprecia la caída; hay que delimitarla con vallas de red naranja»). En cada
+-- cresta, salto o badén que encuentra el relieve (stage.scanRelief), a cada lado donde el terreno de fuera cae más de
+-- CREST_DROP_M (en un salto, a los dos lados siempre): la malla naranja por el borde real, de CREST_BEFORE_M antes a
+-- CREST_AFTER_M después (y las barreras rojas y blancas solo donde la caída es de verdad, como en las curvas).
+-- MARK:crest-nets
+M.CREST_DROP_M, M.CREST_BEFORE_M, M.CREST_AFTER_M = 1.0, 25, 30
+M.CREST_MODS = { crest = true, bigCrest = true, jump = true, bigJump = true, dip = true }
+local crestDone = {}
+function M.crestNets(t, at, mod)
+  if not (t and at and M.CREST_MODS[mod]) then return 0 end
+  local key = tostring(t) .. ':' .. math.floor(at / 30)
+  if crestDone[key] then return 0 end
+  crestDone[key] = true
+  local both = mod == 'jump' or mod == 'bigJump'
+  local n = 0
+  for _, sg in ipairs({ 1, -1 }) do
+    local hw = hwAt(t, at)
+    local drop = math.max(dropOutside(t, at, sg * (hw + 6)), dropOutside(t, at + 15, sg * (hw + 6)))
+    if both or drop >= M.CREST_DROP_M then
+      n = n + 1
+      local tries = 0
+      local function go()
+        if not edgeFences(t, math.max(0, at - M.CREST_BEFORE_M), math.min(t.total, at + M.CREST_AFTER_M), sg, nil) then
+          tries = tries + 1
+          if tries < 20 then M.later(at, go, t, 2.0) end
+        end
+      end
+      M.later(at, go, t, 0.5)
+    end
+  end
+  if n > 0 then log('I', TAG, ('%s at %.0f m: orange nets on %d side(s)'):format(tostring(mod), at, n)) end
+  return n
+end
+function M.resetCrests() crestDone = {} end
 
 -- avisos de peligro: 1 cartel (precaución), 2 (doble), 3 (dos pares) antes del peligro
 function M.cautions(t, hazards, hw)

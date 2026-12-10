@@ -573,7 +573,26 @@ local function startSkew(t, at)
   return false
 end
 
-local function validateStart(t, hasBefore, graphReady)
+-- (9-dic, Montecarlo SS15, segundo reinicio: «he aparecido mal posicionado y eso no puede pasar nunca») al reiniciar, el grafo
+-- de la salida aún no estaba cargado: 0 % en carretera y sin camino antes de la salida, y la salida se adelantó 490 m. Una
+-- salida que ya se vio en su carretera en esta partida o en otra se queda donde estaba (se apunta en START_MEMO_FILE), y una
+-- salida sin ninguna carretera cerca ni antes (0 %) no se mueve: es el grafo a medio cargar. MARK:start-memo
+M.START_MEMO_FILE = '/settings/earthRaid/start_ok.json'
+local startMemo
+local function memo()
+  if not startMemo then
+    startMemo = jsonReadFile(M.START_MEMO_FILE)
+    if type(startMemo) ~= 'table' then startMemo = {} end
+  end
+  return startMemo
+end
+local function memoOk(key)
+  if not key or memo()[key] then return end
+  startMemo[key] = true
+  pcall(jsonWriteFile, M.START_MEMO_FILE, startMemo, true)
+end
+
+local function validateStart(t, hasBefore, graphReady, key)
   local fr = onRoadFrac(t, 0, M.START_CHECK_M)
   -- nil: ninguna carretera del juego cerca. Si el grafo de la zona ya está cargado (viaje con carga), es que no la
   -- hay: se busca más adelante
@@ -582,6 +601,14 @@ local function validateStart(t, hasBefore, graphReady)
     if not graphReady then return 0, nil end
     fr = 0
   end
+  if fr < 0.8 and key and memo()[key] then
+    log('I', TAG, ('start: %.0f%% on a road now, but it was on its road before (graph still loading): kept'):format(fr * 100))
+    fr = 1
+  elseif fr == 0 and not hasBefore then
+    log('W', TAG, 'start: no road at the start nor before it (graph still loading): start kept')
+    return 0, nil
+  end
+  if fr >= 0.8 then memoOk(key) end
   local cut = 0
   -- (26-nov) si la propia salida está en una carretera del juego (a menos de AFTER_ROAD_M), no se adelanta: lo que falla más
   -- adelante suele ser grafo aún a medias (Canarias SS2 se adelantaba 330 m con la salida a 1 m de la carretera)
@@ -590,6 +617,7 @@ local function validateStart(t, hasBefore, graphReady)
     if f0 and f0 >= 1 then
       log('I', TAG, ('start: on a road at the line (%.0f%% of the first %d m): kept'):format(fr * 100, M.START_CHECK_M))
       fr = 1
+      memoOk(key)
     end
   end
   if fr < 0.8 then
@@ -948,7 +976,8 @@ function M.start(ev, st, info)
   local cutM, removed = 0, nil
   if not userCut and not t.startDir then
     local okV, c, r = pcall(validateStart, t, bp ~= nil and onRoadFrac(geo.track(bp), 0, dressing.TC_BEFORE_M) ~= nil
-      and (onRoadFrac(geo.track(bp), 0, dressing.TC_BEFORE_M) or 0) >= 0.8, info and info.graphReady)
+      and (onRoadFrac(geo.track(bp), 0, dressing.TC_BEFORE_M) or 0) >= 0.8, info and info.graphReady,
+      tostring(ev and ev.id) .. '/' .. tostring(st and st.id) .. (st and st.reverse and 'R' or ''))   -- MARK:start-memo
     if okV then cutM, removed = c or 0, r else log('W', TAG, 'validateStart: ' .. tostring(c)) end
   end
   if cutM > 0 then
@@ -1624,6 +1653,7 @@ local function scanRelief()
     local key = math.floor(r.at / 40)
     if not S.reliefSeen[key] then
       S.reliefSeen[key] = true
+      pcall(dressing.crestNets, S.track, r.at, r.mod)   -- MARK:crest-nets
       -- en una curva que aún no se ha dicho: "over crest"
       local merged = false
       for k = S.noteIdx, #S.notes do

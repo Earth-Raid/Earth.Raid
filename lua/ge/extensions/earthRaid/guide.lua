@@ -531,7 +531,16 @@ function M.hideNav(on) blueLine(not on) end
 function M.racingLine(on)
   -- (9-dic, el usuario: «si la activo ha de verse la azul, o la verde si está instalada; si la desactivo, ninguna de las
   -- dos») el ajuste es «línea de guía» sí o no: apagada no se ve ni la azul. MARK:guide-line-off
-  if not on then M.lineOff = true blueLine(false) return false end
+  -- (10-dic, el usuario: «he desactivado la línea verde y seguía viéndola») el ajuste solo se leía al empezar el tramo y,
+  -- al apagarla, la línea de carrera ya dibujada se quedaba. Ahora se aplica en marcha (tick) y al apagar se borra.
+  -- MARK:guide-line-live
+  M.appliedRL = on and true or false
+  if not on then
+    M.lineOff = true
+    if rl.on then rl.on, rl.wait = false, nil rlAction('clear') rlAction('tg_navFollow', false) end
+    blueLine(false)
+    return false
+  end
   M.lineOff = nil
   local ext = rlExt()
   if not (ext and ext.uiAction) then return false end
@@ -545,8 +554,21 @@ end
 
 function M.rlRefresh() if rl.on then rl.wait = M.RL_DELAY_S end end
 
+local rlLiveT = 0
 function M.tick(dt)
   if M.startLine and M.stopGeo then pcall(M.watchStop, dt) end   -- MARK:gps-to-start-own
+  if M.appliedRL ~= nil then   -- MARK:guide-line-live
+    rlLiveT = rlLiveT + (dt or 0)
+    if rlLiveT >= 1 then
+      rlLiveT = 0
+      local okS, st = pcall(function() return require('earthRaid/settings').get() end)
+      local want = okS and st and st.racingLine ~= false
+      if okS and want ~= M.appliedRL then
+        M.racingLine(want)
+        if want then M.rollAt = nil end
+      end
+    end
+  end
   if rl.wait then
     rl.wait = rl.wait - (dt or 0)
     if rl.wait <= 0 then
@@ -584,6 +606,7 @@ function M.release()
 end
 
 local function racingLineOff()
+  M.appliedRL = nil   -- MARK:guide-line-live
   if M.lineOff then M.lineOff = nil blueLine(true) end   -- MARK:guide-line-off: vuelve la azul al acabar el tramo
   if not rl.on then return end
   racingLineOffForce()

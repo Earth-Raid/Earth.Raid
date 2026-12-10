@@ -513,8 +513,38 @@ function M.skyGuard(dt)
 end
 
 -- Cada fotograma (barato si no hay nieve): bancos y vegetación que cargó tarde
+-- (9-dic noche, tanda BJ, rehecho el 10-dic: el arreglo se perdió al sincronizar winter.lua) BeamNG.Earth cambia el agarre
+-- en vivo con el tiempo real (beamngEarth/winter, «Frost, 0 °C»: el asfalto a 0,35/0,28 y tipo ICE al tercer reinicio en
+-- Montecarlo). En los tramos que no son de nieve se le fuerza 'dry' cada GRIP_EVERY_S y al terminar se le devuelve
+-- (force(nil)). Con el ajuste weather='real' fuera de online, no se toca. MARK:rally-grip
+M.GRIP_COND, M.GRIP_EVERY_S = 'dry', 5
+local gripT, gripOn = 0, false
+function M.gripTick(dt)
+  local stg = package.loaded['earthRaid/stage']
+  local st = stg and stg.state and stg.state()
+  local real = st and st.opt and st.opt.weather == 'real' and not st.session
+  local want = st ~= nil and st.phase ~= nil and tostring(st.surface or ''):lower() ~= 'snow' and not real
+  if not want and not gripOn then return end
+  local okW, ew = pcall(require, 'beamngEarth/winter')
+  if not (okW and ew and ew.force) then return end
+  if want then
+    gripT = gripT + (dt or 0)
+    if not gripOn or gripT >= M.GRIP_EVERY_S then
+      gripT = 0
+      if not gripOn then log('I', TAG, 'rally grip: road condition forced to ' .. M.GRIP_COND) end
+      gripOn = true
+      pcall(ew.force, M.GRIP_COND)
+    end
+  else
+    gripOn = false
+    pcall(ew.force, nil)
+    log('I', TAG, 'rally grip: road condition back to BeamNG.Earth')
+  end
+end
+
 function M.update(dt)
   pcall(M.skyGuard, dt)   -- MARK:sky-mie-absorb
+  pcall(M.gripTick, dt)   -- MARK:rally-grip
   if not saved then return end
   pcall(ice.update, dt)
   vegT = vegT + (dt or 0)
