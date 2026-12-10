@@ -2788,7 +2788,14 @@ function M.onUpdate(dtReal, dtSim)
   do
     local okR, rs = pcall(function() return core_replay and core_replay.getState() end)
     S.replay = okR and rs == 'playback' or nil
-    if S.replay then return end
+    -- (10-dic) el montaje del último tramo, mientras se ve su repetición. MARK:replay-dressing
+    if S.replay then
+      if not stage.replayActive() then pcall(stage.replayBegin) end
+      pcall(stage.replayTick, dtReal)
+      return
+    elseif stage.replayActive() then
+      pcall(stage.replayEnd)
+    end
   end
   loadPriority(loader.active())
   loadMute(loader.active())

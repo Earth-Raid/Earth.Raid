@@ -1413,6 +1413,10 @@ function M.start(ev, st, info)
       end,
       onStartClock = function(obj) startclock.setClock(obj) M.refreshLine() end })
   S.dressT = 0
+  -- lo necesario para volver a montar este tramo al ver su repetición (MARK:replay-dressing)
+  M.last = { t = t, notes = opt.arrows and S.notes or {}, hazards = opt.cautions and hazards or {}, splitAt = splitAt,
+    surface = S.surface, eventId = S.eventId, stageId = S.stageId, ambience = opt.ambience, closures = opt.closures,
+    reversed = st.reverse == true, circuit = S.circuitMode == true, st = st }
   pcall(function() require('earthRaid/userlayout').build(t, st) end)   -- MARK:user-layout
   if okB and startObj then startclock.setClock(startObj) end
   M.collision()
@@ -1832,6 +1836,94 @@ end
 
 -- los objetos nuevos chocan cuando el juego rehace la colisión estática
 function M.collision() pcall(function() be:reloadStaticCollision(false) end) end
+
+-- ---- repetición: el montaje del último tramo --------------------------------------------------------------------------
+-- NORMA (10-dic, el usuario: «si vamos a hacer tomas desde las repeticiones, sería necesario ver los objetos del mod; si no,
+-- ¿qué rally vamos a promocionar?»). La repetición del juego solo guarda los coches: el montaje (carteles, vallas, casetas,
+-- camino generado, puente, hielo, nieve) se quita al acabar el tramo y durante la repetición el mod está parado. Al ver la
+-- repetición del último tramo corrido, sin tramo en marcha, se vuelve a montar alrededor del coche de la repetición (los
+-- mismos trabajos, por cercanía, sin cronómetro ni guardián) y se quita al salir de la repetición. MARK:replay-dressing
+local RP = nil
+function M.replayActive() return RP ~= nil end
+local function replayCar()
+  local v = be:getPlayerVehicle(0)
+  return v and v:getPosition()
+end
+function M.replayBegin()
+  local L = M.last
+  if RP or S or not (L and L.t) then return false end
+  local t = L.t
+  RP = { t = t, along = 0, dressT = 0, collT = 0 }
+  dressing.resetJobs()
+  pcall(function() dressing.resetClosures() end)
+  dressing.surface = dressing.normSurface(L.surface)
+  pcall(winter.forStage, dressing.surface == 'snow', {})
+  local a = api()
+  local hw = dressing.defaultHalfWidth()
+  local pts = {}
+  local function add(tr, rev)
+    if not tr then return end
+    local n = #tr.pts
+    for k = 1, n do
+      local q = tr.pts[rev and (n - k + 1) or k]
+      local la, lo = geo.toGeo(tr, q[1], q[2])
+      local x, y = a.toGame(la, lo, 0)
+      if x then pts[#pts + 1] = { x, y } end
+    end
+  end
+  add(t.before, true) add(t) add(t.after)
+  props.setVirtualRoad(pts, hw)
+  pcall(bridges.set, t.woodBridges or bridges.KNOWN[tostring(L.eventId) .. '/' .. tostring(L.stageId)])
+  pcall(function() require('earthRaid/steps').set(t) end)
+  if winter.active() then pcall(winter.setRoad, pts, hw) end
+  local okB, err = pcall(dressing.build, t, L.notes or {}, L.hazards or {}, L.splitAt,
+    { circuit = L.circuit, ambience = L.ambience, sounds = false, closures = L.closures, surface = L.surface,
+      reversed = L.reversed,
+      finishLater = function() dressing.finishLine(t, dressing.hwAt(t, t.total)) end })
+  if not okB then log('W', TAG, 'replay dressing: ' .. tostring(err)) end
+  pcall(function() require('earthRaid/userlayout').build(t, L.st) end)
+  log('I', TAG, ('replay: dressing of %s/%s rebuilt around the replay car'):format(tostring(L.eventId), tostring(L.stageId)))
+  return true
+end
+function M.replayEnd()
+  if not RP then return end
+  RP = nil
+  dressing.resetJobs()
+  cleanupProps(true, false)
+  pcall(winter.disable)
+  log('I', TAG, 'replay: dressing removed')
+end
+function M.replayTick(dt)
+  if not RP then return end
+  dt = dt or 0
+  local t = RP.t
+  local a = api()
+  local c = replayCar()
+  if a and c then
+    local la, lo = a.toGeo(c.x, c.y, c.z)
+    if la then
+      local lx, ly = geo.toLocal(t, la, lo)
+      local al = geo.project(t, lx, ly, 1, 0, #t.pts)
+      if al then RP.along = al end
+      RP.dressT = RP.dressT + dt
+      if dressing.pendingJobs() > 0 and RP.dressT >= M.DRESS_S then
+        RP.dressT = 0
+        pcall(dressing.runJobsNear, la, lo, 3, nil)
+      end
+    end
+  end
+  pcall(winter.update, dt)
+  pcall(bridges.update, dt)
+  pcall(roadmesh.update, dt)
+  pcall(pathgen.update, t, RP.along or 0, dt)
+  local left = props.pump()
+  RP.collT = RP.collT + dt
+  if left == 0 and props.collisionDirty and RP.collT >= M.COLLISION_EVERY_S then
+    props.collisionDirty, RP.collT = false, 0
+    M.collision()
+  end
+  if props.count() > 0 then pcall(reground, dt) end
+end
 
 M.DRESS_AHEAD_M = 1500
 M.DRESS_S = 0.25          -- un trabajo de montaje cada tanto (antes todos de golpe cada segundo)

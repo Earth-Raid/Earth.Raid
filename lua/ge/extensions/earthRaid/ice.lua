@@ -428,6 +428,8 @@ function M.setRoad(pts)
     local st = require('earthRaid/stage').state()
     if st and st.stageId then cacheId = tostring(st.eventId or '') .. '__' .. tostring(st.stageId) cacheWant = true end
   end)
+  -- (sin tramo en marcha: la repetición del último, MARK:replay-dressing) la caché del mismo tramo
+  if cacheId then cacheWant = true end
 end
 
 local lastB = nil
