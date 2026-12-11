@@ -1426,6 +1426,8 @@ function M.flattestD(t, endAlong, out, D, hw)
   if best ~= D then log('I', TAG, ('flat stop: control moved %+.0f m to the flattest ground'):format(best - D)) end
   return best
 end
+M.FINISH_TARPS = 4
+M.FINISH_APPROACH_M = 30
 function M.endKit(t, endAlong, out, hw, D, role)
   if role == 'finish' then local okF, dF = pcall(M.flattestD, t, endAlong, out, D, hw) if okF and dF then D = dF end end
   local nEndKit0 = #props.all()
@@ -1478,13 +1480,34 @@ function M.endKit(t, endAlong, out, hw, D, role)
     if not (okE and done) then fenceRow(t, endAlong, side, out * -M.END_FENCE_IN_M, out * M.END_FENCE_OUT_M) end
     local tside = out * sg * (hw + M.END_FENCE_SIDE_M + 2.5)
     local from = tside > 0 and tside - 2.5 or tside + 2.5
-    for i = 0, 5 do
+    -- (11-dic, la meta del SS5 de TSN que el usuario dejó a mano: «limpieza y simpleza, he borrado lo innecesario»; dejó
+    -- 4 lonas por lado, pegadas detrás de las vallas) MARK:finish-clean
+    for i = 0, M.FINISH_TARPS - 1 do
       local tk = ({ 'specTarp', 'specTarp2', 'specTarp3' })[i % 3 + 1]
       -- las lonas son largas en -Y desde su origen: el origen en su extremo "hacia fuera"
       place(tk, t, endAlong, tside, out > 0 and 0 or 180, out * (-22 + i * 4),
         { noCollision = true, from = from, row = true })
     end
     put('sndCrowd', sg * (hw + 7), -6, nil, 0)
+  end
+  -- (11-dic, NORMA para todos los rallies de tierra, nieve y mixtos, sacada de la meta del SS5 de TSN que el usuario montó
+  -- a mano) la llegada a meta, antes de las vallas publicitarias, va delimitada por los dos lados con filas rectas de
+  -- barreras rojas y blancas alternas, unidas por sus extremos, sin malla detrás ni piezas sueltas. El cruce que haya en
+  -- esa llegada lo cierra closures() con pacas y flechas grandes (FINISH_JUNCTION_LAT_M). MARK:finish-approach-barriers
+  if role == 'finish' and not M.dry and (M.surface == 'gravel' or M.surface == 'snow' or M.surface == 'mixed') then
+    local b1 = endAlong + out * -(M.END_FENCE_IN_M + M.FINISH_APPROACH_M)
+    local b2 = endAlong + out * -(M.END_FENCE_IN_M + 1)
+    local f0, f1 = math.max(0, math.min(b1, b2)), math.min(t.total, math.max(b1, b2))
+    for _, sg in ipairs({ 1, -1 }) do
+      local tries = 0
+      local function approach()
+        if not M.edgeFences(t, f0, f1, sg, { force = true, noMesh = true }) then
+          tries = tries + 1
+          if tries < 30 then M.later(f1, approach, t, 2.0) end
+        end
+      end
+      M.later(f1, approach, t, 1.0)
+    end
   end
 
   -- el puesto de control a D m por fuera: TC de quien sale, STOP de quien llega
@@ -2377,7 +2400,9 @@ function M.barriers(t, notes)
       -- haya recta antes o no (venir de una curva rápida también es llegar rápido). Y llegan hasta la meta: la última curva
       -- antes de la meta también se perimetra. Las demás curvas lentas de tierra, cinta de 10 m (campo abierto).
       -- MARK:gravel-rules
-      local gravel = M.surface == 'gravel'
+      -- (11-dic 17:33, el usuario: «en tierra hay que delimitar bien el terreno, al igual que en nieve, para no salirse de la
+      -- calzada a altas velocidades e indicar peligros»: las reglas de tierra valen también en nieve) MARK:gravel-snow-rules
+      local gravel = M.surface == 'gravel' or M.surface == 'snow'
       local lastOk = gravel and (nt.endAt < t.total - 8) or (nt.endAt < t.total - 150)
       if nt.at > 150 and lastOk then
         local mid = (nt.at + nt.endAt) / 2
@@ -2943,7 +2968,7 @@ function M.roadTransitions(t, from, to)
 end
 function M.scheduleTransitions(t)
   if M.dry then return end
-  if not (M.surface == 'gravel' or M.surface == 'snow') then return end
+  if not (M.surface == 'gravel' or M.surface == 'snow' or M.surface == 'mixed') then return end
   for c = 0, t.total, M.TRANS_CHUNK_M / 2 do
     M.later(c, function() pcall(M.roadTransitions, t, c - M.TRANS_CHUNK_M / 2, c + M.TRANS_CHUNK_M / 2 + 24) end, t, 2.0)
   end

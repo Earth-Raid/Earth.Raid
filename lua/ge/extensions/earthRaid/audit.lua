@@ -643,6 +643,23 @@ function M.update(dt)
     local fla, flo = geo.toGeo(t, fx, fy)
     local gx, gy = a.toGame(fla, flo, 0)
     guardNow()
+    -- (11-dic, NORMA, el usuario: «vallas cruzando la calzada por donde pasa el coche, no se puede permitir») ninguna
+    -- valla, barrera, malla, cinta o paca sobre el trazado del tramo (menos de 2,2 m del eje), salvo las del usuario.
+    -- MARK:audit-fence-on-track
+    pcall(function()
+      local K = { plasticBarrier = 1, plasticBarrierW = 1, meshBarricade = 1, tape = 1, tape6 = 1, tape10 = 1, hayBale = 1, hayBale2 = 1, barrel = 1 }
+      local bad = 0
+      for _, it in ipairs(props.all()) do
+        if it.obj and K[it.kind] and not it.hidden and not it.dead and not it.userLayout and it.lat then
+          local lx, ly = geo.toLocal(t, it.lat, it.lon)
+          local al, d = geo.project(t, lx, ly, 1, 0, #t.pts)
+          if al and d and math.abs(d) < 2.2 and al > 5 and al < t.total - 5 then
+            bad = bad + 1
+            if bad <= 5 then A.res.problems[#A.res.problems + 1] = ('%s ON THE STAGE at %.0f m (%.1f m from the axis)'):format(it.kind, al, math.abs(d)) end
+          end
+        end
+      end
+    end)
     local lines, onRoad, _, pos, solid = measure(gx, gy, 350)
     local seen = {}
     for _, l in ipairs(lines) do
