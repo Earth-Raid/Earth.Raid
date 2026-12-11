@@ -284,7 +284,7 @@ M.SNAP_FAR_M = 22
 M.TRACE_CLEAR_M = 2.2     -- (3-dic) barreras y mallas de curva, a más de esto del eje del tramo en cualquier punto
 M.TIREWALL_LEN_M = 5.2    -- (3-dic) pared de neumáticos con flechas: 5,4 m de largo, un poco solapadas
 M.TIREWALL_YAW = 0         -- su lona, mirando a quien llega por el tramo (eje Y del modelo hacia la calle cerrada)
-M.ESCAPE_ARROW_SCALE = 2   -- (2-dic) las flechas de las zonas de escape, al doble (la de Utah mide 0,47 x 1,28 m)
+M.ESCAPE_ARROW_SCALE = 1.4   -- (11-dic: a 2 se veían raras junto a las de tamaño normal; MARK:escape-one-sign) -- (2-dic) las flechas de las zonas de escape, al doble (la de Utah mide 0,47 x 1,28 m)
 
 -- La línea en `along` + `fwd` (salida, meta, control): su centro en el eje de la carretera y su dirección
 function M.lineAt(t, along, fwd)
@@ -2182,6 +2182,19 @@ local function edgeFences(t, from, to, sideSign, eopts)
   -- abierto, con vallas de cinta simples, lo más largas posibles para cubrir la máxima distancia») en tierra, el borde de
   -- las curvas se marca con cinta de 10 m encadenada, también en terreno llano; nada de barreras ni malla.
   -- MARK:gravel-tape-edge
+  if eopts and eopts.meshOnly then
+    local nM = 0
+    for _, run in ipairs(runs) do
+      if #run >= 2 then
+        chordChain(offsetRun(run, M.MESH_PAD_M), M.MESH_LEN_M, function(cx, cy, dx, dy)
+          if nM >= 10 then return false end
+          if put('meshBarricade', cx, cy, dx, dy, 0, { noCollision = true }, 0.3) == 'skip' then return 'skip' end
+          nM = nM + 1
+        end)
+      end
+    end
+    return true
+  end
   if eopts and eopts.tape then
     local nT = 0
     for _, run in ipairs(runs) do
@@ -2614,7 +2627,7 @@ end
 -- (BeamNG.Earth carga el grafo de carreteras por zonas: stage.lua lo vuelve a llamar en marcha con la ventana por
 -- delante del coche; lo ya cortado se recuerda en `doneKeys` hasta el siguiente tramo)
 local doneKeys, tapeCount = {}, 0
-function M.resetClosures() doneKeys, tapeCount = {}, 0 M.medicQueue = nil M.corridorDone = {} if M.fenceMemoReset then M.fenceMemoReset() end end
+function M.resetClosures() doneKeys, tapeCount = {}, 0 M.medicQueue = nil M.corridorDone = {} M.brakeDone = {} if M.fenceMemoReset then M.fenceMemoReset() end end
 -- Calles que salen de un nodo contando como uno solo los nodos a menos de 3 m (cruces partidos): { nombre = true }, y el
 -- nombre canónico del grupo (el menor)
 local function farNb(name)
@@ -2664,7 +2677,31 @@ M.onTrackAny = onTrackAny
 M.CORRIDOR_BEFORE, M.CORRIDOR_AFTER = 40, 60
 M.AUTO_CORRIDOR = false
 M.corridorDone = {}
-function M.junctionCorridor(t, along)
+M.BRAKE_MARKS_M = { 100, 70, 40 }
+M.brakeDone = {}
+function M.brakeZone(t, along)
+  local key = math.floor(along / 20)
+  if M.brakeDone[key] then return end
+  M.brakeDone[key] = true
+  local n = 0
+  for _, back in ipairs(M.BRAKE_MARKS_M) do
+    local d = along - back
+    if d > 20 then
+      local hw = hwAt(t, d)
+      local dx, dy = geo.dirAt(t, d)
+      for _, sg in ipairs({ 1, -1 }) do
+        local la, lo = at(t, d, sg * (hw + 1.4), 0)
+        if la then
+          local it = props.add('meshBarricade', la, lo, dx, dy, 0, { noCollision = true })
+          if it then it.closure = true n = n + 1 end
+        end
+      end
+    end
+  end
+  M.brakeMarks = (M.brakeMarks or 0) + n
+  return n
+end
+function M.junctionCorridor(t, along, copts)
   local key = math.floor(along / 20)
   if M.corridorDone[key] then return end
   M.corridorDone[key] = true
@@ -2684,7 +2721,7 @@ function M.junctionCorridor(t, along)
         lastV = near and v or nil
       end
       if not ready then M.later(along, fences, t, 2.0) return end
-      if not edgeFences(t, from, to, sideSign, { noMesh = true }) then
+      if not edgeFences(t, from, to, sideSign, (copts and copts.mesh) and { meshOnly = true } or { noMesh = true }) then
         tries = tries + 1
         if tries < 45 then M.later(along, fences, t, 2.0) end
       end
@@ -2862,7 +2899,10 @@ function M.closures(t, from, to)
                     -- las flechas: sin el cartel de la esquina. MARK:escape-min
                     local tiresHere = M.surface ~= 'gravel' and M.surface ~= 'snow' and M.surface ~= 'mixed'
                     local al, ao
-                    if not tiresHere then al, ao = offRoad('cornerR', geo.toGeo(t, ax, ay)) end
+                    -- (11-dic, el usuario en TSN SS5: «los palos de madera con flechas, cada uno es de un tamaño») con zona de
+                    -- escape (giro de más de ~37°) las dos flechas de delante de las pacas bastan: sin este tercer cartel.
+                    -- MARK:escape-one-sign
+                    if not tiresHere and turn >= 0.8 then al, ao = offRoad('cornerR', geo.toGeo(t, ax, ay)) end
                     if al then props.add(right and 'cornerR' or 'cornerL', al, ao, ix, iy, -90) end
                     -- zona de escape (18-nov, Salas: curva muy cerrada tras un salto y el coche acababa por la calle
                     -- que sigue recto): pacas redondas y cuadradas cruzando la boca de esa calle y detrás una fila
@@ -2873,7 +2913,9 @@ function M.closures(t, from, to)
                       local ux, uy = sx / sl, sy / sl
                       local qx, qy = -uy, ux
                       local w = (on.radius or 3)
-                      local d0 = (node.radius or 3) + 5
+                      -- (11-dic, el usuario: «dejar espacio para entrar rápido por el cruce») en tierra y nieve las pacas
+                      -- 9 m calle adentro (antes 5): el cruce entero queda libre para trazar. MARK:escape-room
+                      local d0 = (node.radius or 3) + ((M.surface == 'gravel' or M.surface == 'snow') and 9 or 5)
                       -- el tramo pasa por esta calle en otra pasada: ni pacas ni barreras (la flecha sí)
                       if onTrackAny(t, nx + ux * d0, ny + uy * d0, 4) or onTrackAny(t, nx + ux * (d0 + 8), ny + uy * (d0 + 8), 4) then
                         M.skipped = (M.skipped or 0) + 1
@@ -2948,6 +2990,14 @@ function M.closures(t, from, to)
                       -- dos lados) el pasillo de vallas a ambos lados se queda para los cruces que el usuario monta a mano
                       -- (layout); aquí no. MARK:junction-corridor
                       if M.AUTO_CORRIDOR then pcall(M.junctionCorridor, t, along) end
+                      -- (11-dic, el usuario en TSN SS5: «unos 100 m antes, vallas para ir indicando la zona de frenada y
+                      -- avisar del peligro; y dejar espacio para entrar rápido por el cruce delimitándolo con vallas»)
+                      -- en tierra y nieve: malla naranja a los dos lados a 100, 70 y 40 m del cruce, y el cruce
+                      -- delimitado con malla por los dos bordes (25 m antes a 25 m después). MARK:brake-zone
+                      if M.surface == 'gravel' or M.surface == 'snow' then
+                        pcall(M.brakeZone, t, along)
+                        pcall(M.junctionCorridor, t, along, { mesh = true })
+                      end
                     end
                     break
                   end
