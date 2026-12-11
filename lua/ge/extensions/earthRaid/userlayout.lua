@@ -220,7 +220,8 @@ local function fixedProps(list)
   local n = 0
   for _, w in ipairs(list or {}) do
     if w.kind and w.pos and w.dir then
-      local it = props.add(w.kind, w.pos[1], w.pos[2], w.dir[1], w.dir[2], 0, { user = true })
+      -- (11-dic, TSN SS5: la meta que el usuario dejó a mano) `yaw` (las barreras van a 90, su largo es el eje X) y `scale`
+      local it = props.add(w.kind, w.pos[1], w.pos[2], w.dir[1], w.dir[2], tonumber(w.yaw) or 0, { user = true, scale = tonumber(w.scale) })
       if it then
         it.roadOk, it.closure, it.userFixed, it.edgeOk, it.userLayout = true, true, true, true, true
         userProps[#userProps + 1] = { kind = w.kind, lat = w.pos[1], lon = w.pos[2], barrier = isBarrier(w.kind) }

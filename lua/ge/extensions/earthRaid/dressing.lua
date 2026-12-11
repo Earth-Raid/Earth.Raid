@@ -2122,6 +2122,25 @@ local function edgeFences(t, from, to, sideSign, eopts)
       end
       if not okP then M.skipped = M.skipped + 1 return 'skip' end
     end
+    -- (11-dic 17:23, el usuario: «vallas en mitad de la calzada», «vallas cruzando la calzada por donde pasa el coche, no se
+    -- puede permitir») además del grafo, el trazado del tramo: ni el centro ni los extremos a menos de medio ancho + 1 m
+    -- del eje del KMZ (las pistas de tierra a veces no están en el grafo). MARK:never-on-track
+    do
+      local a2 = api()
+      local hwT = hwAt(t, math.max(0, math.min(t.total, (from + to) / 2)))
+      if a2 then
+        local hh = (kind == 'meshBarricade' and M.MESH_LEN_M or kind == 'tape10' and 10 or M.BARRIER_LEN_M) / 2
+        for _, f in ipairs({ 0, 1, -1 }) do
+          local la3, lo3 = a2.toGeo(cx + dx * hh * f, cy + dy * hh * f, 0)
+          if la3 then
+            local lx, ly = geo.toLocal(t, la3, lo3)
+            local _, lat3 = geo.project(t, lx, ly, 1, 0, #t.pts)
+            -- (el ancho del KMZ puede ser mayor que la pista real: se usa como mucho 2,2 m, el carril por donde pasa el coche)
+            if lat3 and math.abs(lat3) < math.min(hwT, 2.2) + 0.3 then M.skipped = M.skipped + 1 return 'skip' end
+          end
+        end
+      end
+    end
     -- la pieza entera fuera de toda calzada: el centro y los dos extremos
     local h = (kind == 'meshBarricade' and M.MESH_LEN_M or kind == 'tape10' and 10 or M.BARRIER_LEN_M) / 2
     if onRoadG(cx, cy, clear) or onRoadG(cx + dx * h, cy + dy * h, clear * 0.5) or onRoadG(cx - dx * h, cy - dy * h, clear * 0.5) then
@@ -2230,9 +2249,11 @@ local function edgeFences(t, from, to, sideSign, eopts)
     for _, run in ipairs(runs) do
       if #run >= 2 then
         -- (11-dic, el usuario: «un poco más separadas del camino de tierra, entre 1 y 1,5 m») MARK:gravel-tape-edge
-        chordChain(offsetRun(run, M.GRAVEL_TAPE_PAD_M), 10.05, function(cx, cy, dx, dy)
+        -- (11-dic 17:23, el usuario: «lo que te había pedido era las que has puesto en los laterales sustituirlas por vallas de
+        -- red naranja; la cinta roja y blanca, para los cortes, como en Utah») el lateral de tierra es malla naranja.
+        chordChain(offsetRun(run, M.GRAVEL_TAPE_PAD_M), M.MESH_LEN_M, function(cx, cy, dx, dy)
           if nT >= M.GRAVEL_TAPE_MAX then return false end
-          local r = put('tape10', cx, cy, dx, dy, 0, nil, 0.35)
+          local r = put('meshBarricade', cx, cy, dx, dy, 0, { noCollision = true }, 0.6)
           if r == 'skip' then return 'skip' end
           if r then r.closure = true end
           nT = nT + 1
@@ -2244,7 +2265,7 @@ local function edgeFences(t, from, to, sideSign, eopts)
   end
   for _, run in ipairs(runs) do
     if #run >= 2 then
-      chordChain(offsetRun(run, M.BARRIER_PAD_M), M.BARRIER_LEN_M + 0.02, function(cx, cy, dx, dy)
+      chordChain(offsetRun(run, M.BARRIER_PAD_M + ((eopts and eopts.extraPad) or 0)), M.BARRIER_LEN_M + 0.02, function(cx, cy, dx, dy)
         if nB >= M.BARRIER_MAX then return false end
         if put((nB + 1) % 2 == 1 and 'plasticBarrier' or 'plasticBarrierW', cx, cy, dx, dy, 90, nil, 0.35) == 'skip' then return 'skip' end
         nB = nB + 1
@@ -2381,7 +2402,7 @@ function M.barriers(t, notes)
             -- NORMA (22-nov): el grafo llega por partes; a 400 m aún está incompleto y el borde salía mal (vallas en el
             -- interior del cruce). Las vallas se montan con el jugador a menos de FENCE_NEAR_M y con el grafo estable
             -- (misma versión que 2 s antes); mientras tanto se reintenta.
-            local tries, lastV = 0, nil
+            local tries, lastV, succGap = 0, nil, nil
             local function fences()
               local ready = M.dry
               if not ready then
@@ -2417,6 +2438,17 @@ function M.barriers(t, notes)
               -- sus barreras aunque el terreno de fuera sea llano, y llegan hasta 20 m pasada la curva («un poco más arriba
               -- en la curva»). MARK:gravel-rules
               if gravel and (slow or cliff) then eo = { force = true } end
+              -- (11-dic 17:23, el usuario: «en zonas que se estrechan, chicanes o sucesiones de curvas, no pongas tantas
+              -- vallas, o déjalas más abiertas, para mantener distancias de maniobra») si la curva anterior con vallas
+              -- acabó a menos de 40 m, esta no lleva (salvo caída), y si hay que poner, a 1 m más de la calzada.
+              -- MARK:succession-open
+              -- (se decide una vez por curva, antes del primer intento: los reintentos no cuentan como curva anterior)
+              if succGap == nil then
+                succGap = nt.at - (M.lastFencedEnd or -1e9)
+                if not (gravel and succGap < 40 and not cliff) then M.lastFencedEnd = (nt.endAt or nt.at) end
+              end
+              if gravel and succGap < 40 and not cliff then return end
+              if gravel and succGap < 80 then eo = eo or {} eo.extraPad = 1.0 end
               if not edgeFences(t, nt.at - 4, (nt.endAt or nt.at) + (gravel and 20 or 8), sideSign, eo) then
                 tries = tries + 1
                 if tries < 45 then M.later(nt.at, fences, t, 2.0) end
@@ -2673,7 +2705,7 @@ end
 -- (BeamNG.Earth carga el grafo de carreteras por zonas: stage.lua lo vuelve a llamar en marcha con la ventana por
 -- delante del coche; lo ya cortado se recuerda en `doneKeys` hasta el siguiente tramo)
 local doneKeys, tapeCount = {}, 0
-function M.resetClosures() doneKeys, tapeCount = {}, 0 M.medicQueue = nil M.corridorDone = {} M.brakeDone = {} M.fenceGrid = {} M.escapeSpots = {} props.warmIdx = 1 if M.fenceMemoReset then M.fenceMemoReset() end end
+function M.resetClosures() doneKeys, tapeCount = {}, 0 M.transDone = {} M.lastFencedEnd = nil M.medicQueue = nil M.corridorDone = {} M.brakeDone = {} M.fenceGrid = {} M.escapeSpots = {} props.warmIdx = 1 if M.fenceMemoReset then M.fenceMemoReset() end end
 -- Calles que salen de un nodo contando como uno solo los nodos a menos de 3 m (cruces partidos): { nombre = true }, y el
 -- nombre canónico del grupo (el menor)
 local function farNb(name)
@@ -2760,6 +2792,161 @@ function M.brakeZone(t, along)
   end
   M.brakeMarks = (M.brakeMarks or 0) + n
   return n
+end
+-- (11-dic 17:23, TSN SS5, el usuario: en el 5:58 «me he vuelto a pasar la salida, porque no hay ningún corte en la
+-- carretera: debería haber alpacas cortando la calzada de asfalto y vallas de red naranjas a lo largo del camino de tierra
+-- para indicar el camino»; en el 4:25 «me he vuelto a chocar porque no hay señalización de peligro antes de la
+-- incorporación a la carretera de asfalto»). Medido en el km 5,0: el tramo deja la carretera del grafo (radio 2,8) y el
+-- camino de tierra del grafo va 8-13 m al lado del trazado del KMZ, así que closures() no ve el cruce. Aquí se mira el
+-- trazado contra el grafo: donde lo DEJA, pacas cruzadas en la carretera que sigue, malla por el camino y cartel antes;
+-- donde ENTRA, cartel de peligro y zona de frenada antes, y cinta en la dirección que no se toma. MARK:road-transitions
+M.TRANS_STEP_M, M.TRANS_CHUNK_M = 4, 100
+M.TRANS_BALES_AHEAD_M = 10
+M.TRANS_MESH_M = 50
+M.transDone = {}
+local function nearRoad(gx, gy)
+  local z = core_terrain.getTerrainHeight(vec3(gx, gy, 0)) or 0
+  local n1, n2, d = map.findClosestRoad(vec3(gx, gy, z))
+  if not (n1 and n2 and d) then return nil end
+  local m = map.getMap()
+  local A, B = m.nodes[n1], m.nodes[n2]
+  if not (A and B) then return nil end
+  return d, math.max(A.radius or 2, B.radius or 2), A, B
+end
+local function gpt(t, al)
+  local a = api()
+  local x, y = geo.at(t, al)
+  local la, lo = geo.toGeo(t, x, y)
+  local gx, gy = a.toGame(la, lo, 0)
+  return gx, gy
+end
+-- la dirección de la carretera A-B en el sentido más parecido a (dx, dy)
+local function roadDir(A, B, dx, dy)
+  local sx, sy = B.pos.x - A.pos.x, B.pos.y - A.pos.y
+  local L = math.sqrt(sx * sx + sy * sy)
+  if L < 0.5 then return nil end
+  sx, sy = sx / L, sy / L
+  if sx * dx + sy * dy < 0 then sx, sy = -sx, -sy end
+  return sx, sy
+end
+-- una fila de pacas cruzando la carretera en (cx, cy), perpendicular a (rx, ry), de borde a borde
+local function balesAcross(cx, cy, rx, ry, r)
+  local a = api()
+  local px, py = -ry, rx
+  local n, w = 0, (r or 3) + 0.4
+  local k = math.max(3, math.ceil(2 * w / 1.25))
+  for i = 0, k - 1 do
+    local off = -w + (i + 0.5) * (2 * w / k)
+    local la, lo = a.toGeo(cx + px * off, cy + py * off, 0)
+    if la then
+      local it = props.add(i % 2 == 0 and 'hayBale2' or 'hayBale', la, lo, px, py, 0)
+      if it then it.closure, it.roadOk, it.edgeOk = true, true, true n = n + 1 end
+    end
+  end
+  return n
+end
+-- malla naranja a los dos lados del camino del tramo, fuera de toda calzada del grafo
+local function meshAlong(t, from, to)
+  local n = 0
+  for al = from + 5, to, M.MESH_LEN_M do
+    local hw = math.min(hwAt(t, al), 2.5)
+    local dx, dy = geo.dirAt(t, al)
+    for _, sg in ipairs({ 1, -1 }) do
+      local la, lo = at(t, al, sg * (hw + 1.5), 0)
+      local a = api()
+      local gx, gy
+      if la and a then gx, gy = a.toGame(la, lo, 0) end
+      if gx and not (M.onRoadG(gx, gy, 0.5) or M.onRoadG(gx + dx * 5, gy + dy * 5, 0.3) or M.onRoadG(gx - dx * 5, gy - dy * 5, 0.3)) then
+        local it = props.add('meshBarricade', la, lo, dx, dy, 0, { noCollision = true })
+        if it then it.closure, it.roadOk = true, true n = n + 1 end
+      end
+    end
+  end
+  return n
+end
+function M.roadTransitions(t, from, to)
+  if not (api() and map and map.findClosestRoad) then return 0 end
+  local S = {}
+  for al = math.max(0, from), math.min(t.total, to), M.TRANS_STEP_M do
+    local gx, gy = gpt(t, al)
+    if gx then
+      local d, r, A, B = nearRoad(gx, gy)
+      S[#S + 1] = { al = al, x = gx, y = gy, d = d or 99, r = r or 2, A = A, B = B }
+    end
+  end
+  local made = 0
+  for i = 3, #S - 7 do
+    -- (medido en el km 5,0: en el punto de salida la carretera más cercana ya es el camino de tierra, radio 1,8; la de
+    -- referencia es la de los dos puntos anteriores, y "fuera" es a más de 6 m de toda carretera)
+    local p0, p1, q = S[i - 2], S[i - 1], S[i]
+    local onPrev = p0.d <= p0.r + 1.5 and p1.d <= p1.r + 1.5 and math.min(p0.r, p1.r) >= 2.2
+    local offNext = S[i + 5].d > 6 and S[i + 7].d > 6   -- el trazado se aparta poco a poco: 20-28 m después
+    local offPrev = (S[i - 6] or S[1]).d > 6 and (S[i - 4] or S[1]).d > 6
+    local onNext = S[i + 1].d <= S[i + 1].r + 1.5 and S[i + 2].d <= S[i + 2].r + 1.5 and math.min(S[i + 1].r, S[i + 2].r) >= 2.2
+    local key = math.floor(p1.al / 30)
+    if onPrev and offNext and not M.transDone['L' .. key] then
+      -- el tramo DEJA la carretera (la de radio 2,2 o más: asfalto; un camino del grafo no se corta)
+      M.transDone['L' .. key] = true
+      local tdx, tdy = p1.x - p0.x, p1.y - p0.y
+      local rx, ry = roadDir(p1.A, p1.B, tdx, tdy)
+      if rx then
+        -- la carretera sigue: pacas 10 m más allá, en su eje
+        local cx, cy = p1.x + rx * M.TRANS_BALES_AHEAD_M, p1.y + ry * M.TRANS_BALES_AHEAD_M
+        local d2, r2, A2, B2 = nearRoad(cx, cy)
+        if d2 and d2 < r2 + 1 then
+          local sx, sy = B2.pos.x - A2.pos.x, B2.pos.y - A2.pos.y
+          local L2 = sx * sx + sy * sy
+          local u = L2 > 0.01 and ((cx - A2.pos.x) * sx + (cy - A2.pos.y) * sy) / L2 or 0
+          cx, cy = A2.pos.x + sx * u, A2.pos.y + sy * u
+          -- y nunca sobre el propio tramo (si el camino sale muy cerrado)
+          local la3, lo3 = api().toGeo(cx, cy, 0)
+          local lx, ly = geo.toLocal(t, la3, lo3)
+          local _, latT = geo.project(t, lx, ly, 1, 0, #t.pts)
+          if latT and math.abs(latT) > 4 then
+            made = made + balesAcross(cx, cy, rx, ry, r2)
+          end
+        end
+      end
+      made = made + meshAlong(t, p1.al + 4, p1.al + M.TRANS_MESH_M)
+      local da = math.max(0, p1.al - 100)
+      if place('danger', t, da, hwAt(t, da) + M.SIDE_PAD_M, 180) then made = made + 1 end
+      log('I', TAG, ('road transition: leaves the road at %.0f m'):format(p1.al))
+    elseif offPrev and onNext and not M.transDone['J' .. key] then
+      -- el tramo ENTRA en la carretera
+      M.transDone['J' .. key] = true
+      q = S[i + 1]
+      local da = math.max(0, q.al - 100)
+      if place('danger', t, da, hwAt(t, da) + M.SIDE_PAD_M, 180) then made = made + 1 end
+      pcall(M.brakeZone, t, q.al)
+      -- la dirección que no se toma: cinta roja y blanca a 8 m, cruzando la carretera
+      local tdx, tdy = S[i + 3].x - q.x, S[i + 3].y - q.y
+      local rx, ry = roadDir(q.A, q.B, tdx, tdy)
+      if rx then
+        local cx, cy = q.x - rx * 8, q.y - ry * 8
+        local d2, r2 = nearRoad(cx, cy)
+        local la3, lo3 = api().toGeo(cx, cy, 0)
+        local lx, ly = geo.toLocal(t, la3, lo3)
+        local _, latT = geo.project(t, lx, ly, 1, 0, #t.pts)
+        if d2 and d2 < r2 + 1 and latT and math.abs(latT) > 4 then
+          local half = (r2 or 3) + 0.5
+          local kind = half * 2 <= 6 and 'tape6' or half * 2 <= 8 and 'tape' or 'tape10'
+          local px, py = -ry, rx
+          local la4, lo4 = api().toGeo(cx + px * half, cy + py * half, 0)
+          local it = la4 and props.add(kind, la4, lo4, px, py, 0, { noCollision = false })
+          if it then it.closure, it.roadOk = true, true made = made + 1 end
+        end
+      end
+      log('I', TAG, ('road transition: joins a road at %.0f m'):format(q.al))
+    end
+  end
+  return made
+end
+function M.scheduleTransitions(t)
+  if M.dry then return end
+  if not (M.surface == 'gravel' or M.surface == 'snow') then return end
+  for c = 0, t.total, M.TRANS_CHUNK_M / 2 do
+    M.later(c, function() pcall(M.roadTransitions, t, c - M.TRANS_CHUNK_M / 2, c + M.TRANS_CHUNK_M / 2 + 24) end, t, 2.0)
+  end
 end
 function M.junctionCorridor(t, along, copts)
   local key = math.floor(along / 20)
@@ -3702,6 +3889,7 @@ function M.build(t, notes, hazards, splitAt, opts)
   end
   M.resetClosures()
   if opts.closures ~= false and not M.dry then steps[#steps + 1] = function() M.closures(t) end end
+  if opts.closures ~= false and not M.dry then steps[#steps + 1] = function() M.scheduleTransitions(t) end end
   for _, f in ipairs(steps) do
     local ok, err = pcall(f)
     if not ok then log('W', TAG, 'dressing: ' .. tostring(err)) end

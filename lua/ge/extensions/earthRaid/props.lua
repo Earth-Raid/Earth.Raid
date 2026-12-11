@@ -35,9 +35,9 @@ M.SHAPES = {
   cornerR = A .. 's_corner_dir_right.dae', cornerL = A .. 's_corner_dir_left.dae',
   corner45R = A .. 's_corner_dir45_right.dae', corner45L = A .. 's_corner_dir45_left.dae',
   hairpinR = A .. 's_corner_dir135_right.dae', hairpinL = A .. 's_corner_dir225_left.dae',
-  -- (11-dic, el usuario: «las vallas de cinta blancas y rojas, mejor naranjas») la cinta de corte de los rallies del juego
-  -- con su cinta en naranja liso: copia del modelo con el material earthRaid_tape_orange (art/earthRaid/tape). MARK:tape-orange
-  tape = '/art/earthRaid/tape/tape_orange_8m.dae', tape6 = '/art/earthRaid/tape/tape_orange_6m.dae', tape10 = '/art/earthRaid/tape/tape_orange_10m.dae',
+  -- (11-dic 17:23, el usuario: «no cambies las vallas de color, déjalas como estaban»: la cinta roja y blanca de los cortes,
+  -- como en Utah; lo naranja son las mallas de los laterales) MARK:tape-orange revertido
+  tape = A .. 's_tape_road_closure_8m.dae', tape6 = A .. 's_tape_road_closure_6m.dae', tape10 = A .. 's_tape_road_closure_10m.dae',
   specTape = A .. 's_spectator_tape_5m.dae', specGrid = A .. 's_spectator_grid_center.dae',
   fenceNgrc = A .. 's_metal_fence_branding_ngrc.dae', fenceBlastr = A .. 's_metal_fence_branding_blastr.dae',
   fencePlain = '/art/shapes/objects/s_metal_fence.dae',
@@ -370,7 +370,6 @@ M.HARD = { tireArrowsL = true, tireArrowsR = true, tireStack = true, potPlant = 
 M.MAT_SETS = {
   { json = '/art/earthRaid/ice/main.materials.json', names = { 'earthRaid_ice' } },
   { json = '/art/earthRaid/bridge/main.materials.json', names = { 'earthRaid_bridge_deck', 'earthRaid_bridge_beam' } },
-  { json = '/art/earthRaid/tape/main.materials.json', names = { 'earthRaid_tape_orange' } },
 }
 M.matGen = 0
 local matT = 1e9
