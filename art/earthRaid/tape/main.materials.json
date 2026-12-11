@@ -1,0 +1,30 @@
+{
+  "earthRaid_tape_orange":{
+    "Stages":[
+      {
+        "diffuseColor":[
+          1,
+          0.42,
+          0.04,
+          1
+        ],
+        "specular":[
+          0.3,
+          0.2,
+          0.1,
+          1
+        ],
+        "specularPower":8
+      },
+      {},
+      {},
+      {}
+    ],
+    "class":"Material",
+    "doubleSided":true,
+    "mapTo":"earthRaid_tape_orange",
+    "name":"earthRaid_tape_orange",
+    "persistentId":"7f1c2a9e-3b4d-4e21-9c55-earthr0tape0o",
+    "translucent":false
+  }
+}

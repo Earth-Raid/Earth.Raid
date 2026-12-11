@@ -35,7 +35,9 @@ M.SHAPES = {
   cornerR = A .. 's_corner_dir_right.dae', cornerL = A .. 's_corner_dir_left.dae',
   corner45R = A .. 's_corner_dir45_right.dae', corner45L = A .. 's_corner_dir45_left.dae',
   hairpinR = A .. 's_corner_dir135_right.dae', hairpinL = A .. 's_corner_dir225_left.dae',
-  tape = A .. 's_tape_road_closure_8m.dae', tape6 = A .. 's_tape_road_closure_6m.dae', tape10 = A .. 's_tape_road_closure_10m.dae',
+  -- (11-dic, el usuario: «las vallas de cinta blancas y rojas, mejor naranjas») la cinta de corte de los rallies del juego
+  -- con su cinta en naranja liso: copia del modelo con el material earthRaid_tape_orange (art/earthRaid/tape). MARK:tape-orange
+  tape = '/art/earthRaid/tape/tape_orange_8m.dae', tape6 = '/art/earthRaid/tape/tape_orange_6m.dae', tape10 = '/art/earthRaid/tape/tape_orange_10m.dae',
   specTape = A .. 's_spectator_tape_5m.dae', specGrid = A .. 's_spectator_grid_center.dae',
   fenceNgrc = A .. 's_metal_fence_branding_ngrc.dae', fenceBlastr = A .. 's_metal_fence_branding_blastr.dae',
   fencePlain = '/art/shapes/objects/s_metal_fence.dae',
@@ -247,12 +249,66 @@ local function rot(dx, dy, yaw)
   return dx * c + dy * s, -dx * s + dy * c
 end
 
+-- (11-dic, el usuario: «bien alineadas al terreno, he visto algunas volando; deben tener ambas patas tocando el suelo sin
+-- enterrarse, ha de quedar realista») las piezas largas (cinta, malla, barreras) se inclinan con el terreno: se mide el
+-- suelo en sus dos extremos, la pieza va a la altura media y con la pendiente entre ellos. MARK:slope-align
+M.SLOPE_HALF = { tape = 4, tape6 = 3, tape10 = 5, meshBarricade = 5, plasticBarrier = 0.8, plasticBarrierW = 0.8 }
+local function endsZ(lat, lon, fx, fy, h)
+  local a = rawget(_G, 'beamngEarth_api')
+  if not (a and a.toGame and a.toGeo) then return nil end
+  local x, y = a.toGame(lat, lon, 0)
+  if not x then return nil end
+  local function zAt(px, py)
+    local la, lo = a.toGeo(px, py, 0)
+    if not la then return nil end
+    local _, _, z, ok = M.ground(la, lo)
+    return ok and z or nil
+  end
+  local z1, z2 = zAt(x - fx * h, y - fy * h), zAt(x + fx * h, y + fy * h)
+  if z1 and z2 then return z1, z2 end
+  return nil
+end
 local function apply(it)
   if it.line then return applyLine(it) end
   local x, y, z, ok = M.ground(it.lat, it.lon)
   if not x then return false end
   it.pending, it.z = not ok, z
   local fx, fy = rot(it.dx, it.dy, it.yaw)
+  local h = M.SLOPE_HALF[it.kind]
+  -- barreras de plástico (van con yaw 90: su largo es la dirección de la cadena, el eje X del modelo): misma idea,
+  -- con la base X' inclinada y el «arriba» perpendicular a ella y al frente del modelo
+  if h and ok and math.abs((it.yaw or 0) - 90) < 0.5 then
+    local ul = math.sqrt(it.dx * it.dx + it.dy * it.dy)
+    if ul > 0.01 then
+      local ux, uy = it.dx / ul, it.dy / ul
+      local okE, z1, z2 = pcall(endsZ, it.lat, it.lon, ux, uy, h)
+      if okE and z1 and z2 and math.abs(z2 - z1) < h * 1.5 then
+        local X = vec3(ux * 2 * h, uy * 2 * h, z2 - z1):normalized()
+        local P = vec3(fx, fy, 0):normalized()
+        local up = X:cross(P)
+        if up.z < 0 then P = -P up = X:cross(P) end
+        local zc = math.max((z1 + z2) / 2, z - 0.05)
+        local q = quatFromDir(P, up:normalized())
+        it.obj:setPosRot(x, y, zc + (it.dz or 0), q.x, q.y, q.z, q.w)
+        return true
+      end
+    end
+  end
+  if h and ok and (it.yaw or 0) == 0 then
+    local fl = math.sqrt(fx * fx + fy * fy)
+    if fl > 0.01 then
+      local ux, uy = fx / fl, fy / fl
+      local okE, z1, z2 = pcall(endsZ, it.lat, it.lon, ux, uy, h)
+      if okE and z1 and z2 and math.abs(z2 - z1) < h * 1.2 then
+        local zc = (z1 + z2) / 2
+        -- el centro no puede quedar enterrado (un bache en medio): nunca por debajo del suelo del centro
+        if zc < z - 0.05 then zc = z - 0.05 end
+        local q = quatFromDir(vec3(ux * 2 * h, uy * 2 * h, z2 - z1):normalized(), vec3(0, 0, 1))
+        it.obj:setPosRot(x, y, zc + (it.dz or 0), q.x, q.y, q.z, q.w)
+        return true
+      end
+    end
+  end
   local q = quatFromDir(vec3(fx, fy, 0), vec3(0, 0, 1))
   it.obj:setPosRot(x, y, z + (it.dz or 0), q.x, q.y, q.z, q.w)
   return true
@@ -266,6 +322,39 @@ local function register(o, kind)
   if scenetree.MissionGroup then scenetree.MissionGroup:addObject(o) end
 end
 
+-- (11-dic, el usuario: «los objetos tardan en aparecer y me da bastante lag cuando los va cargando; hay que optimizarlo sí
+-- o sí») la primera vez que aparece un modelo en la sesión el juego lo lee y lo prepara (tirón). Al empezar el tramo se
+-- crea una copia oculta, bajo el mapa, de cada modelo que monta el tramo: el tirón pasa en la cuenta atrás, y como se
+-- quedan durante la sesión, el modelo sigue en memoria. Se reparte en varios fotogramas (WARM_PER_CALL por llamada).
+-- MARK:warm-shapes
+M.WARM_KINDS = { 'tape', 'tape6', 'tape10', 'meshBarricade', 'plasticBarrier', 'plasticBarrierW', 'barrel', 'hayBale', 'hayBale2',
+  'cornerR', 'cornerL', 'corner45R', 'corner45L', 'hairpinR', 'hairpinL', 'danger', 'bendL', 'bendR', 'coneS', 'coneY',
+  'fenceNgrc', 'fenceBlastr', 'fenceApm', 'fenceRotopad', 'specTarp', 'specTarp2', 'specTarp3', 'tireArrowsR', 'tireArrowsL' }
+M.WARM_PER_CALL = 4
+M.warm, M.warmIdx = {}, 1
+function M.warmShapes()
+  local n = 0
+  while M.warmIdx <= #M.WARM_KINDS and n < M.WARM_PER_CALL do
+    local kind = M.WARM_KINDS[M.warmIdx]
+    M.warmIdx = M.warmIdx + 1
+    local shape = M.SHAPES[kind]
+    if shape and not scenetree.findObject(('earthRaid_warm_%s'):format(kind)) then
+      local ok, o = pcall(function()
+        local o = createObject('TSStatic')
+        o:setField('shapeName', 0, shape)
+        o:setField('canSave', 0, '0')
+        o.canSave = false
+        o:setPosition(vec3(0, 0, -3000))
+        o:registerObject(('earthRaid_warm_%s'):format(kind))
+        o:setHidden(true)
+        return o
+      end)
+      if ok and o then M.warm[kind] = o end
+      n = n + 1
+    end
+  end
+  return M.warmIdx > #M.WARM_KINDS
+end
 M.SOLID = { tireArrowsL = true, tireArrowsR = true, tireStack = true, potPlant = true, hayBale = true, hayBale2 = true, plasticBarrier = true, plasticBarrierW = true, table = true, chair = true, cushion = true, bigToolbox = true, bigToolbox2 = true, smallToolbox = true,
   tireRack = true, workbench = true, stool = true, gazeboFrame = true }
 -- (20-nov, norma del usuario: las vallas que delimitan el circuito NO chocan, para ahorrar; lo que cierra una calle o una
@@ -281,6 +370,7 @@ M.HARD = { tireArrowsL = true, tireArrowsR = true, tireStack = true, potPlant = 
 M.MAT_SETS = {
   { json = '/art/earthRaid/ice/main.materials.json', names = { 'earthRaid_ice' } },
   { json = '/art/earthRaid/bridge/main.materials.json', names = { 'earthRaid_bridge_deck', 'earthRaid_bridge_beam' } },
+  { json = '/art/earthRaid/tape/main.materials.json', names = { 'earthRaid_tape_orange' } },
 }
 M.matGen = 0
 local matT = 1e9
@@ -306,7 +396,7 @@ function M.matGuard(force)
   M.matGen = M.matGen + 1
   local n = 0
   for _, nm in ipairs(scenetree.findClassObjects('TSStatic') or {}) do
-    if tostring(nm):find('^earthRaid_ice_') or tostring(nm):find('^earthRaid_bridge') then
+    if tostring(nm):find('^earthRaid_ice_') or tostring(nm):find('^earthRaid_bridge') or tostring(nm):find('^earthRaid_tape') then
       local o = scenetree.findObject(nm)
       if o then
         pcall(function()
@@ -652,6 +742,7 @@ function M.covered(it)
   return ok and res == true
 end
 function M.pump(budgetMs)
+  if M.warmIdx <= #M.WARM_KINDS then pcall(M.warmShapes) end   -- MARK:warm-shapes
   if #queue == 0 then return 0 end
   local t0 = os.clock()
   local limit = (budgetMs or M.PUMP_MS) / 1000

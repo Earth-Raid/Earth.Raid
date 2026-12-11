@@ -1680,7 +1680,7 @@ end
 -- horquillas y de las que dan a un barranco, una cadena de barreras de plástico rojas (hr_plasticbarrier_red) cada
 -- 1,45 m siguiendo el borde; nunca en la calzada (place/offRoad). Las vallas publicitarias quedan solo en salida y meta
 -- (pesaban demasiado por el tramo).
-M.TAPE_EDGE_M = 0.2           -- la cinta de un corte, a esto por fuera del borde de la carretera del tramo
+M.TAPE_EDGE_M = 1.0           -- la cinta de un corte, a esto por fuera del borde de la carretera del tramo (11-dic, el usuario: «0,5-1 m dentro de la carretera cortada»; antes 0,2)
 M.ROW_TRACK_M = 5.5          -- (27-nov) las barreras de detrás de la cinta, a más de esto del eje del trazado
 M.TAPE_TRACK_M = 2.0          -- y nunca a menos de esto del eje del trazado (el KML va desplazado 1-2 m de la calzada)
 M.BARRIER_MIN_STRAIGHT_M = 120
@@ -2091,6 +2091,9 @@ local function brinkRuns(run)
 end
 -- barreras rojas y blancas + malla naranja por el borde real exterior. Devuelve false si el grafo aún no está (reintentar).
 M.GRAVEL_TAPE_MAX = 12
+M.GRAVEL_TAPE_PAD_M = 1.25
+M.fenceGrid = {}
+M.escapeSpots = {}
 local function edgeFences(t, from, to, sideSign, eopts)
   if M.dry then
     M.counts.plasticBarrier = (M.counts.plasticBarrier or 0) + math.min(M.BARRIER_MAX, math.floor((to - from) / 1.52))
@@ -2102,6 +2105,23 @@ local function edgeFences(t, from, to, sideSign, eopts)
   local a = api()
   local nB = 0
   local function put(kind, cx, cy, dx, dy, yaw, opts, clear)
+    -- (11-dic, el usuario en TSN SS5 min 2:25: «barreras una encima de la otra sin respetar el orden ni el encastre»;
+    -- medido: dos filas de barreras en el mismo sitio, de dos curvas solapadas) una pieza por sitio: si ya hay una del
+    -- mismo tipo a menos de media pieza, no se pone otra. MARK:fence-dedupe
+    do
+      local cls = (kind == 'plasticBarrier' or kind == 'plasticBarrierW') and 'b' or kind
+      local cell = (cls == 'b') and 0.9 or 3
+      local key = cls .. ':' .. math.floor(cx / cell) .. ':' .. math.floor(cy / cell)
+      if M.fenceGrid[key] then M.skipped = M.skipped + 1 return 'skip' end
+      local okP = true
+      for ddx = -1, 1 do
+        for ddy = -1, 1 do
+          local g = M.fenceGrid[cls .. ':' .. (math.floor(cx / cell) + ddx) .. ':' .. (math.floor(cy / cell) + ddy)]
+          if g and (g[1] - cx) ^ 2 + (g[2] - cy) ^ 2 < (cell * 0.8) ^ 2 then okP = false end
+        end
+      end
+      if not okP then M.skipped = M.skipped + 1 return 'skip' end
+    end
     -- la pieza entera fuera de toda calzada: el centro y los dos extremos
     local h = (kind == 'meshBarricade' and M.MESH_LEN_M or kind == 'tape10' and 10 or M.BARRIER_LEN_M) / 2
     if onRoadG(cx, cy, clear) or onRoadG(cx + dx * h, cy + dy * h, clear * 0.5) or onRoadG(cx - dx * h, cy - dy * h, clear * 0.5) then
@@ -2125,7 +2145,12 @@ local function edgeFences(t, from, to, sideSign, eopts)
     -- naranjas, para ayudar a identificar la dirección del tramo»; medido: 200 piezas quitadas por terreno llano y solo 9
     -- mallas en todo el tramo) la malla naranja marca la dirección de la curva peligrosa: va aunque fuera no haya caída.
     -- Las barreras rojas y blancas siguen solo donde hay caída; junto a quitamiedos o muro, nada. MARK:mesh-marks-direction
-    if why == 'flat' and (kind == 'meshBarricade' or kind == 'tape10') then why = nil end
+    if why == 'flat' and (kind == 'meshBarricade' or kind == 'tape10' or (eopts and eopts.force)) then why = nil end
+    -- (11-dic, el usuario en el cruce del 2:52: «las alpacas han de estar visibles al igual que las flechas; ahora hay
+    -- vallas tapándolas») ninguna valla a menos de 6 m de una zona de escape. MARK:escape-clear
+    for _, e in ipairs(M.escapeSpots) do
+      if (e[1] - cx) ^ 2 + (e[2] - cy) ^ 2 < 36 then M.skipped = M.skipped + 1 return 'skip' end
+    end
     if why then
       M.noNeed = M.noNeed or {}
       M.noNeed[why] = (M.noNeed[why] or 0) + 1
@@ -2143,7 +2168,12 @@ local function edgeFences(t, from, to, sideSign, eopts)
       if dT and dT < M.TRACE_CLEAR_M and alT and (alT < from - 60 or alT > to + 60) then M.skipped = M.skipped + 1 return 'skip' end
     end
     local it = props.add(kind, la, lo, dx, dy, yaw, opts)
-    if it then it.roadOk = true end
+    if it then
+      it.roadOk = true
+      local cls = (kind == 'plasticBarrier' or kind == 'plasticBarrierW') and 'b' or kind
+      local cell = (cls == 'b') and 0.9 or 3
+      M.fenceGrid[cls .. ':' .. math.floor(cx / cell) .. ':' .. math.floor(cy / cell)] = { cx, cy }
+    end
     return it
   end
   if eopts and eopts.brink then
@@ -2199,7 +2229,8 @@ local function edgeFences(t, from, to, sideSign, eopts)
     local nT = 0
     for _, run in ipairs(runs) do
       if #run >= 2 then
-        chordChain(offsetRun(run, M.BARRIER_PAD_M + 0.3), 10.05, function(cx, cy, dx, dy)
+        -- (11-dic, el usuario: «un poco más separadas del camino de tierra, entre 1 y 1,5 m») MARK:gravel-tape-edge
+        chordChain(offsetRun(run, M.GRAVEL_TAPE_PAD_M), 10.05, function(cx, cy, dx, dy)
           if nT >= M.GRAVEL_TAPE_MAX then return false end
           local r = put('tape10', cx, cy, dx, dy, 0, nil, 0.35)
           if r == 'skip' then return 'skip' end
@@ -2331,6 +2362,17 @@ function M.barriers(t, notes)
         local mid = (nt.at + nt.endAt) / 2
         local sideSign = nt.side == 'right' and -1 or 1
         local byStraight = slow and (straight >= M.BARRIER_MIN_STRAIGHT_M or nt.grade == 'hairpin' or gravel)
+        -- (11-dic, el usuario en el 3:39: «deberían haber carteles de peligro o de curva peligrosa antes de llegar, como
+        -- las anteriores») en tierra, toda curva muy cerrada lleva zona de frenada (malla a 100, 70 y 40 m) y cartel de
+        -- peligro a 120 m y de curva a 80 m. MARK:gravel-warn
+        if gravel and slow then
+          M.later(math.max(0, nt.at - 260), function()
+            pcall(M.brakeZone, t, nt.at)
+            local d1, d2 = math.max(0, nt.at - 120), math.max(0, nt.at - 80)
+            pcall(place, 'danger', t, d1, hwAt(t, d1) + M.SIDE_PAD_M, 180)
+            pcall(place, nt.side == 'right' and 'bendR' or 'bendL', t, d2, sideSign * (hwAt(t, d2) + M.SIDE_PAD_M), 180)
+          end)
+        end
         M.later(nt.at, function()
           local hw = hwAt(t, mid)
           local cliff = dropOutside(t, mid, sideSign * (hw + 6)) > M.CLIFF_DROP_M
@@ -2371,7 +2413,11 @@ function M.barriers(t, notes)
               -- tierra: barreras + malla en lo especial (muy cerrada o caída); cinta de 10 m en las demás. MARK:gravel-rules
               local eo = M.BRINK and { brink = true } or nil
               if gravel and not (slow or cliff) then eo = { tape = true } end
-              if not edgeFences(t, nt.at - 4, (nt.endAt or nt.at) + 8, sideSign, eo) then
+              -- (11-dic, el usuario: «donde me caí no estaban puestas»: en llano se quitaban) en tierra, lo especial lleva
+              -- sus barreras aunque el terreno de fuera sea llano, y llegan hasta 20 m pasada la curva («un poco más arriba
+              -- en la curva»). MARK:gravel-rules
+              if gravel and (slow or cliff) then eo = { force = true } end
+              if not edgeFences(t, nt.at - 4, (nt.endAt or nt.at) + (gravel and 20 or 8), sideSign, eo) then
                 tries = tries + 1
                 if tries < 45 then M.later(nt.at, fences, t, 2.0) end
               elseif nt.grade == 'hairpin' and M.APEX_TAPE then
@@ -2627,7 +2673,7 @@ end
 -- (BeamNG.Earth carga el grafo de carreteras por zonas: stage.lua lo vuelve a llamar en marcha con la ventana por
 -- delante del coche; lo ya cortado se recuerda en `doneKeys` hasta el siguiente tramo)
 local doneKeys, tapeCount = {}, 0
-function M.resetClosures() doneKeys, tapeCount = {}, 0 M.medicQueue = nil M.corridorDone = {} M.brakeDone = {} if M.fenceMemoReset then M.fenceMemoReset() end end
+function M.resetClosures() doneKeys, tapeCount = {}, 0 M.medicQueue = nil M.corridorDone = {} M.brakeDone = {} M.fenceGrid = {} M.escapeSpots = {} props.warmIdx = 1 if M.fenceMemoReset then M.fenceMemoReset() end end
 -- Calles que salen de un nodo contando como uno solo los nodos a menos de 3 m (cruces partidos): { nombre = true }, y el
 -- nombre canónico del grupo (el menor)
 local function farNb(name)
@@ -2690,10 +2736,24 @@ function M.brakeZone(t, along)
       local hw = hwAt(t, d)
       local dx, dy = geo.dirAt(t, d)
       for _, sg in ipairs({ 1, -1 }) do
-        local la, lo = at(t, d, sg * (hw + 1.4), 0)
-        if la then
-          local it = props.add('meshBarricade', la, lo, dx, dy, 0, { noCollision = true })
-          if it then it.closure = true n = n + 1 end
+        -- (11-dic, el usuario: «una valla naranja en mitad de la carretera; impermisible» y «vallas en mitad del campo sin
+        -- sentido») la malla, fuera de toda calzada y pegada a la del tramo: se aparta hasta que sus extremos no la pisan,
+        -- y si no hay carretera a menos de 3 m, no se pone. MARK:brake-zone-edge
+        local a = api()
+        for off = hw + 1.4, hw + 5.0, 0.6 do
+          local la, lo = at(t, d, sg * off, 0)
+          local gx, gy
+          if la and a then gx, gy = a.toGame(la, lo, 0) end
+          if gx then
+            local clear = not (M.onRoadG(gx, gy, 0.5) or M.onRoadG(gx + dx * 5, gy + dy * 5, 0.3) or M.onRoadG(gx - dx * 5, gy - dy * 5, 0.3))
+            if clear then
+              if M.onRoadG(gx, gy, 3.0) then
+                local it = props.add('meshBarricade', la, lo, dx, dy, 0, { noCollision = true })
+                if it then it.closure = true it.roadOk = true n = n + 1 end
+              end
+              break
+            end
+          end
         end
       end
     end
@@ -2967,10 +3027,13 @@ function M.closures(t, from, to)
                       -- (11-dic, el usuario en TSN SS5: «no he visto la señalización de la curva ni la alpaca cortando el
                       -- camino bien») en tierra y nieve, la boca cortada se ve de lejos: cinta de 10 m cruzada delante de
                       -- las pacas y malla naranja detrás de las barreras. MARK:escape-visible
+                      do
+                        local el, eo2 = geo.toGeo(t, nx + ux * d0, ny + uy * d0)
+                        local ex2, ey2 = a.toGame(el, eo2, 0)
+                        if ex2 then M.escapeSpots[#M.escapeSpots + 1] = { ex2, ey2 } end
+                        doneKeys['gate|' .. canon] = true
+                      end
                       if not tires then
-                        local tl, to = geo.toGeo(t, nx + ux * (d0 - 2.6), ny + uy * (d0 - 2.6))
-                        local itT = props.add(wb > 4 and 'tape10' or 'tape', tl, to, qx, qy, 0)
-                        if itT then itT.roadOk = true itT.closure = true end
                         for _, off in ipairs(wb > 4.5 and { -wb / 2, wb / 2 } or { 0 }) do
                           local ml, mo = geo.toGeo(t, nx + ux * (d0 + 4.4) + qx * off, ny + uy * (d0 + 4.4) + qy * off)
                           local itM = props.add('meshBarricade', ml, mo, qx, qy, 0, { noCollision = true })
@@ -3042,15 +3105,19 @@ function M.closures(t, from, to)
           local il, fl = math.sqrt(ix * ix + iy * iy), math.sqrt(fx * fx + fy * fy)
           if il > 0.5 and fl > 0.5 then
             ix, iy, fx, fy = ix / il, iy / il, fx / fl, fy / fl
-            if ix * fx + iy * fy < 0.85 then
+            if ix * fx + iy * fy < 0.7 then
               doneKeys['gate|' .. canon] = true
               local fr = (m.nodes[fwdBest] and m.nodes[fwdBest].radius) or node.radius or 3
               local dd = (node.radius or 3) + 7
               for _, sg in ipairs({ 1, -1 }) do
                 local gx, gy = nx + fx * dd + fy * sg * (fr + 1.6), ny + fy * dd - fx * sg * (fr + 1.6)
                 local gl, go = geo.toGeo(t, gx, gy)
-                local itG = props.add('meshBarricade', gl, go, fx, fy, 0, { noCollision = true })
-                if itG then itG.roadOk = true itG.closure = true end
+                -- fuera de toda calzada (MARK:brake-zone-edge)
+                local wx, wy = a.toGame(gl, go, 0)
+                if wx and not (M.onRoadG(wx, wy, 0.5) or M.onRoadG(wx + fx * 5, wy + fy * 5, 0.3) or M.onRoadG(wx - fx * 5, wy - fy * 5, 0.3)) then
+                  local itG = props.add('meshBarricade', gl, go, fx, fy, 0, { noCollision = true })
+                  if itG then itG.roadOk = true itG.closure = true end
+                end
               end
             end
           end
