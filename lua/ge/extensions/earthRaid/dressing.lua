@@ -1428,6 +1428,7 @@ function M.flattestD(t, endAlong, out, D, hw)
 end
 function M.endKit(t, endAlong, out, hw, D, role)
   if role == 'finish' then local okF, dF = pcall(M.flattestD, t, endAlong, out, D, hw) if okF and dF then D = dF end end
+  local nEndKit0 = #props.all()
   local put = endPlacer(t, endAlong, out)
   local S, P = hw + M.SIGN_SIDE_M, hw + M.SIDE_PAD_M
   -- la línea: a cada lado, el cartel de quien llega (meta) por dentro y el de quien sale (salida) por fuera, a los
@@ -1582,6 +1583,12 @@ function M.endKit(t, endAlong, out, hw, D, role)
     M.crowdZones[#M.crowdZones + 1] = { at = endAlong - 40, mid = endAlong - 6 }
   end
   pcall(M.dedupeFences, 1.6)
+  -- (11-dic, el usuario en la meta de TSN SS5: «las vallas están muy mal colocadas y organizadas»; tapaban el giro a la
+  -- meta) las vallas publicitarias y lonas de público de este extremo que pisen cualquier calle se quitan, ahora y
+  -- cuando llegue el grafo. MARK:end-road-sweep
+  local first = nEndKit0 + 1
+  pcall(function() if M.endRoadSweep then M.endRoadSweep(first) end end)
+  pcall(function() M.later(endAlong, function() if M.endRoadSweep then M.endRoadSweep(first) end end, t, 4.0) end)
   return clock and clock.obj
 end
 
@@ -1705,7 +1712,24 @@ M.FENCE_NEAR_M = 280        -- las vallas de curva se montan con el jugador a me
 --  2. donde no se sale (la boca de una calle que sigue recto: zona de escape o corte) no hay valla: hueco;
 --  3. las piezas se encadenan extremo con extremo sobre ese borde desplazado (cuerdas de la longitud de la pieza);
 --  4. una pieza que no cabe se omite, nunca se desplaza; y ya colocada no se vuelve a mover (roadOk).
-local function onRoadG(x, y, c)
+local onRoadG
+M.SWEEP_KINDS = { specTarp = true, specTarp2 = true, specTarp3 = true }
+function M.endRoadSweep(first)
+  local a = api()
+  if not a then return 0 end
+  local n = 0
+  local all = props.all()
+  for i = first or 1, #all do
+    local it = all[i]
+    if it and it.lat and not it.hidden and not it.dead and (M.SWEEP_KINDS[it.kind] or tostring(it.kind):find('^fence')) then
+      local x, y = a.toGame(it.lat, it.lon, 0)
+      if x and onRoadG(x, y, 0.6) then props.hide(it) n = n + 1 end
+    end
+  end
+  if n > 0 then log('I', TAG, ('end zone: %d fences/tarps on a street removed'):format(n)) end
+  return n
+end
+onRoadG = function(x, y, c)
   local segs = props.roadsAt(x, y)
   if not segs then return nil end
   for _, sg in ipairs(segs) do
@@ -2158,7 +2182,7 @@ local function edgeFences(t, from, to, sideSign, eopts)
   -- abierto, con vallas de cinta simples, lo más largas posibles para cubrir la máxima distancia») en tierra, el borde de
   -- las curvas se marca con cinta de 10 m encadenada, también en terreno llano; nada de barreras ni malla.
   -- MARK:gravel-tape-edge
-  if M.surface == 'gravel' and not (eopts and eopts.noTape) then
+  if eopts and eopts.tape then
     local nT = 0
     for _, run in ipairs(runs) do
       if #run >= 2 then
@@ -2282,14 +2306,22 @@ function M.barriers(t, notes)
       local slow = nt.grade == 'hairpin' or nt.grade == 'square' or (type(nt.grade) == 'number' and nt.grade <= 2)
       local fast = type(nt.grade) == 'number' and nt.grade >= 3
       local straight = nt.at - prevEnd
-      if nt.at > 150 and nt.endAt < t.total - 150 then
+      -- (11-dic, el usuario en TSN SS5, tierra: se pasó en dos curvas 1-2 a las que se llega rápido y se cayó por un
+      -- terraplén en otra) NORMA de tierra: en tierra, las barreras rojas y blancas con la malla naranja se reservan para lo
+      -- especial: curvas muy cerradas (grado 2 o menos, horquillas, escuadras), escapes y caídas; toda curva así las lleva,
+      -- haya recta antes o no (venir de una curva rápida también es llegar rápido). Y llegan hasta la meta: la última curva
+      -- antes de la meta también se perimetra. Las demás curvas lentas de tierra, cinta de 10 m (campo abierto).
+      -- MARK:gravel-rules
+      local gravel = M.surface == 'gravel'
+      local lastOk = gravel and (nt.endAt < t.total - 8) or (nt.endAt < t.total - 150)
+      if nt.at > 150 and lastOk then
         local mid = (nt.at + nt.endAt) / 2
         local sideSign = nt.side == 'right' and -1 or 1
-        local byStraight = slow and (straight >= M.BARRIER_MIN_STRAIGHT_M or nt.grade == 'hairpin')
+        local byStraight = slow and (straight >= M.BARRIER_MIN_STRAIGHT_M or nt.grade == 'hairpin' or gravel)
         M.later(nt.at, function()
           local hw = hwAt(t, mid)
           local cliff = dropOutside(t, mid, sideSign * (hw + 6)) > M.CLIFF_DROP_M
-          if byStraight or (cliff and (slow or fast)) then
+          if byStraight or (cliff and (slow or fast)) or (gravel and fast and nt.grade <= 3) then
             -- por el borde REAL de la calzada; si el grafo de la zona aún no está cargado, se reintenta (hasta 90 s)
             -- NORMA (22-nov): el grafo llega por partes; a 400 m aún está incompleto y el borde salía mal (vallas en el
             -- interior del cruce). Las vallas se montan con el jugador a menos de FENCE_NEAR_M y con el grafo estable
@@ -2323,7 +2355,10 @@ function M.barriers(t, notes)
               -- barreras van SOBRE LA LÍNEA EXTERIOR DE LA CALZADA, continuando el muro o quitamiedos que haya, hasta
               -- zona segura. El borde de la caída (M.BRINK) y la cinta del vértice (M.APEX_TAPE) quedan apagados; con
               -- ellos, tampoco se quita ningún quitamiedos de Earth. MARK:fence-on-road-line
-              if not edgeFences(t, nt.at - 4, (nt.endAt or nt.at) + 8, sideSign, M.BRINK and { brink = true } or nil) then
+              -- tierra: barreras + malla en lo especial (muy cerrada o caída); cinta de 10 m en las demás. MARK:gravel-rules
+              local eo = M.BRINK and { brink = true } or nil
+              if gravel and not (slow or cliff) then eo = { tape = true } end
+              if not edgeFences(t, nt.at - 4, (nt.endAt or nt.at) + 8, sideSign, eo) then
                 tries = tries + 1
                 if tries < 45 then M.later(nt.at, fences, t, 2.0) end
               elseif nt.grade == 'hairpin' and M.APEX_TAPE then
@@ -2887,6 +2922,19 @@ function M.closures(t, from, to)
                         local it3 = props.add(right and 'cornerR' or 'cornerL', bl, bo, ix, iy, -90, { scale = M.ESCAPE_ARROW_SCALE })
                         if it3 then it3.roadOk = true it3.closure = true end
                       end
+                      -- (11-dic, el usuario en TSN SS5: «no he visto la señalización de la curva ni la alpaca cortando el
+                      -- camino bien») en tierra y nieve, la boca cortada se ve de lejos: cinta de 10 m cruzada delante de
+                      -- las pacas y malla naranja detrás de las barreras. MARK:escape-visible
+                      if not tires then
+                        local tl, to = geo.toGeo(t, nx + ux * (d0 - 2.6), ny + uy * (d0 - 2.6))
+                        local itT = props.add(wb > 4 and 'tape10' or 'tape', tl, to, qx, qy, 0)
+                        if itT then itT.roadOk = true itT.closure = true end
+                        for _, off in ipairs(wb > 4.5 and { -wb / 2, wb / 2 } or { 0 }) do
+                          local ml, mo = geo.toGeo(t, nx + ux * (d0 + 4.4) + qx * off, ny + uy * (d0 + 4.4) + qy * off)
+                          local itM = props.add('meshBarricade', ml, mo, qx, qy, 0, { noCollision = true })
+                          if itM then itM.roadOk = true itM.closure = true end
+                        end
+                      end
                       local nB = 0
                       -- (3-dic) con la pared de neumáticos no hacen falta las barreras rojas y blancas detrás. MARK:escape-min
                       for off = -w + 0.8, tires and (-w - 1) or (w - 0.8), 1.58 do
@@ -2930,6 +2978,29 @@ function M.closures(t, from, to)
                     break
                   end
                 end
+              end
+            end
+          end
+        end
+        -- (11-dic, el usuario en TSN SS5: «el resalto que incorpora a la carretera estaría bien señalizarlo con vallas
+        -- naranjas»; y en la salida a tierra «no queda claro por dónde es el tramo») en tierra y nieve, donde el tramo gira
+        -- en un cruce, dos mallas naranjas a los lados de la boca por la que sigue el tramo: una puerta que se ve de lejos.
+        -- MARK:gravel-gate
+        if (M.surface == 'gravel' or M.surface == 'snow') and fwdXY and backXY and not doneKeys['gate|' .. canon] then
+          local ix, iy = nx - backXY[1], ny - backXY[2]
+          local fx, fy = fwdXY[1] - nx, fwdXY[2] - ny
+          local il, fl = math.sqrt(ix * ix + iy * iy), math.sqrt(fx * fx + fy * fy)
+          if il > 0.5 and fl > 0.5 then
+            ix, iy, fx, fy = ix / il, iy / il, fx / fl, fy / fl
+            if ix * fx + iy * fy < 0.85 then
+              doneKeys['gate|' .. canon] = true
+              local fr = (m.nodes[fwdBest] and m.nodes[fwdBest].radius) or node.radius or 3
+              local dd = (node.radius or 3) + 7
+              for _, sg in ipairs({ 1, -1 }) do
+                local gx, gy = nx + fx * dd + fy * sg * (fr + 1.6), ny + fy * dd - fx * sg * (fr + 1.6)
+                local gl, go = geo.toGeo(t, gx, gy)
+                local itG = props.add('meshBarricade', gl, go, fx, fy, 0, { noCollision = true })
+                if itG then itG.roadOk = true itG.closure = true end
               end
             end
           end
