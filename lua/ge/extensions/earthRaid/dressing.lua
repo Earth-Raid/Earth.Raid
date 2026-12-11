@@ -1389,7 +1389,45 @@ function M.dedupeFences(minD)
   return removed
 end
 -- role: 'start' (aquí sale el tramo que se corre) o 'finish' (aquí llega). Devuelve el semáforo / reloj de este extremo.
+-- (11-dic, el usuario en la meta de Trans Sierra Nevada SS5: «la ambulancia mal aparcada, las barreras mal posicionadas
+-- y los objetos mal colocados por el suelo irregular; busca la zona más plana para colocar todo naturalmente») el puesto
+-- del STOP (carpa, mesas, ambulancia 16 m más allá) se corre hasta ±25 m al sitio más llano de la carretera de después
+-- de la meta: se mide la altura del terreno en el eje y a los dos lados (hw + 6 m) desde 10 m antes del puesto hasta
+-- 22 m después, y gana el menor desnivel (con un pequeño castigo por alejarse del sitio de siempre). MARK:flat-stop
+M.FLAT_SHIFT_M, M.FLAT_STEP_M = 25, 5
+function M.flattestD(t, endAlong, out, D, hw)
+  if not (core_terrain and core_terrain.getTerrainHeight) then return D end
+  local a = api()
+  if not a then return D end
+  local lo = math.max(30, D - M.FLAT_SHIFT_M)
+  local hi = D + M.FLAT_SHIFT_M
+  if out > 0 and t.after then hi = math.min(hi, t.after.total - 25) end
+  if out < 0 and t.before then hi = math.min(hi, t.before.total - 30) end
+  if hi < lo then return D end
+  local best, bestS = D, nil
+  for d = lo, hi, M.FLAT_STEP_M do
+    local zmin, zmax, n = 1e9, -1e9, 0
+    for f = d - 10, d + 22, 4 do
+      for _, r in ipairs({ -(hw + 6), 0, hw + 6 }) do
+        local la, lo2 = at(t, endAlong, r, out * f)
+        local x, y
+        if la then x, y = a.toGame(la, lo2, 0) end
+        if x then
+          local z = core_terrain.getTerrainHeight(vec3(x, y, 0))
+          if z and z > -1000 then zmin, zmax, n = math.min(zmin, z), math.max(zmax, z), n + 1 end
+        end
+      end
+    end
+    if n >= 12 then
+      local sc = (zmax - zmin) + 0.03 * math.abs(d - D)
+      if not bestS or sc < bestS then best, bestS = d, sc end
+    end
+  end
+  if best ~= D then log('I', TAG, ('flat stop: control moved %+.0f m to the flattest ground'):format(best - D)) end
+  return best
+end
 function M.endKit(t, endAlong, out, hw, D, role)
+  if role == 'finish' then local okF, dF = pcall(M.flattestD, t, endAlong, out, D, hw) if okF and dF then D = dF end end
   local put = endPlacer(t, endAlong, out)
   local S, P = hw + M.SIGN_SIDE_M, hw + M.SIDE_PAD_M
   -- la línea: a cada lado, el cartel de quien llega (meta) por dentro y el de quien sale (salida) por fuera, a los
@@ -2028,6 +2066,7 @@ local function brinkRuns(run)
   return out
 end
 -- barreras rojas y blancas + malla naranja por el borde real exterior. Devuelve false si el grafo aún no está (reintentar).
+M.GRAVEL_TAPE_MAX = 12
 local function edgeFences(t, from, to, sideSign, eopts)
   if M.dry then
     M.counts.plasticBarrier = (M.counts.plasticBarrier or 0) + math.min(M.BARRIER_MAX, math.floor((to - from) / 1.52))
@@ -2040,7 +2079,7 @@ local function edgeFences(t, from, to, sideSign, eopts)
   local nB = 0
   local function put(kind, cx, cy, dx, dy, yaw, opts, clear)
     -- la pieza entera fuera de toda calzada: el centro y los dos extremos
-    local h = (kind == 'meshBarricade' and M.MESH_LEN_M or M.BARRIER_LEN_M) / 2
+    local h = (kind == 'meshBarricade' and M.MESH_LEN_M or kind == 'tape10' and 10 or M.BARRIER_LEN_M) / 2
     if onRoadG(cx, cy, clear) or onRoadG(cx + dx * h, cy + dy * h, clear * 0.5) or onRoadG(cx - dx * h, cy - dy * h, clear * 0.5) then
       M.skipped = M.skipped + 1
       return 'skip'
@@ -2062,7 +2101,7 @@ local function edgeFences(t, from, to, sideSign, eopts)
     -- naranjas, para ayudar a identificar la dirección del tramo»; medido: 200 piezas quitadas por terreno llano y solo 9
     -- mallas en todo el tramo) la malla naranja marca la dirección de la curva peligrosa: va aunque fuera no haya caída.
     -- Las barreras rojas y blancas siguen solo donde hay caída; junto a quitamiedos o muro, nada. MARK:mesh-marks-direction
-    if why == 'flat' and kind == 'meshBarricade' then why = nil end
+    if why == 'flat' and (kind == 'meshBarricade' or kind == 'tape10') then why = nil end
     if why then
       M.noNeed = M.noNeed or {}
       M.noNeed[why] = (M.noNeed[why] or 0) + 1
@@ -2113,6 +2152,26 @@ local function edgeFences(t, from, to, sideSign, eopts)
       end
     end
     M.brinkPlaced = (M.brinkPlaced or 0) + nB
+    return true
+  end
+  -- (11-dic, el usuario en Trans Sierra Nevada SS5, tierra: «en tierra es necesario delimitar la pista si es campo
+  -- abierto, con vallas de cinta simples, lo más largas posibles para cubrir la máxima distancia») en tierra, el borde de
+  -- las curvas se marca con cinta de 10 m encadenada, también en terreno llano; nada de barreras ni malla.
+  -- MARK:gravel-tape-edge
+  if M.surface == 'gravel' and not (eopts and eopts.noTape) then
+    local nT = 0
+    for _, run in ipairs(runs) do
+      if #run >= 2 then
+        chordChain(offsetRun(run, M.BARRIER_PAD_M + 0.3), 10.05, function(cx, cy, dx, dy)
+          if nT >= M.GRAVEL_TAPE_MAX then return false end
+          local r = put('tape10', cx, cy, dx, dy, 0, nil, 0.35)
+          if r == 'skip' then return 'skip' end
+          if r then r.closure = true end
+          nT = nT + 1
+        end)
+      end
+    end
+    M.gravelTapes = (M.gravelTapes or 0) + nT
     return true
   end
   for _, run in ipairs(runs) do
@@ -2607,6 +2666,7 @@ M.USER_CLOSED_M = 20
 -- 3) una calle que no se pudo cortar se vuelve a probar en los repasos siguientes (antes quedaba como hecha para siempre);
 -- 4) en un cruce donde el tramo gira y no hay calle que siga recto, flecha de dirección igualmente (antes solo con calle recta).
 M.JUNCTION_LAT_M = 10
+M.FINISH_JUNCTION_LAT_M = 30
 M.SIDE_PROBE_M = 30
 M.TAPE_TRIES = 6
 M.tapeTries = {}
@@ -2689,6 +2749,10 @@ function M.closures(t, from, to)
       -- escape) también los nodos a menos de 25 m del trazado si están a menos de 8 m de la línea de guía, que va por el
       -- eje de la carretera. MARK:closures-snapped
       local nearLine = lateral < M.JUNCTION_LAT_M
+      -- (11-dic, Trans Sierra Nevada SS5: la meta 29 m después de una horquilla en un cruce; el KMZ corta la esquina y el
+      -- cruce quedaba a más de 10 m: no se cortó la calle que sigue recto y el piloto se pasó de largo) en los últimos
+      -- 80 m antes de la meta, un cruce a menos de 30 m del trazado también cuenta. MARK:finish-junction
+      if not nearLine and lateral < M.FINISH_JUNCTION_LAT_M and along > t.total - 80 then nearLine = true end
       if not nearLine and lateral < 25 then
         pcall(function()
           local g = package.loaded['earthRaid/guide']
@@ -2696,7 +2760,7 @@ function M.closures(t, from, to)
           if q and (q.x - node.pos.x) ^ 2 + (q.y - node.pos.y) ^ 2 < 64 then nearLine = true end
         end)
       end
-      if nearLine and along > (t.startDir and 8 or 40) and along < t.total - 20 and along >= from and along <= to then
+      if nearLine and along > (t.startDir and 8 or 40) and along <= t.total and along >= from and along <= to then
         -- la propia carretera del tramo sale del nodo hacia delante y hacia atrás: esas dos no se cortan nunca (el KMZ va
         -- desplazado de la carretera y en las curvas parecía una calle lateral: cintas en medio del tramo)
         -- la dirección del tramo justo antes y justo después del nodo (en una horquilla la de "en el nodo" ya apunta a la

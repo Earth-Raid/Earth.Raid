@@ -518,6 +518,19 @@ function M.update(dt)
         if not dA or dA > 30 then add(A.res, 'no END OF AREA board after the start') end
       end
     end
+    -- (11-dic, Trans Sierra Nevada SS5: el TC quedó 60 m PASADA la salida, en el propio tramo, y no se avisó)
+    -- el TC tiene que estar ANTES de la salida: si cae sobre el tramo (proyección dentro y a menos de 15 m del eje),
+    -- fallo grave. MARK:audit-tc-before-start
+    if not A.circuit then
+      pcall(function()
+        local la, lo = a.toGeo(tx, ty, 0)
+        local lx, ly = geo.toLocal(t, la, lo)
+        local al, d = geo.project(t, lx, ly, 1, 0, #t.pts)
+        if al and d and al > 8 and al < t.total - 50 and d < 15 then
+          A.res.problems[#A.res.problems + 1] = ('TC AFTER the start, on the stage (%.0f m in): you drive through it'):format(al)
+        end
+      end)
+    end
     if not A.circuit then
       local _, dTc = near(pos, 'tc', tx, ty, 30)
       local _, dEntry = near(pos, 'tcEntry', tx, ty, 200)

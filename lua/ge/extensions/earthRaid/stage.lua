@@ -982,11 +982,31 @@ function M.start(ev, st, info)
   end
   if cutM > 0 then
     t.cutStart = cutM
+    local oldBp, oldHow = bp, bhow
     bp, bhow = nil, nil
     -- el acceso: el trozo quitado si va por carretera; si no, la carretera del juego hacia atrás desde la nueva salida
+    -- (11-dic, Trans Sierra Nevada SS5: el TC quedó 60 m PASADA la salida y había que cruzarlo al salir) MARK:cut-before-order
+    -- geo.cutStart devuelve el trozo quitado hacia delante (vieja salida -> nueva) y t.before va hacia atrás desde la
+    -- salida: se le da la vuelta. Y si el trozo es corto, sigue por el acceso que ya había (el enlace de 261 m), que antes
+    -- se tiraba y dejaba un acceso de 5 m.
     if removed and #removed >= 2 then
-      local rt = geo.track(removed)
-      if (onRoadFrac(rt, 0, rt.total) or 0) >= 0.8 then bp, bhow = removed, 'stage cut' end
+      local rev = {}
+      for k = #removed, 1, -1 do rev[#rev + 1] = removed[k] end
+      local rt = geo.track(rev)
+      if (onRoadFrac(rt, 0, rt.total) or 0) >= 0.8 then
+        if oldBp and #oldBp >= 2 and rt.total < dressing.TC_BEFORE_M + 30 then
+          for k = 2, #oldBp do rev[#rev + 1] = oldBp[k] end
+          bp, bhow = rev, 'stage cut + ' .. tostring(oldHow)
+        else
+          bp, bhow = rev, 'stage cut'
+        end
+      end
+    end
+    if not bp and oldBp then
+      -- el trozo quitado no va por carretera: el acceso de antes, empezando en la nueva salida
+      local np = { { geo.toGeo(t, t.pts[1][1], t.pts[1][2]) } }
+      for k = 1, #oldBp do np[#np + 1] = oldBp[k] end
+      bp, bhow = np, tostring(oldHow) .. ' (after a cut)'
     end
     if not bp then
       local np = {}
