@@ -211,15 +211,32 @@ function M.near(lat, lon, r, barrier, kind)
   end
   return false
 end
+local removedSpots = {}
 props.userGuard = function(kind, lat, lon)
+  -- lo que el usuario quitó o movió de su sitio no se vuelve a poner allí (MARK:user-capture)
+  if #removedSpots > 0 then
+    local k = math.cos(math.rad(lat)) * 111195
+    for _, r in ipairs(removedSpots) do
+      if r.kind == kind then
+        local dx, dy = (r.lon - lon) * k, (r.lat - lat) * 111195
+        if dx * dx + dy * dy < M.REMOVED_M * M.REMOVED_M then return true end
+      end
+    end
+  end
   if #userProps == 0 then return false end
+  -- una ambulancia del usuario cerca: la automática no se pone
+  if kind == 'ambulance' then return M.near(lat, lon, 200, false, 'ambulance') end
   if isBarrier(kind) then return M.near(lat, lon, M.USER_BARRIER_M, true) end
   return M.near(lat, lon, M.USER_SAME_M, false, kind)
 end
-local function fixedProps(list)
+local function fixedProps(list, removed)
   local n = 0
   for _, w in ipairs(list or {}) do
-    if w.kind and w.pos and w.dir then
+    local gone = false
+    for _, r in ipairs(removed or {}) do
+      if r.kind == w.kind and r.pos and math.abs(r.pos[1] - w.pos[1]) < 4e-6 and math.abs(r.pos[2] - w.pos[2]) < 5e-6 then gone = true break end
+    end
+    if w.kind and w.pos and w.dir and not gone then
       -- (11-dic, TSN SS5: la meta que el usuario dejó a mano) `yaw` (las barreras van a 90, su largo es el eje X) y `scale`
       local it = props.add(w.kind, w.pos[1], w.pos[2], w.dir[1], w.dir[2], tonumber(w.yaw) or 0, { user = true, scale = tonumber(w.scale) })
       if it then
@@ -376,9 +393,119 @@ end
 M.jump = jump
 M.pots = pots
 
-function M.build(t, st)
+-- (12-dic, el usuario: «he modificado las vallas como quiero que queden», «he movido la ambulancia a una calle donde no
+-- molesta», «he quitado vallas naranjas donde no son necesarias»; al acabar el tramo se perdía todo). Al cerrar un tramo,
+-- lo que el usuario movió o quitó en el editor se guarda en settings/earthRaid/userlayout/<evento>/<tramo>.json y la
+-- próxima vez se monta así: lo movido como objeto fijo en su sitio nuevo, y lo quitado (y el sitio de antes de lo movido)
+-- no se vuelve a poner. Se suma al `layout` del paquete. MARK:user-capture
+M.REMOVED_M = 1.5
+M.CAPTURE_MOVE_M, M.CAPTURE_TURN_DEG = 0.6, 12
+M.CAPTURE_SKIP = { line = true, warm = true, lamp = true }
+local function capFile(ev, stg) return ('/settings/earthRaid/userlayout/%s/%s.json'):format(ev, stg) end
+local function rotDir(dx, dy, yaw)
+  local r = math.rad(yaw or 0)
+  local c, s2 = math.cos(r), math.sin(r)
+  return dx * c + dy * s2, -dx * s2 + dy * c
+end
+local function r7(v) return tonumber(('%.7f'):format(v)) end
+local function r3(v) return tonumber(('%.3f'):format(v)) end
+function M.capture()
+  local st = package.loaded['earthRaid/stage']
+  local L = st and st.last
+  local a = api()
+  if not (L and L.eventId and L.stageId and a) then return 0 end
+  local phys = package.loaded['earthRaid/phys']
+  local moved, removed = {}, {}
+  for _, it in ipairs(props.all()) do
+    if it.lat and it.obj and not it.dead and not M.CAPTURE_SKIP[it.kind] and not tostring(it.kind):find('^snd') then
+      local nm
+      pcall(function() nm = it.obj:getName() end)
+      local ob = nm and scenetree.findObject(nm)
+      local live = phys and phys.liveOf and phys.liveOf(it)
+      local veh = live and live.vid and be:getObjectByID(live.vid)
+      if not ob and not veh then
+        removed[#removed + 1] = { kind = it.kind, pos = { r7(it.lat), r7(it.lon) } }
+      else
+        local p, yx, yy
+        if veh and it.kind == 'ambulance' then
+          p = veh:getPosition()
+          local fwd = veh:getDirectionVector()
+          yx, yy = -fwd.x, -fwd.y      -- un vehículo mira a -Y
+        else
+          p = ob:getPosition()
+          local c1 = ob:getTransform():getColumn(1)
+          yx, yy = c1.x, c1.y
+        end
+        local x0, y0 = it.px, it.py
+        if not x0 then x0, y0 = a.toGame(it.lat, it.lon, 0) end
+        local ex, ey = rotDir(it.dx or 0, it.dy or 1, it.yaw or 180)
+        local d = math.sqrt((p.x - x0) ^ 2 + (p.y - y0) ^ 2)
+        local ln = math.sqrt(yx * yx + yy * yy)
+        local turn = 0
+        if ln > 1e-6 then
+          local el = math.sqrt(ex * ex + ey * ey)
+          if el > 1e-6 then turn = math.deg(math.acos(math.max(-1, math.min(1, (yx * ex + yy * ey) / (ln * el))))) end
+        end
+        if d > M.CAPTURE_MOVE_M or turn > M.CAPTURE_TURN_DEG then
+          local la, lo = a.toGeo(p.x, p.y, p.z)
+          local yaw = tonumber(it.yaw) or 0
+          if it.kind:find('^plasticBarrier') then yaw = 90 elseif yaw ~= 90 then yaw = 0 end
+          local dx, dy = rotDir(yx / ln, yy / ln, -yaw)
+          local w = { kind = it.kind, pos = { r7(la), r7(lo) }, dir = { r3(dx), r3(dy) } }
+          if yaw ~= 0 then w.yaw = yaw end
+          local sc = ob and ob:getScale()
+          if sc and math.abs(sc.x - 1) > 0.05 then w.scale = r3(sc.x) end
+          moved[#moved + 1] = w
+          removed[#removed + 1] = { kind = it.kind, pos = { r7(it.lat), r7(it.lon) } }
+        end
+      end
+    end
+  end
+  if #moved == 0 and #removed == 0 then return 0 end
+  local f = capFile(L.eventId, L.stageId)
+  local old = jsonReadFile(f) or {}
+  local out = { props = old.props or {}, removed = old.removed or {} }
+  -- lo que se vuelve a mover deja su entrada de antes
+  for _, r in ipairs(removed) do
+    for i = #out.props, 1, -1 do
+      local w = out.props[i]
+      if w.kind == r.kind and math.abs(w.pos[1] - r.pos[1]) < 4e-6 and math.abs(w.pos[2] - r.pos[2]) < 5e-6 then table.remove(out.props, i) end
+    end
+  end
+  for _, w in ipairs(moved) do out.props[#out.props + 1] = w end
+  for _, r in ipairs(removed) do out.removed[#out.removed + 1] = r end
+  jsonWriteFile(f, out, true)
+  log('I', TAG, ('user edits saved: %d moved, %d removed -> %s'):format(#moved, #removed, f))
+  M.lastCapture = { moved = #moved, removed = #removed, file = f }
+  return #moved + #removed
+end
+
+function M.build(t, st, ev, stg)
   M.clear()
-  local L = st and st.layout
+  local L0 = st and st.layout
+  -- el montaje del paquete + lo que el usuario cambió en el editor (settings)
+  local cap = ev and stg and jsonReadFile(capFile(ev, stg))
+  if not cap and not ev then
+    local stg = package.loaded['earthRaid/stage']
+    local last = stg and stg.last
+    if last and last.eventId and last.stageId then cap = jsonReadFile(capFile(last.eventId, last.stageId)) end
+  end
+  local L = L0
+  if type(cap) == 'table' then
+    L = {}
+    for k, v in pairs(type(L0) == 'table' and L0 or {}) do L[k] = v end
+    local P2 = {}
+    for _, w in ipairs(L.props or {}) do P2[#P2 + 1] = w end
+    for _, w in ipairs(cap.props or {}) do P2[#P2 + 1] = w end
+    local R2 = {}
+    for _, r in ipairs(L.removed or {}) do R2[#R2 + 1] = r end
+    for _, r in ipairs(cap.removed or {}) do R2[#R2 + 1] = r end
+    L.props, L.removed = P2, R2
+  end
+  removedSpots = {}
+  for _, r in ipairs(type(L) == 'table' and L.removed or {}) do
+    if r.pos then removedSpots[#removedSpots + 1] = { kind = r.kind, lat = r.pos[1], lon = r.pos[2] } end
+  end
   if type(L) ~= 'table' then return end
   S = {}
   local P = trackPts(t)
@@ -387,7 +514,7 @@ function M.build(t, st)
   local nt = tirewalls(L.tirewalls)
   local np = pots(L.pots)
   local nw = walls(L.walls)
-  local nx = fixedProps(L.props)
+  local nx = fixedProps(L.props, L.removed)
   S.rails = L.clearRails
   log('I', TAG, ('user layout: %d fixed props'):format(nx))
   -- (9-dic, el usuario: tirones serios y «en el cruce no han aparecido los objetos»; medido: 24 tirones por minuto y
@@ -497,6 +624,7 @@ end
 
 function M.clear()
   userProps = {}
+  removedSpots = {}
   if not S then return end
   for _, id in pairs(S.ramps or {}) do pcall(function() local v = be:getObjectByID(id) if v then v:delete() end end) end
   if S.arch then pcall(function() S.arch:delete() end) end

@@ -310,6 +310,8 @@ end
 
 local function cleanupProps(keepTraffic, recycle)
   pcall(pathgen.clear)
+  pcall(function() require('earthRaid/userlayout').capture() end)   -- MARK:user-capture
+  pcall(function() require('earthRaid/dressing').removeGuard() end)
   pcall(function() require('earthRaid/userlayout').clear() end)
   pcall(bridges.clear)
   pcall(function() require('earthRaid/steps').clear() end)   -- MARK:steps-v1
@@ -1402,6 +1404,9 @@ function M.start(ev, st, info)
     if winter.active() then winter.setRoad(pts, hw) end   -- bancos de nieve a los lados del tramo
   end
   pcall(S.setVirtual)
+  -- (12-dic) el montaje del usuario ANTES que el automático: así sus guardias (lo que quitó o movió, sus piezas) valen
+  -- también para la salida, que se monta al momento. MARK:user-layout
+  pcall(function() require('earthRaid/userlayout').build(t, st, S.eventId, S.stageId) end)
   local okB, startObj = pcall(dressing.build, t, opt.arrows and S.notes or {}, opt.cautions and hazards or {}, splitAt,
     { circuit = S.circuitMode == true, ambience = opt.ambience, sounds = opt.sounds, closures = opt.closures, finishLater = finishLater, startLater = startLater,
       surface = S.surface,
@@ -1438,7 +1443,6 @@ function M.start(ev, st, info)
     surface = S.surface, eventId = S.eventId, stageId = S.stageId, ambience = opt.ambience, closures = opt.closures,
     reversed = st.reverse == true, circuit = S.circuitMode == true, st = st }
   pcall(M.replaySave, M.last)   -- MARK:replay-store
-  pcall(function() require('earthRaid/userlayout').build(t, st) end)   -- MARK:user-layout
   if okB and startObj then startclock.setClock(startObj) end
   M.collision()
   startclock.setStage(tostring((st.runs and st.runs[1]) or (info and info.number) or ''))

@@ -418,6 +418,7 @@ end
 
 function M.forget(it) despawn(it) end
 function M.isLive(it) return live[it] ~= nil end
+function M.liveOf(it) return live[it] end
 function M.count() return count end
 function M.pooled() return poolN end
 

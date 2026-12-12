@@ -2462,7 +2462,8 @@ function M.barriers(t, notes)
               -- (11-dic, el usuario: «donde me caí no estaban puestas»: en llano se quitaban) en tierra, lo especial lleva
               -- sus barreras aunque el terreno de fuera sea llano, y llegan hasta 20 m pasada la curva («un poco más arriba
               -- en la curva»). MARK:gravel-rules
-              if gravel and (slow or cliff) then eo = { force = true } end
+              -- (12-dic, norma: no dos vallas paralelas) en tierra y nieve, sin malla detrás de las barreras
+              if gravel and (slow or cliff) then eo = { force = true, noMesh = true } end
               -- (11-dic 17:23, el usuario: «en zonas que se estrechan, chicanes o sucesiones de curvas, no pongas tantas
               -- vallas, o déjalas más abiertas, para mantener distancias de maniobra») si la curva anterior con vallas
               -- acabó a menos de 40 m, esta no lleva (salvo caída), y si hay que poner, a 1 m más de la calzada.
@@ -2927,7 +2928,25 @@ function M.roadTransitions(t, from, to)
           local la3, lo3 = api().toGeo(cx, cy, 0)
           local lx, ly = geo.toLocal(t, la3, lo3)
           local _, latT = geo.project(t, lx, ly, 1, 0, #t.pts)
-          if latT and math.abs(latT) > 4 then
+          -- (12-dic, el puente del SS5: «una alpaca en mitad del camino cortando el paso») las pacas solo en la carretera
+          -- que NO se toma: la que sigue tiene que apartarse más de 30° del camino del tramo, y las pacas no pueden caer
+          -- sobre el camino de tierra que sí se toma (el del grafo más cercano al trazado 20-40 m después).
+          local fx, fy = S[i + 5].x - p1.x, S[i + 5].y - p1.y
+          local fl = math.sqrt(fx * fx + fy * fy)
+          local apart = fl > 1 and (fx * rx + fy * ry) / fl < math.cos(math.rad(30))
+          local onTaken = false
+          for _, j in ipairs({ i + 5, i + 7, i + 9 }) do
+            local sj = S[j]
+            if sj and sj.A and sj.B and sj.d < 15 then
+              local ax, ay = sj.A.pos.x, sj.A.pos.y
+              local bx, by = sj.B.pos.x - ax, sj.B.pos.y - ay
+              local L3 = bx * bx + by * by
+              local u3 = L3 > 0.01 and math.max(0, math.min(1, ((cx - ax) * bx + (cy - ay) * by) / L3)) or 0
+              local ddx, ddy = cx - (ax + bx * u3), cy - (ay + by * u3)
+              if math.min(sj.A.radius or 3, sj.B.radius or 3) < 2.2 and ddx * ddx + ddy * ddy < 4.0 ^ 2 then onTaken = true end
+            end
+          end
+          if latT and math.abs(latT) > 6 and apart and not onTaken then
             made = made + balesAcross(cx, cy, rx, ry, r2)
           end
         end
@@ -2973,6 +2992,80 @@ function M.scheduleTransitions(t)
     M.later(c, function() pcall(M.roadTransitions, t, c - M.TRANS_CHUNK_M / 2, c + M.TRANS_CHUNK_M / 2 + 24) end, t, 2.0)
   end
 end
+-- (12-dic, TSN SS5, el usuario: «hay sitios con demasiadas redes de malla naranja, pero demasiadas; algunas en mitad de la
+-- pista y desplazadas sin seguir un orden de distancias ni separación; no se cumple la norma de no poner dos vallas
+-- paralelas: han de estar alineadas y no poner de más»). NORMA para todos los tramos, en un solo sitio por el que pasa
+-- todo lo automático (props.add):
+--  1) ninguna valla, barrera, malla, cinta, paca o bidón con el centro o un extremo sobre el trazado del tramo (menos de
+--     min(semiancho, 2,2) + 0,3 m del eje);
+--  2) una malla no se pone si ya hay otra a menos de 2,5 m, ni si hay otra casi paralela (|cos| > 0,8) a menos de 6 m que
+--     no esté en su misma línea (desfase lateral > 0,8 m): eso son dos vallas paralelas, una de sobra;
+--  3) una malla no se pone pegada detrás de una fila de barreras (a menos de 3 m de una barrera y casi paralela).
+-- MARK:track-guard
+M.GUARD_KINDS = { plasticBarrier = 0.8, plasticBarrierW = 0.8, meshBarricade = 5, tape = 4, tape6 = 3, tape10 = 5,
+  hayBale = 0.6, hayBale2 = 0.6, barrel = 0.3 }
+M.MESH_NEAR_M, M.MESH_PAR_M, M.MESH_PAR_COS, M.MESH_LINE_M, M.MESH_BEHIND_M = 2.5, 6.0, 0.8, 0.8, 3.0
+local guardGrid
+local function gkey(x, y) return math.floor(x / 6) .. ',' .. math.floor(y / 6) end
+local function gnear(x, y, fn)
+  local cx, cy = math.floor(x / 6), math.floor(y / 6)
+  for i = -1, 1 do for j = -1, 1 do
+    local c = guardGrid[(cx + i) .. ',' .. (cy + j)]
+    if c then for _, e in ipairs(c) do if fn(e) then return true end end end
+  end end
+  return false
+end
+function M.installGuard(t)
+  guardGrid = {}
+  props.trackGuard = function(kind, lat, lon, dx, dy, yaw, opts)
+    local half = M.GUARD_KINDS[kind]
+    if not half or not t or not t.pts then return false end
+    local a = api()
+    if not a then return false end
+    local gx, gy = a.toGame(lat, lon, 0)
+    if not gx then return false end
+    -- el eje largo de la pieza es la dirección con la que se pone (barreras a yaw 90: su largo X queda sobre esa dirección)
+    local ux, uy = dx or 1, dy or 0
+    local L = math.sqrt(ux * ux + uy * uy)
+    if L < 1e-6 then ux, uy = 1, 0 else ux, uy = ux / L, uy / L end
+    -- 1) sobre el trazado
+    for _, f in ipairs({ 0, 0.85, -0.85 }) do
+      local la3, lo3 = a.toGeo(gx + ux * half * f, gy + uy * half * f, 0)
+      if la3 then
+        local lx, ly = geo.toLocal(t, la3, lo3)
+        local al, lat3 = geo.project(t, lx, ly, 1, 0, #t.pts)
+        if al and lat3 and al > 5 and al < t.total - 5 and math.abs(lat3) < math.min(hwAt(t, al), 2.2) + 0.3 then
+          M.guardOnTrack = (M.guardOnTrack or 0) + 1
+          return true
+        end
+      end
+    end
+    local isMesh = kind == 'meshBarricade'
+    if isMesh then
+      local bad = gnear(gx, gy, function(e)
+        local ex, ey = gx - e.x, gy - e.y
+        local d2 = ex * ex + ey * ey
+        local cosA = math.abs(ux * e.ux + uy * e.uy)
+        if e.mesh then
+          if d2 < M.MESH_NEAR_M ^ 2 then return true end
+          if d2 < M.MESH_PAR_M ^ 2 and cosA > M.MESH_PAR_COS then
+            local off = math.abs(ex * -e.uy + ey * e.ux)   -- desfase perpendicular a la otra malla
+            if off > M.MESH_LINE_M then return true end
+          end
+        elseif e.barrier and d2 < M.MESH_BEHIND_M ^ 2 and cosA > M.MESH_PAR_COS then
+          return true
+        end
+        return false
+      end)
+      if bad then M.guardMesh = (M.guardMesh or 0) + 1 return true end
+    end
+    local k = gkey(gx, gy)
+    guardGrid[k] = guardGrid[k] or {}
+    table.insert(guardGrid[k], { x = gx, y = gy, ux = ux, uy = uy, mesh = isMesh, barrier = kind:find('^plasticBarrier') ~= nil })
+    return false
+  end
+end
+function M.removeGuard() props.trackGuard = nil guardGrid = nil end
 function M.junctionCorridor(t, along, copts)
   local key = math.floor(along / 20)
   if M.corridorDone[key] then return end
@@ -3913,6 +4006,7 @@ function M.build(t, notes, hazards, splitAt, opts)
     -- (el parque de asistencia junto al box ya no: no coincidía entre un sentido y otro)
   end
   M.resetClosures()
+  if not M.dry then pcall(M.installGuard, t) end
   if opts.closures ~= false and not M.dry then steps[#steps + 1] = function() M.closures(t) end end
   if opts.closures ~= false and not M.dry then steps[#steps + 1] = function() M.scheduleTransitions(t) end end
   for _, f in ipairs(steps) do

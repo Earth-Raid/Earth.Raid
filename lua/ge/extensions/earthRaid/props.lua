@@ -273,6 +273,7 @@ local function apply(it)
   local x, y, z, ok = M.ground(it.lat, it.lon)
   if not x then return false end
   it.pending, it.z = not ok, z
+  it.px, it.py = x, y   -- (12-dic) dónde quedó: para saber si el usuario lo movió en el editor (userlayout.capture)
   local fx, fy = rot(it.dx, it.dy, it.yaw)
   local h = M.SLOPE_HALF[it.kind]
   -- barreras de plástico (van con yaw 90: su largo es la dirección de la cadena, el eje X del modelo): misma idea,
@@ -529,6 +530,9 @@ local function create(kind, opts)
     -- condiciones») la colisión es la que trae cada modelo, como los TSStatic del rally de Utah (sin tocar collisionType):
     -- las barreras rojas y blancas, por ejemplo, no chocan. Antes: None salvo lo sólido y Visible Mesh en pacas/barreras.
     if opts and opts.noCollision then o:setField('collisionType', 0, 'None')
+    -- (12-dic, el usuario: «una alpaca en mitad del camino... no tiene físicas») el modelo de la paca es el de la carga
+    -- del vehículo y no trae malla de colisión: se usa su malla visible. MARK:bale-collision
+    elseif kind == 'hayBale' or kind == 'hayBale2' then o:setField('collisionType', 0, 'Visible Mesh') M.collisionDirty = true
     else M.collisionDirty = true end
   end
   if kind == 'ambulance' or phys.PHYS_ONLY[kind] then pcall(function() o:setHidden(true) end) end
@@ -703,6 +707,12 @@ function M.add(kind, lat, lon, dx, dy, yaw, opts)
   -- lo que el usuario dejó colocado a mano manda: el montaje automático no pone otro objeto igual encima ni al lado
   -- (userlayout pone M.userGuard). MARK:user-guard
   if M.userGuard and not (opts and opts.user) and M.userGuard(kind, lat, lon) then return nil end
+  -- (12-dic) la guardia del tramo (dressing pone M.trackGuard): nada que delimite sobre el trazado, y mallas sin
+  -- paralelas ni de más. MARK:track-guard
+  if M.trackGuard and not (opts and opts.user) then
+    local okG, bad = pcall(M.trackGuard, kind, lat, lon, dx, dy, yaw, opts)
+    if okG and bad then M.guarded = (M.guarded or 0) + 1 return nil end
+  end
   local shape, prefab, snd = M.SHAPES[kind], M.PREFABS[kind], M.SOUNDS[kind]
   if not (shape or prefab or snd or kind == 'lamp') then return nil end
   local it = { kind = kind, lat = lat, lon = lon, dx = dx, dy = dy, yaw = yaw or 180, dz = opts and opts.dz, opts = opts, park = M.group == 'park' or nil }
