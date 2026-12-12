@@ -2068,7 +2068,9 @@ function M.replayTick(dt)
   -- los objetos que tiene seleccionados y nuestro bucle los creaba, ocultaba, cambiaba por su versión con física o los
   -- borraba por debajo). Con el editor abierto no se toca NINGÚN objeto: ni montaje, ni cola, ni física, ni colisión, ni
   -- reasentar. MARK:editor-freeze
-  if M.editorOpen() then return end
+  if M.editorOpen() then M.wasEditor = true return end
+  -- al cerrar el editor se guardan ya los cambios del usuario (si el juego se cierra después, no se pierden)
+  if M.wasEditor then M.wasEditor = false pcall(function() require('earthRaid/userlayout').capture() end) end
   if not RP then return end
   dt = dt or 0
   local t = RP.t
@@ -2119,7 +2121,9 @@ function M.update(dtSim, dtReal)
   -- los objetos que tiene seleccionados y nuestro bucle los creaba, ocultaba, cambiaba por su versión con física o los
   -- borraba por debajo). Con el editor abierto no se toca NINGÚN objeto: ni montaje, ni cola, ni física, ni colisión, ni
   -- reasentar. MARK:editor-freeze
-  if M.editorOpen() then return end
+  if M.editorOpen() then M.wasEditor = true return end
+  -- al cerrar el editor se guardan ya los cambios del usuario (si el juego se cierra después, no se pierden)
+  if M.wasEditor then M.wasEditor = false pcall(function() require('earthRaid/userlayout').capture() end) end
   -- los objetos encolados, poco a poco; la colisión se rehace una vez cuando ya están todos (no tras cada tanda)
   guide.tick(dtReal or dtSim)
   if S and S.track and M.REFIT_ON then -- MARK:refit-to-road (apagado: la colocación ya espera al grafo, MARK:jobs-graph-ready)

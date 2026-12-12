@@ -417,7 +417,7 @@ function M.capture()
   local phys = package.loaded['earthRaid/phys']
   local moved, removed = {}, {}
   for _, it in ipairs(props.all()) do
-    if it.lat and it.obj and not it.dead and not M.CAPTURE_SKIP[it.kind] and not tostring(it.kind):find('^snd') then
+    if it.lat and it.obj and not it.dead and not it.capturedGone and not M.CAPTURE_SKIP[it.kind] and not tostring(it.kind):find('^snd') then
       local nm
       pcall(function() nm = it.obj:getName() end)
       local ob = nm and scenetree.findObject(nm)
@@ -425,6 +425,7 @@ function M.capture()
       local veh = live and live.vid and be:getObjectByID(live.vid)
       if not ob and not veh then
         removed[#removed + 1] = { kind = it.kind, pos = { r7(it.lat), r7(it.lon) } }
+        it.capturedGone = true   -- (se guarda una vez: al cerrar el editor y al cerrar el tramo)
       else
         local p, yx, yy
         if veh and it.kind == 'ambulance' then
@@ -457,6 +458,8 @@ function M.capture()
           if sc and math.abs(sc.x - 1) > 0.05 then w.scale = r3(sc.x) end
           moved[#moved + 1] = w
           removed[#removed + 1] = { kind = it.kind, pos = { r7(it.lat), r7(it.lon) } }
+          -- desde ahora su sitio es el nuevo (una segunda captura no lo duplica)
+          it.lat, it.lon, it.px, it.py, it.dx, it.dy, it.yaw = la, lo, p.x, p.y, dx, dy, yaw
         end
       end
     end

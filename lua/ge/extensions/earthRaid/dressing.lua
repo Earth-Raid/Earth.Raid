@@ -2912,6 +2912,20 @@ function M.roadTransitions(t, from, to)
     local offPrev = (S[i - 6] or S[1]).d > 6 and (S[i - 4] or S[1]).d > 6
     local onNext = S[i + 1].d <= S[i + 1].r + 1.5 and S[i + 2].d <= S[i + 2].r + 1.5 and math.min(S[i + 1].r, S[i + 2].r) >= 2.2
     local key = math.floor(p1.al / 30)
+    -- (12-dic, río del SS5: el KMZ se sale de la carretera y cruza el río en línea recta mientras la carretera da la
+    -- vuelta por el puente a 30 m; se cortaba con pacas la carretera buena) si el trazado vuelve a una carretera de
+    -- asfalto en los 200 m siguientes, no es una salida a un camino: es un atajo del KMZ, y no se toca. MARK:trans-shortcut
+    local function rejoins(al0)
+      for al2 = al0 + 40, math.min(t.total, al0 + 200), 8 do
+        local x2, y2 = gpt(t, al2)
+        if x2 then
+          local d2, r2, A2, B2 = nearRoad(x2, y2)
+          if d2 and d2 <= r2 + 1.5 and math.min(A2.radius or 0, B2.radius or 0) >= 2.2 then return true end
+        end
+      end
+      return false
+    end
+    if onPrev and offNext and not M.transDone['L' .. key] and rejoins(p1.al) then M.transDone['L' .. key] = true end
     if onPrev and offNext and not M.transDone['L' .. key] then
       -- el tramo DEJA la carretera (la de radio 2,2 o más: asfalto; un camino del grafo no se corta)
       M.transDone['L' .. key] = true
@@ -2957,7 +2971,18 @@ function M.roadTransitions(t, from, to)
       local da = math.max(0, p1.al - 100)
       if place('danger', t, da, hwAt(t, da) + M.SIDE_PAD_M, 180) then made = made + 1 end
       log('I', TAG, ('road transition: leaves the road at %.0f m'):format(p1.al))
-    elseif offPrev and onNext and not M.transDone['J' .. key] then
+    elseif offPrev and onNext and not M.transDone['J' .. key] and (function()
+        -- el mismo atajo visto desde el otro lado: venía por asfalto hace menos de 200 m (MARK:trans-shortcut)
+        local al0 = S[i + 1].al
+        for al2 = math.max(0, al0 - 200), al0 - 40, 8 do
+          local x2, y2 = gpt(t, al2)
+          if x2 then
+            local d2, r2, A2, B2 = nearRoad(x2, y2)
+            if d2 and d2 <= r2 + 1.5 and math.min(A2.radius or 0, B2.radius or 0) >= 2.2 then M.transDone['J' .. key] = true return false end
+          end
+        end
+        return true
+      end)() then
       -- el tramo ENTRA en la carretera
       M.transDone['J' .. key] = true
       q = S[i + 1]
@@ -3005,6 +3030,7 @@ end
 --  3) una malla no se pone pegada detrás de una fila de barreras (a menos de 3 m de una barrera y casi paralela).
 -- MARK:track-guard
 M.GRAVEL_GATE, M.MESH_BEHIND_BARRIERS = false, false
+M.GUARD_FAR_M = 12
 M.GUARD_KINDS = { plasticBarrier = 0.8, plasticBarrierW = 0.8, meshBarricade = 5, tape = 4, tape6 = 3, tape10 = 5,
   hayBale = 0.6, hayBale2 = 0.6, barrel = 0.3 }
 M.MESH_NEAR_M, M.MESH_PAR_M, M.MESH_PAR_COS, M.MESH_LINE_M, M.MESH_BEHIND_M = 2.5, 6.0, 0.8, 0.8, 3.0
@@ -3044,6 +3070,13 @@ function M.installGuard(t)
       end
     end
     local isMesh = kind == 'meshBarricade'
+    -- 5) (12-dic, río del SS5: «se están generando objetos fuera de la calzada», barreras y mallas en mitad del campo
+    --    porque el KMZ cruza el río y la carretera va por el puente a 30 m) nada que delimite a más de 12 m de toda
+    --    carretera del juego, salvo en los caminos que genera el mod (pathgen). MARK:guard-far-from-road
+    if not (opts and opts.pathgen) then
+      local okR, n1, _, dd = pcall(props.nearestRoad, gx, gy, core_terrain.getTerrainHeight(vec3(gx, gy, 0)) or 0, 30)
+      if okR and (not n1 or (dd and dd > M.GUARD_FAR_M)) then M.guardFar = (M.guardFar or 0) + 1 return true end
+    end
     -- 4) (12-dic, «algunas aparecen junto a quitamiedos o muros, donde no se deberían colocar») malla o barrera con un
     --    quitamiedos del juego a menos de 4 m, o con algo sólido entre el borde de la calzada y ella: sobra
     if isMesh or kind:find('^plasticBarrier') then

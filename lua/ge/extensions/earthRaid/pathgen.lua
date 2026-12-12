@@ -1329,7 +1329,7 @@ function nets(S, sec)
         end
         if not bad then
           local la, lo = a.toGeo(cx, cy, z)
-          local it = la and props.add('meshBarricade', la, lo, dx, dy, 0, { noCollision = true })
+          local it = la and props.add('meshBarricade', la, lo, dx, dy, 0, { noCollision = true, pathgen = true })
           if it then it.roadOk, it.edgeOk, it.pathgen = true, true, true placed = placed + 1 end
         end
       end

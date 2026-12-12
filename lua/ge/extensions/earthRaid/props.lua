@@ -58,8 +58,12 @@ M.SHAPES = {
   -- pacas del juego (las de carga de vehículos; sus materiales se cargan aparte, ver create): redondas (un grupo de
   -- 4,4 m de ancho en X) y cuadradas (1,8 x 2,5 m)
   -- (la redonda, haybale_round.dae, usa un material que no existe fuera del vehículo: sale naranja; se usa la cuadrada)
-  hayBale = '/vehicles/common/loads/haybale/haybale.dae',
-  hayBale2 = '/vehicles/common/loads/haybale/haybale.dae',
+  -- (12-dic, el usuario: «las alpacas no tienen físicas; ¿tienen las colisiones de Utah? ¿son duras?») la paca de la carga
+  -- del vehículo no trae colisión, y forzarle la malla visible como colisión coincidió con los cierres del juego al
+  -- editar: se usan las pacas redondas de los eventos de carreras del juego (assets/race_event), con su colisión.
+  -- MARK:bale-race-event
+  hayBale = '/assets/meshes/props/race_event/equipment/s_haybaleround_alt_01.dae',
+  hayBale2 = '/assets/meshes/props/race_event/equipment/s_haybaleround_alt_01.dae',
   meshBarricade = '/art/shapes/race/ut_race_mesh_barricade_.DAE',   -- malla naranja de 10 m (Utah), larga en Y
   barrel = '/assets/meshes/props/race_event/equipment/s_trafficbarrel_01.dae',
   plasticBarrier = '/art/shapes/garage_and_dealership/Clutter/hr_plasticbarrier_red.DAE',
@@ -530,9 +534,6 @@ local function create(kind, opts)
     -- condiciones») la colisión es la que trae cada modelo, como los TSStatic del rally de Utah (sin tocar collisionType):
     -- las barreras rojas y blancas, por ejemplo, no chocan. Antes: None salvo lo sólido y Visible Mesh en pacas/barreras.
     if opts and opts.noCollision then o:setField('collisionType', 0, 'None')
-    -- (12-dic, el usuario: «una alpaca en mitad del camino... no tiene físicas») el modelo de la paca es el de la carga
-    -- del vehículo y no trae malla de colisión: se usa su malla visible. MARK:bale-collision
-    elseif kind == 'hayBale' or kind == 'hayBale2' then o:setField('collisionType', 0, 'Visible Mesh') M.collisionDirty = true
     else M.collisionDirty = true end
   end
   if kind == 'ambulance' or phys.PHYS_ONLY[kind] then pcall(function() o:setHidden(true) end) end
