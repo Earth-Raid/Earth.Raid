@@ -158,9 +158,9 @@ Vienen dentro del mod. Con [Online](#-online-explicado-fácil) puedes descargar 
 
 Un Hirochi Sunburst del juego con la decoración de Earth.Raid, **tu bandera y tu apodo en la puerta**, tu dorsal en las placas y neumáticos para cada superficie. Sale en el selector de vehículos y en el asistente. Las pegatinas se cambian con el botón **Pegatinas** del menú.
 
-| Asfalto | Tierra | Invierno | Nieve (clavos) | Hielo |
-|:---:|:---:|:---:|:---:|:---:|
-| ![Asfalto](vehicles/sunburst2/earthraid_asfalto.jpg) | ![Tierra](vehicles/sunburst2/earthraid_tierra.jpg) | ![Invierno](vehicles/sunburst2/earthraid_invierno.jpg) | ![Nieve](vehicles/sunburst2/earthraid_nieve.jpg) | ![Hielo](vehicles/sunburst2/earthraid_hielo.jpg) |
+| Asfalto | Tierra | Invierno | Nieve (clavos) |
+|:---:|:---:|:---:|:---:|
+| ![Asfalto](vehicles/sunburst2/earthraid_asfalto.jpg) | ![Tierra](vehicles/sunburst2/earthraid_tierra.jpg) | ![Invierno](vehicles/sunburst2/earthraid_invierno.jpg) | ![Nieve](vehicles/sunburst2/earthraid_nieve.jpg) |
 
 ---
 
