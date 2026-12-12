@@ -440,6 +440,15 @@ function M.capture()
         local x0, y0 = it.px, it.py
         if not x0 then x0, y0 = a.toGame(it.lat, it.lon, 0) end
         local ex, ey = rotDir(it.dx or 0, it.dy or 1, it.yaw or 180)
+        -- (12-dic) el giro real con el que se colocó (las barreras inclinadas a la pendiente no tienen su Y donde dice
+        -- rotDir: salían 280 barreras «movidas» sin que el usuario las tocara)
+        if it.capYx then ex, ey = it.capYx, it.capYy
+        elseif it.qw then
+          local qx, qy, qz, qw = it.qx, it.qy, it.qz, it.qw
+          local tx, ty, tz = 2 * (qy * 0 - qz * 1), 2 * (qz * 0 - qx * 0), 2 * (qx * 1 - qy * 0)
+          ex = 0 + qw * tx + (qy * tz - qz * ty)
+          ey = 1 + qw * ty + (qz * tx - qx * tz)
+        end
         local d = math.sqrt((p.x - x0) ^ 2 + (p.y - y0) ^ 2)
         local ln = math.sqrt(yx * yx + yy * yy)
         local turn = 0
@@ -460,6 +469,7 @@ function M.capture()
           removed[#removed + 1] = { kind = it.kind, pos = { r7(it.lat), r7(it.lon) } }
           -- desde ahora su sitio es el nuevo (una segunda captura no lo duplica)
           it.lat, it.lon, it.px, it.py, it.dx, it.dy, it.yaw = la, lo, p.x, p.y, dx, dy, yaw
+          it.capYx, it.capYy = yx, yy
         end
       end
     end

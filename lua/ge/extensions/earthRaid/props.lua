@@ -295,6 +295,7 @@ local function apply(it)
         local zc = math.max((z1 + z2) / 2, z - 0.05)
         local q = quatFromDir(P, up:normalized())
         it.obj:setPosRot(x, y, zc + (it.dz or 0), q.x, q.y, q.z, q.w)
+        it.qx, it.qy, it.qz, it.qw = q.x, q.y, q.z, q.w   -- (12-dic) giro con el que quedó, para userlayout.capture
         return true
       end
     end
@@ -310,12 +311,14 @@ local function apply(it)
         if zc < z - 0.05 then zc = z - 0.05 end
         local q = quatFromDir(vec3(ux * 2 * h, uy * 2 * h, z2 - z1):normalized(), vec3(0, 0, 1))
         it.obj:setPosRot(x, y, zc + (it.dz or 0), q.x, q.y, q.z, q.w)
+        it.qx, it.qy, it.qz, it.qw = q.x, q.y, q.z, q.w   -- (12-dic) giro con el que quedó, para userlayout.capture
         return true
       end
     end
   end
   local q = quatFromDir(vec3(fx, fy, 0), vec3(0, 0, 1))
   it.obj:setPosRot(x, y, z + (it.dz or 0), q.x, q.y, q.z, q.w)
+  it.qx, it.qy, it.qz, it.qw = q.x, q.y, q.z, q.w   -- (12-dic) giro con el que quedó, para userlayout.capture
   return true
 end
 
