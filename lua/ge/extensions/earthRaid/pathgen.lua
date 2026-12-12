@@ -1251,58 +1251,96 @@ end
 -- NET_SIDE_M del eje; ni en los NO_MARK_END_M de la salida y la meta ni en los NET_END_M de cada extremo del camino
 -- (donde entra en la carretera), ni donde la pieza pisaría una carretera del juego. MARK:pathgen-nets
 M.NETS = true
-M.NET_STEP_M, M.NET_SIDE_M, M.NET_END_M, M.NET_LEN_M = 16, 5.0, 14, 10
+-- (12-dic, el usuario: «sigo viendo demasiadas vallas naranjas duplicadas, mal dispuestas, en mitad de la calzada, sin
+-- estar conectadas por sus extremos ni bien alineadas; algunas junto a quitamiedos o muros; satura la carga; usarlas solo
+-- cuando sea necesario: donde uno se sale de la calzada»). Antes: una malla cada 16 m a los dos lados de todo el camino
+-- generado, recta a 5 m del eje. Ahora: SOLO en el exterior de las curvas (donde uno se sale), en cadena (cada pieza
+-- empieza donde acaba la anterior: sus extremos son puntos del borde exterior), a 1,25 m del borde, y nunca donde ya hay
+-- quitamiedos, muro u otra cosa sólida a ese lado. MARK:pathgen-nets-curves
+M.NET_LEN_M, M.NET_PAD_M, M.NET_END_M = 10, 1.25, 14
+M.NET_TURN_DEG = 14        -- giro mínimo en 20 m para que sea curva (radio < ~80 m)
+M.NET_RUN_MAX = 8          -- piezas como mucho por curva
+local function solidBetween(x1, y1, z1, x2, y2)
+  -- algo sólido (quitamiedos, muro, casa) entre el borde del camino y la pieza
+  local dx, dy = x2 - x1, y2 - y1
+  local L = math.sqrt(dx * dx + dy * dy)
+  if L < 0.2 or not castRayStatic then return false end
+  local o = vec3(x1, y1, (z1 or 0) + 0.7)
+  local ok, d = pcall(castRayStatic, o, vec3(dx / L, dy / L, 0), L + 1.0)
+  return ok and d and d < L + 1.0
+end
 function nets(S, sec)
-  if not M.NETS or #S < 4 then return 0 end
+  if not M.NETS or #S < 8 then return 0 end
   local a = api()
   if not a then return 0 end
+  local D = package.loaded['earthRaid/dressing']
   local s0, s1 = S[1].s, S[#S].s
-  local placed, lastS = 0, -1e9
-  local half = math.floor(M.NET_LEN_M / 2 / M.STEP_M)
-  for i = 1 + half, #S - half do
-    local p = S[i]
-    local ok = p.s - lastS >= M.NET_STEP_M
-      and not (p.bridge or p.ramp or p.water or p.ice)
+  local half = math.max(1, math.floor(M.NET_LEN_M / 2 / M.STEP_M + 0.5))
+  local k = math.max(2, math.floor(10 / M.STEP_M + 0.5))
+  local side = M.HALF_M + M.NET_PAD_M
+  local function usable(p)
+    return not (p.bridge or p.ramp or p.water or p.ice)
       and (sec.joinPrev or p.s - s0 >= M.NET_END_M) and (sec.joinNext or s1 - p.s >= M.NET_END_M)
       and not (T and (p.s < M.NO_MARK_END_M or p.s > T.total - M.NO_MARK_END_M))
-    if ok then
+  end
+  -- signo del exterior en el punto i (o nil si es recta)
+  local function outer(i)
+    local A, P, B = S[i - k], S[i], S[i + k]
+    if not (A and B) then return nil end
+    local ax, ay = P.x - A.x, P.y - A.y
+    local bx, by = B.x - P.x, B.y - P.y
+    local la, lb = math.sqrt(ax * ax + ay * ay), math.sqrt(bx * bx + by * by)
+    if la < 1 or lb < 1 then return nil end
+    local c = (ax * bx + ay * by) / (la * lb)
+    if math.deg(math.acos(math.max(-1, math.min(1, c)))) < M.NET_TURN_DEG then return nil end
+    local mx, my = (A.x + B.x) / 2 - P.x, (A.y + B.y) / 2 - P.y   -- hacia el interior
+    return ((P.nx or 0) * mx + (P.ny or 0) * my) > 0 and -1 or 1
+  end
+  local function edge(p, sg) return p.x + (p.nx or 0) * side * sg, p.y + (p.ny or 0) * side * sg end
+  local placed, i, runN, runSg = 0, 1 + half, 0, nil
+  while i <= #S - half do
+    local sg = usable(S[i]) and outer(i) or nil
+    if sg and (runSg == nil or sg == runSg) and runN < M.NET_RUN_MAX then
       local A, B = S[i - half], S[i + half]
-      if A.bridge or B.bridge or A.water or B.water then ok = false end
-      local dx, dy = B.x - A.x, B.y - A.y
+      local okP = usable(A) and usable(B)
+      local x1, y1 = edge(A, sg)
+      local x2, y2 = edge(B, sg)
+      local cx, cy = (x1 + x2) / 2, (y1 + y2) / 2
+      local dx, dy = x2 - x1, y2 - y1
       local L = math.sqrt(dx * dx + dy * dy)
-      if ok and L > 1 then
+      if okP and L > 4 then
         dx, dy = dx / L, dy / L
-        lastS = p.s
-        for _, sg in ipairs({ 1, -1 }) do
-          local x, y = p.x + p.nx * M.NET_SIDE_M * sg, p.y + p.ny * M.NET_SIDE_M * sg
-          local z = th(x, y) or p.th or p.h or p.z or 0   -- (siempre un número: vec3 con nil daba error)
-          local onRoad = false
-          -- (10-dic, el usuario se chocó con una malla en mitad del camino generado: en las curvas cerradas una pieza recta
-          -- de 10 m a 5 m del eje corta por dentro de la curva) los dos extremos de la pieza tienen que quedar fuera del
-          -- camino (a más de HALF_M + 0,8 m de cualquier punto del eje cercano). MARK:pathgen-nets-curve
-          for _, e in ipairs({ { x + dx * M.NET_LEN_M / 2, y + dy * M.NET_LEN_M / 2 }, { x - dx * M.NET_LEN_M / 2, y - dy * M.NET_LEN_M / 2 } }) do
-            for k2 = math.max(1, i - 3 * half), math.min(#S, i + 3 * half) do
-              local q2 = S[k2]
-              if (q2.x - e[1]) ^ 2 + (q2.y - e[2]) ^ 2 < (M.HALF_M + 0.8) ^ 2 then onRoad = true break end
-            end
-            if onRoad then break end
+        local z = th(cx, cy) or S[i].th or S[i].h or S[i].z or 0
+        -- ni sobre el camino (los extremos y el centro lejos de cualquier punto del eje cercano) ni sobre una carretera
+        local bad = false
+        for _, e in ipairs({ { x1, y1 }, { x2, y2 }, { cx, cy } }) do
+          for k2 = math.max(1, i - 3 * half), math.min(#S, i + 3 * half) do
+            local q2 = S[k2]
+            if (q2.x - e[1]) ^ 2 + (q2.y - e[2]) ^ 2 < (M.HALF_M + 0.6) ^ 2 then bad = true break end
           end
-          for _, q in ipairs(onRoad and {} or { { x, y }, { x + dx * 5, y + dy * 5 }, { x - dx * 5, y - dy * 5 } }) do
-            local okR, n1, _, dd = pcall(props.nearestRoad, q[1], q[2], z, 6)
-            if okR and n1 and dd and dd < 3.5 then onRoad = true break end
-          end
-          if not onRoad then
-            local la, lo = a.toGeo(x, y, z)
-            if la then
-              local it = props.add('meshBarricade', la, lo, dx, dy, 0, { noCollision = true })
-              if it then it.roadOk, it.edgeOk, it.pathgen = true, true, true placed = placed + 1 end
-            end
-          end
+          if bad then break end
+          local okR, n1, _, dd = pcall(props.nearestRoad, e[1], e[2], z, 6)
+          if okR and n1 and dd and dd < 3.0 then bad = true break end
+        end
+        if not bad and D and D.railNear and D.railNear(cx, cy, z, 4) then bad = true end
+        if not bad then
+          local ex, ey = S[i].x + (S[i].nx or 0) * M.HALF_M * sg, S[i].y + (S[i].ny or 0) * M.HALF_M * sg
+          if solidBetween(ex, ey, th(ex, ey) or z, cx, cy) then bad = true end
+        end
+        if not bad then
+          local la, lo = a.toGeo(cx, cy, z)
+          local it = la and props.add('meshBarricade', la, lo, dx, dy, 0, { noCollision = true })
+          if it then it.roadOk, it.edgeOk, it.pathgen = true, true, true placed = placed + 1 end
         end
       end
+      runSg, runN = sg, runN + 1
+      i = i + 2 * half          -- la siguiente empieza donde acaba esta
+    else
+      if not sg then runSg, runN = nil, 0 end
+      i = i + 1
     end
   end
-  if placed > 0 then log('I', TAG, ('pathgen: %d orange nets along %.0f-%.0f m'):format(placed, s0, s1)) end
+  if placed > 0 then log('I', TAG, ('pathgen: %d orange nets (curve exteriors) along %.0f-%.0f m'):format(placed, s0, s1)) end
   return placed
 end
 

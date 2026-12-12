@@ -763,6 +763,7 @@ end
 -- está cerca y listo se monta primero lo más próximo por delante. MARK:jobs-ahead-first
 M.JOB_BEHIND_M = 40
 function M.runJobsNear(lat, lon, maxJobs, along)
+  if editor and editor.isEditorActive and editor.isEditorActive() then return 0 end   -- MARK:editor-freeze
   local k = math.cos(math.rad(lat))
   local n = 0
   -- fuera lo ya pasado (solo trabajos del tramo: 0..total)
@@ -2293,7 +2294,8 @@ local function edgeFences(t, from, to, sideSign, eopts)
         if put((nB + 1) % 2 == 1 and 'plasticBarrier' or 'plasticBarrierW', cx, cy, dx, dy, 90, nil, 0.35) == 'skip' then return 'skip' end
         nB = nB + 1
       end)
-      if not (eopts and eopts.noMesh) then
+      -- (12-dic, norma: nunca dos vallas paralelas) la malla detrás de las barreras, apagada en todas las superficies
+      if M.MESH_BEHIND_BARRIERS and not (eopts and eopts.noMesh) then
         chordChain(offsetRun(run, M.MESH_PAD_M), M.MESH_LEN_M, function(cx, cy, dx, dy)
           if put('meshBarricade', cx, cy, dx, dy, 0, { noCollision = true }, 0.3) == 'skip' then return 'skip' end
         end)
@@ -2413,7 +2415,7 @@ function M.barriers(t, notes)
         -- peligro a 120 m y de curva a 80 m. MARK:gravel-warn
         if gravel and slow then
           M.later(math.max(0, nt.at - 260), function()
-            pcall(M.brakeZone, t, nt.at)
+            -- (12-dic, «demasiadas mallas»: la zona de frenada con malla solo en los cruces peligrosos; en las curvas, carteles)
             local d1, d2 = math.max(0, nt.at - 120), math.max(0, nt.at - 80)
             pcall(place, 'danger', t, d1, hwAt(t, d1) + M.SIDE_PAD_M, 180)
             pcall(place, nt.side == 'right' and 'bendR' or 'bendL', t, d2, sideSign * (hwAt(t, d2) + M.SIDE_PAD_M), 180)
@@ -2828,7 +2830,7 @@ end
 -- donde ENTRA, cartel de peligro y zona de frenada antes, y cinta en la dirección que no se toma. MARK:road-transitions
 M.TRANS_STEP_M, M.TRANS_CHUNK_M = 4, 100
 M.TRANS_BALES_AHEAD_M = 10
-M.TRANS_MESH_M = 50
+M.TRANS_MESH_M = 30
 M.transDone = {}
 local function nearRoad(gx, gy)
   local z = core_terrain.getTerrainHeight(vec3(gx, gy, 0)) or 0
@@ -3002,6 +3004,7 @@ end
 --     no esté en su misma línea (desfase lateral > 0,8 m): eso son dos vallas paralelas, una de sobra;
 --  3) una malla no se pone pegada detrás de una fila de barreras (a menos de 3 m de una barrera y casi paralela).
 -- MARK:track-guard
+M.GRAVEL_GATE, M.MESH_BEHIND_BARRIERS = false, false
 M.GUARD_KINDS = { plasticBarrier = 0.8, plasticBarrierW = 0.8, meshBarricade = 5, tape = 4, tape6 = 3, tape10 = 5,
   hayBale = 0.6, hayBale2 = 0.6, barrel = 0.3 }
 M.MESH_NEAR_M, M.MESH_PAR_M, M.MESH_PAR_COS, M.MESH_LINE_M, M.MESH_BEHIND_M = 2.5, 6.0, 0.8, 0.8, 3.0
@@ -3041,6 +3044,35 @@ function M.installGuard(t)
       end
     end
     local isMesh = kind == 'meshBarricade'
+    -- 4) (12-dic, «algunas aparecen junto a quitamiedos o muros, donde no se deberían colocar») malla o barrera con un
+    --    quitamiedos del juego a menos de 4 m, o con algo sólido entre el borde de la calzada y ella: sobra
+    if isMesh or kind:find('^plasticBarrier') then
+      if M.railNear and M.railNear(gx, gy, nil, 4) then M.guardSolid = (M.guardSolid or 0) + 1 return true end
+      local la3, lo3 = a.toGeo(gx, gy, 0)
+      local lx, ly = geo.toLocal(t, la3, lo3)
+      local al, lat3 = geo.project(t, lx, ly, 1, 0, #t.pts)
+      if al and lat3 and lat3 > 0.5 and castRayStatic then
+        -- el punto del borde de la calzada del lado de la pieza (project da la distancia sin signo)
+        local hw = math.min(hwAt(t, al), 3)
+        local cxl, cyl = geo.at(t, al)
+        local vx, vy = lx - cxl, ly - cyl
+        local vl = math.sqrt(vx * vx + vy * vy)
+        local ex, ey
+        if vl > 0.3 then
+          local ela, elo = geo.toGeo(t, cxl + vx / vl * hw, cyl + vy / vl * hw)
+          ex, ey = a.toGame(ela, elo, 0)
+        end
+        if ex then
+          local ez = core_terrain.getTerrainHeight(vec3(ex, ey, 0)) or 0
+          local rx, ry = gx - ex, gy - ey
+          local rl = math.sqrt(rx * rx + ry * ry)
+          if rl > 0.3 then
+            local okR, dist = pcall(castRayStatic, vec3(ex, ey, ez + 0.7), vec3(rx / rl, ry / rl, 0), rl + 0.5)
+            if okR and dist and dist < rl - 0.3 then M.guardSolid = (M.guardSolid or 0) + 1 return true end
+          end
+        end
+      end
+    end
     if isMesh then
       local bad = gnear(gx, gy, function(e)
         local ex, ey = gx - e.x, gy - e.y
@@ -3404,7 +3436,9 @@ function M.closures(t, from, to)
         -- naranjas»; y en la salida a tierra «no queda claro por dónde es el tramo») en tierra y nieve, donde el tramo gira
         -- en un cruce, dos mallas naranjas a los lados de la boca por la que sigue el tramo: una puerta que se ve de lejos.
         -- MARK:gravel-gate
-        if (M.surface == 'gravel' or M.surface == 'snow') and fwdXY and backXY and not doneKeys['gate|' .. canon] then
+        -- (12-dic, «demasiadas mallas, sueltas y sin orden»: la puerta de dos mallas sueltas, apagada; el cruce ya se ve por
+        -- sus cortes, pacas y flechas)
+        if M.GRAVEL_GATE and (M.surface == 'gravel' or M.surface == 'snow') and fwdXY and backXY and not doneKeys['gate|' .. canon] then
           local ix, iy = nx - backXY[1], ny - backXY[2]
           local fx, fy = fwdXY[1] - nx, fwdXY[2] - ny
           local il, fl = math.sqrt(ix * ix + iy * iy), math.sqrt(fx * fx + fy * fy)

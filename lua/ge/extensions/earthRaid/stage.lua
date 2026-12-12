@@ -2064,6 +2064,11 @@ function M.replayLook(on, dt)
   end
 end
 function M.replayTick(dt)
+  -- (12-dic, el juego se cerró dos veces editando en el editor con la repetición en marcha: el editor guarda punteros a
+  -- los objetos que tiene seleccionados y nuestro bucle los creaba, ocultaba, cambiaba por su versión con física o los
+  -- borraba por debajo). Con el editor abierto no se toca NINGÚN objeto: ni montaje, ni cola, ni física, ni colisión, ni
+  -- reasentar. MARK:editor-freeze
+  if M.editorOpen() then return end
   if not RP then return end
   dt = dt or 0
   local t = RP.t
@@ -2100,12 +2105,21 @@ M.DRESS_AHEAD_M = 1500
 M.DRESS_S = 0.25          -- un trabajo de montaje cada tanto (antes todos de golpe cada segundo)
 
 M.COLLISION_EVERY_S = 2
+function M.editorOpen()
+  local ok, on = pcall(function() return editor and editor.isEditorActive and editor.isEditorActive() end)
+  return ok and on == true
+end
 local collT = 0
 M.REFIT_ON = false    -- repaso que movía objetos ya colocados: apagado (8-dic, se coloca bien a la primera)
 M.SPARE_KEEP_M = 40       -- repuesto a más de esto del nuevo trazado: se borra al empezar
 M.SPARE_DROP_M = 150      -- y el de alrededor del coche, cuando su zona ya está montada
 function M.update(dtSim, dtReal)
   clock = clock + (dtReal or dtSim)
+  -- (12-dic, el juego se cerró dos veces editando en el editor con la repetición en marcha: el editor guarda punteros a
+  -- los objetos que tiene seleccionados y nuestro bucle los creaba, ocultaba, cambiaba por su versión con física o los
+  -- borraba por debajo). Con el editor abierto no se toca NINGÚN objeto: ni montaje, ni cola, ni física, ni colisión, ni
+  -- reasentar. MARK:editor-freeze
+  if M.editorOpen() then return end
   -- los objetos encolados, poco a poco; la colisión se rehace una vez cuando ya están todos (no tras cada tanda)
   guide.tick(dtReal or dtSim)
   if S and S.track and M.REFIT_ON then -- MARK:refit-to-road (apagado: la colocación ya espera al grafo, MARK:jobs-graph-ready)

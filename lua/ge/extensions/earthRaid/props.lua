@@ -751,6 +751,8 @@ function M.covered(it)
   return ok and res == true
 end
 function M.pump(budgetMs)
+  -- MARK:editor-freeze: con el editor abierto no se crea ni se cambia nada (el juego se cerraba)
+  if editor and editor.isEditorActive and editor.isEditorActive() then return #queue end
   if M.warmIdx <= #M.WARM_KINDS then pcall(M.warmShapes) end   -- MARK:warm-shapes
   if #queue == 0 then return 0 end
   local t0 = os.clock()
