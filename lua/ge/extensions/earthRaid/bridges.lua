@@ -261,7 +261,9 @@ local function corridor(b)
     for _, sd in ipairs({ 1, -1 }) do
       local la, lo = a.toGeo(px - uy * lat * sd, py + ux * lat * sd, z)
       if la then
-        local it = props.add('meshBarricade', la, lo, ux, uy, 0, { noCollision = true })
+        -- (13-dic) pathgen = true: el pasillo va por definición donde no hay carretera del juego; sin esto la guardia
+        -- del tramo («nada que delimite a más de 12 m de toda carretera») rechazaba las diez mallas (0 en el registro)
+        local it = props.add('meshBarricade', la, lo, ux, uy, 0, { noCollision = true, pathgen = true })
         if it then it.roadOk, it.edgeOk, it.bridgeCorridor = true, true, true n = n + 1 end
       end
     end
