@@ -29,7 +29,7 @@
 
 ![Earth.Raid: rallies reales en todo el mundo](docs/img/hero.jpg)
 
-> **En una frase:** Earth.Raid convierte BeamNG.drive en un rally de verdad. Eliges un rally real (Suecia, Canarias, Córdoba…), el juego te lleva a la salida y corres **los mismos tramos, en las mismas carreteras**, con semáforo, copiloto, controles horarios, asistencia y clasificación online.
+> **En una frase:** Earth.Raid convierte BeamNG.drive en un rally de verdad. Eliges un rally real (Montecarlo, Suecia, Finlandia, Canarias…), el juego te lleva a la salida y corres **los mismos tramos, en las mismas carreteras**, con semáforo, copiloto, controles horarios, asistencia y clasificación online.
 
 <div align="center">
 
@@ -145,12 +145,17 @@ Vienen dentro del mod. Con [Online](#-online-explicado-fácil) puedes descargar 
 | Rally | País | Superficie | Tramos |
 |---|:---:|---|:---:|
 | Rally Sweden 2027 (WRC) | 🇸🇪 | ❄️ Nieve y hielo | 9 + shakedown |
+| Rallye Monte-Carlo 2026 (WRC) | 🇲🇨 | 🛣️ Asfalto y ❄️ nieve | 10 + shakedown |
+| Secto Rally Finland 2026 (WRC) | 🇫🇮 | 🟫 Tierra | 9 + shakedown |
+| EKO Acropolis Rally Greece 2026 (WRC) | 🇬🇷 | 🟫 Tierra | 12 + shakedown |
 | Rally Islas Canarias – Rally of Spain (WRC) | 🇪🇸 | 🛣️ Asfalto | 9 |
 | 43 Rally Sierra Morena 2026 (ERC) | 🇪🇸 | 🛣️ Asfalto | 7 |
 | 17º Rally de Asturias Histórico – Carlos Sainz Tribute | 🇪🇸 | 🛣️ Asfalto | 6 |
 | Rallye Cristian López 2026 | 🇪🇸 | 🛣️ Asfalto | 5 |
 | Trans Sierra Nevada | 🇪🇸 | 🟫 Tierra | 6 sectores |
 | Rally de Ourense | 🇪🇸 | 🛣️ Asfalto | test |
+
+En el Acropolis, tres tramos salen con el aviso **«En obras»**: al mapa de BeamNG.Earth le falta parte de la carretera. Se pueden correr, bajo tu riesgo.
 
 ---
 
