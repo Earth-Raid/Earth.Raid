@@ -2091,6 +2091,7 @@ function M.replayTick(dt)
       local lx, ly = geo.toLocal(t, la, lo)
       local al = geo.project(t, lx, ly, 1, 0, #t.pts)
       if al then RP.along = al end
+      if RP.along then pcall(pathgen.replaySweep, t, RP.along, dt) end   -- MARK:replay-sweep
       RP.dressT = RP.dressT + dt
       if dressing.pendingJobs() > 0 and RP.dressT >= M.DRESS_S then
         RP.dressT = 0

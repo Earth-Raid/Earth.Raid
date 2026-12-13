@@ -1971,6 +1971,43 @@ function M.update(t, along, dt)
   end
 end
 
+-- (13-dic, el usuario, viendo la repetición del shakedown de Umeå: «matorrales en mitad de la carretera, árboles») en la
+-- repetición no corre update() (no se toca el terreno: MARK:replay-no-terrain) y BeamNG.Earth vuelve a cargar sus teselas
+-- con todo su bosque al mover la repetición: los arbustos que se quitaron en la pasada reaparecían en el camino generado
+-- (medido: un arbusto bajo el coche antes del puente, km 1,6, y varios en el km 1,9). Aquí solo se repasa el bosque (ni
+-- terreno ni materiales): la calzada del grafo y los caminos generados ya construidos, alrededor del coche de la
+-- repetición. La memoria de «ya mirado» de la pasada no vale (las teselas son nuevas): se vacía al empezar y en cada
+-- salto de la repetición. MARK:replay-sweep
+M.REPLAY_SWEEP_S = 1.5
+M.REPLAY_SWEEP_ITEMS = 300
+local rpT, rpAlong, rpClock = 0, nil, -1e9
+function M.replaySweep(t, along, dt)
+  if not M.enabled or not t or T ~= t or not activeOn or not along then return end
+  rpT = rpT + (dt or 0)
+  if rpT < M.REPLAY_SWEEP_S then return end
+  rpT = 0
+  local a, tb = api(), terrain()
+  if not (a and a.toGame and tb and map and map.findClosestRoad and props.roadIndex()) then return end
+  local now = os.clock()
+  if now - rpClock > 10 or (rpAlong and math.abs(along - rpAlong) > 200) then swept, sweptFor, sweptN = {}, T, 0 end
+  rpClock, rpAlong = now, along
+  local x, y = gpos(t, math.min(endAt(t), along + 60))
+  if not x then return end
+  local keep = M.SWEEP_ITEMS_MAX
+  M.SWEEP_ITEMS_MAX = M.REPLAY_SWEEP_ITEMS
+  local okR, nR = pcall(M.roadSweep, x, y, th(x, y))
+  M.SWEEP_ITEMS_MAX = keep
+  if not okR then log('W', TAG, 'pathgen replay roadSweep: ' .. tostring(nR)) end
+  local sw
+  for _, s2 in ipairs(sections) do
+    if s2.built and s2.S and not s2.void and s2.to > along - 60 and s2.from < along + 180 then
+      sw = sw or { x = x, y = y, z = th(x, y), r = 120 }
+      local okS, errS = pcall(clearForest, s2.S, s2, sw)
+      if not okS then log('W', TAG, 'pathgen replay sweep: ' .. tostring(errS)) end
+    end
+  end
+end
+
 -- el eje del camino generado en `along` (posición del juego), para la línea de guía; nil fuera de un camino generado
 function M.centerAt(t, along)
   if t ~= T then return nil end
