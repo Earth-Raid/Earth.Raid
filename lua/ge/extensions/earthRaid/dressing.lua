@@ -2855,7 +2855,12 @@ M.transDone = {}
 -- mitad del cruce y deben estar en las escapatorias de las curvas») en el cruce de una transición (de TRANS_BACK_M antes
 -- a TRANS_FWD_M después) ninguna malla, barrera, paca ni bidón a menos de TRANS_CLEAR_M del eje; lo ya puesto ahí se
 -- quita, y al entrar en una carretera se pone una malla de frente, al otro lado de ella. MARK:trans-clear
-M.TRANS_CLEAR_M, M.TRANS_BACK_M, M.TRANS_FWD_M = 6.5, 25, 20
+M.TRANS_CLEAR_M, M.TRANS_BACK_M, M.TRANS_FWD_M = 3.8, 25, 20
+-- (13-dic, dibujo del usuario sobre la vista cenital: «el cruce, perimetrado por vallas naranjas, y el corte en la
+-- carretera de la izquierda») al entrar en una carretera, una línea de mallas a cada lado del trazado desde
+-- TRANS_PERIM_BACK_M antes hasta TRANS_PERIM_FWD_M después, a TRANS_PERIM_SIDE_M del borde: siguen la curva y la del
+-- lado de la carretera que no se toma la deja cortada. MARK:trans-perimeter
+M.TRANS_PERIM_BACK_M, M.TRANS_PERIM_FWD_M, M.TRANS_PERIM_SIDE_M = 70, 90, 2.0
 M.TRANS_WIDE = { meshBarricade = true, plasticBarrier = true, plasticBarrierW = true, hayBale = true, hayBale2 = true, barrel = true }
 M.transZones = {}
 function M.inTransZone(al)
@@ -3033,23 +3038,20 @@ function M.roadTransitions(t, from, to)
       M.transDone['J' .. key] = true
       q = S[i + 1]
       pcall(M.addTransZone, t, q.al)   -- MARK:trans-clear
-      -- la escapatoria: de frente según se llega, al otro lado de la carretera
+      -- el perímetro del cruce (MARK:trans-perimeter)
       pcall(function()
-        local pv = S[i - 2] or S[1]
-        local ax, ay = q.x - pv.x, q.y - pv.y
-        local aL = math.sqrt(ax * ax + ay * ay)
-        if aL < 1 then return end
-        ax, ay = ax / aL, ay / aL
-        for _, far in ipairs({ 3.5, 6.5, 9.5 }) do
-          local ex2, ey2 = q.x + ax * ((q.r or 3) + far), q.y + ay * ((q.r or 3) + far)
-          local d3, r3 = nearRoad(ex2, ey2)
-          if not d3 or d3 > (r3 or 3) + 1 then
-            local la5, lo5 = api().toGeo(ex2, ey2, 0)
-            local it = la5 and props.add('meshBarricade', la5, lo5, -ay, ax, 0, { noCollision = true, escape = true })
-            if it then it.closure, it.roadOk, it.escape = true, true, true made = made + 1 end
-            break
+        local nP = 0
+        for al = math.max(8, q.al - M.TRANS_PERIM_BACK_M), math.min(t.total - 8, q.al + M.TRANS_PERIM_FWD_M), M.MESH_LEN_M + 0.5 do
+          local hw = math.max(2.5, math.min(hwAt(t, al), 3.5))
+          local dx, dy = geo.dirAt(t, al)
+          for _, sg in ipairs({ 1, -1 }) do
+            local la, lo = at(t, al, sg * (hw + M.TRANS_PERIM_SIDE_M), 0)
+            local it = la and props.add('meshBarricade', la, lo, dx, dy, 0, { noCollision = true, escape = true, pathgen = true })
+            if it then it.closure, it.roadOk, it.escape = true, true, true nP = nP + 1 end
           end
         end
+        made = made + nP
+        log('I', TAG, ('road transition at %.0f m: perimeter of %d orange nets'):format(q.al, nP))
       end)
       local da = math.max(0, q.al - 100)
       if place('danger', t, da, hwAt(t, da) + M.SIDE_PAD_M, 180) then made = made + 1 end

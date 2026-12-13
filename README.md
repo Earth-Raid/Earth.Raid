@@ -228,6 +228,7 @@ No son obligatorios. Bájalos de la web oficial de BeamNG (**Subscribe**, o **Do
 | [EnvyFFB](https://www.beamng.com/resources/envyffb-drift-force-feedback.40147/) | Force feedback más real si juegas con volante. |
 | [Realistic Headlights & Fogs V2](https://www.beamng.com/resources/realistic-headlights-fogs-v2.38672/) | Faros de verdad para los tramos de noche. |
 | [Smoke Dust FX](https://www.beamng.com/resources/smoke-dust-fx.39628/) | Polvo y humo realistas en tierra. |
+| [Snow Anywhere](https://www.beamng.com/resources/snow-anywhere.40297/) | Nieve mejor en los tramos de nieve (beta): si lo activas, Earth.Raid usa la suya en lugar de la propia. Este no se activa solo. |
 
 ---
 

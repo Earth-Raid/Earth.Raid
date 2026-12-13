@@ -548,6 +548,11 @@ M.RECOMMENDED = {
     url = 'https://www.beamng.com/resources/realistic-headlights-fogs-v2.38672/' },
   { id = 'smokedust', name = 'Smoke Dust FX', match = { 'smokedustfx', 'smoke_dust', 'smokedust' },
     url = 'https://www.beamng.com/resources/smoke-dust-fx.39628/' },
+  -- (13-dic) la nieve: si está activo, los tramos de nieve usan la suya y apagan la del mod y la de BeamNG.Earth
+  -- (winter.lua, MARK:snow-anywhere-yield). No se activa solo: nieva en todos los mapas. No se incluye ni se copia
+  -- (CC BY-NC-ND): solo el enlace.
+  { id = 'snowanywhere', name = 'Snow Anywhere', match = { 'snowanywhere', 'snow_anywhere' }, noAuto = true,
+    url = 'https://www.beamng.com/resources/snow-anywhere.40297/' },
 }
 
 local function modsDb()
@@ -560,7 +565,7 @@ function M.recommendedState()
   local db = modsDb()
   local out = {}
   for _, r in ipairs(M.RECOMMENDED) do
-    local e = { id = r.id, name = r.name, url = r.url, installed = false, active = false }
+    local e = { id = r.id, name = r.name, url = r.url, installed = false, active = false, noAuto = r.noAuto }
     for name, m in pairs(db) do
       local n = (tostring(name) .. ' ' .. tostring(m.fullpath or '')):lower():gsub('[%s%-%.]', '')
       for _, pat in ipairs(r.match) do
@@ -580,7 +585,7 @@ end
 function M.enableRecommended()
   local done = {}
   for _, e in ipairs(M.recommendedState()) do
-    if e.installed and not e.active and e.modname then
+    if e.installed and not e.active and e.modname and not e.noAuto then
       local ok = pcall(core_modmanager.activateMod, e.modname)
       if ok then done[#done + 1] = e.name end
     end

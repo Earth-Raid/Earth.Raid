@@ -228,6 +228,7 @@ Not required. Get them from the official BeamNG site (**Subscribe**, or **Downlo
 | [EnvyFFB](https://www.beamng.com/resources/envyffb-drift-force-feedback.40147/) | More realistic force feedback if you use a wheel. |
 | [Realistic Headlights & Fogs V2](https://www.beamng.com/resources/realistic-headlights-fogs-v2.38672/) | Proper headlights for night stages. |
 | [Smoke Dust FX](https://www.beamng.com/resources/smoke-dust-fx.39628/) | Realistic dust and smoke on gravel. |
+| [Snow Anywhere](https://www.beamng.com/resources/snow-anywhere.40297/) | Better snow on snow stages (beta): turn it on and Earth.Raid uses it instead of its own. This one is not turned on automatically. |
 
 ---
 

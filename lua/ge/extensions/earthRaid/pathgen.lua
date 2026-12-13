@@ -1921,6 +1921,7 @@ function M.update(t, along, dt)
     log('I', TAG, 'pathgen ' .. (activeOn and 'ON' or 'off') .. ' for ' .. tostring(st and st.eventId) .. '/' .. tostring(st and st.stageId))
   end
   if not activeOn then return end
+  pcall(M.trackClear, t, along, dt)   -- MARK:track-clear
   if T == t then
     local tb0 = terrain()
     local anyEdit = alpha.TERRAIN_EDIT
@@ -2002,9 +2003,70 @@ end
 -- repetición. La memoria de «ya mirado» de la pasada no vale (las teselas son nuevas): se vacía al empezar y en cada
 -- salto de la repetición. MARK:replay-sweep
 M.REPLAY_SWEEP_S = 1.5
+-- (13-dic, el usuario: «han de quitarse los arbustos y árboles del camino que generamos durante el tramo y la repetición
+-- para poder sacar tomas limpias») en la repetición el camino no se genera (no hay secciones) y el despeje no hacía nada;
+-- y en el tramo, los árboles que Earth carga después de hacer el camino se quedaban. Barrido propio: los puntos del
+-- trazado sin carretera del juego debajo (de 40 m detrás a TRACK_CLEAR_AHEAD_M delante), y fuera lo que tenga el tronco a
+-- menos de CLEAR_M o la copa dentro del camino. Una búsqueda en el bosque cada TRACK_CLEAR_S. MARK:track-clear
+M.TRACK_CLEAR_S, M.TRACK_CLEAR_AHEAD_M = 3, 220
+local tcT, tcOff, tcFor = 1e9, {}, nil
+function M.trackClear(t, along, dt)
+  if not t or not along then return 0 end
+  tcT = tcT + (dt or 0)
+  if tcT < M.TRACK_CLEAR_S then return 0 end
+  tcT = 0
+  local a = api()
+  if not (a and a.toGame and map and map.findClosestRoad) then return 0 end
+  if tcFor ~= t then tcFor, tcOff = t, {} end
+  local pts = {}
+  for s = math.floor(math.max(0, along - 40) / 4) * 4, math.min(endAt(t), along + M.TRACK_CLEAR_AHEAD_M), 4 do
+    local e = tcOff[s]
+    if e == nil then
+      local x, y = gpos(t, s)
+      if x then
+        local z = th(x, y) or 0
+        local okR, _, _, d = pcall(map.findClosestRoad, vec3(x, y, z))
+        e = (okR and d and d < 3.5) and false or { x, y, z }
+        tcOff[s] = e
+      end
+    end
+    if e then pts[#pts + 1] = e end
+  end
+  if #pts == 0 then return 0 end
+  local cx, cy = gpos(t, math.min(endAt(t), along + 90))
+  if not cx then return 0 end
+  local n = 0
+  for _, name in ipairs(scenetree.findClassObjects('Forest') or {}) do
+    local f = scenetree.findObject(name)
+    local okD, fd = pcall(function() return f:getData() end)
+    local okI, items = pcall(function() return fd:getItemsCircle(vec3(cx, cy, th(cx, cy) or 0), M.TRACK_CLEAR_AHEAD_M / 2 + 40) end)
+    if okD and okI and items then
+      for _, it in ipairs(items) do
+        pcall(function()
+          local ip = it:getPosition()
+          local can
+          for _, p in ipairs(pts) do
+            local d = math.sqrt((ip.x - p[1]) ^ 2 + (ip.y - p[2]) ^ 2)
+            if d < 12 then
+              can = can or canopy(it)
+              if d < M.CLEAR_M or d - can < M.HALF_M then
+                local rec = { forest = name, data = it:getData(), tr = copyTr(it), sc = it:getScale() }
+                if sane(rec.tr) then fd:removeItem(it) removed[#removed + 1] = rec n = n + 1 end
+                return
+              end
+            end
+          end
+        end)
+      end
+    end
+  end
+  if n > 0 then M.stats.removed = (M.stats.removed or 0) + n end
+  return n
+end
 M.REPLAY_SWEEP_ITEMS = 300
 local rpT, rpAlong, rpClock = 0, nil, -1e9
 function M.replaySweep(t, along, dt)
+  if M.enabled and t and along then pcall(M.trackClear, t, along, dt) end   -- MARK:track-clear
   if not M.enabled or not t or T ~= t or not activeOn or not along then return end
   rpT = rpT + (dt or 0)
   if rpT < M.REPLAY_SWEEP_S then return end
