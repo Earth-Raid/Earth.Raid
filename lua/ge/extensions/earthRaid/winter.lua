@@ -825,10 +825,10 @@ wxRestore = function()
   return true
 end
 M.wxRestore = wxRestore
-local function wxApply(preset, opts)
+local function wxApply(preset, opts, always)
   local want = 'rally'
   pcall(function() want = require('earthRaid/settings').get().weather or 'rally' end)
-  if want == 'real' and not (opts and opts.online) then return false end
+  if want == 'real' and not always and not (opts and opts.online) then return false end
   local w = extensions.beamngEarth_weather
   if not (w and w.setPreset and w.getMode) then return false end
   if not wxSaved then
@@ -854,7 +854,30 @@ function M.wxHold(on, opts)
   if on then M.wxHeld = wxApply(M.WX_DRY, opts) == true
   else M.wxHeld = false pcall(wxRestore) end
 end
+-- (13-dic, el usuario prueba el mod «Snow Anywhere» de duckstz, snowWeather_*: «me gusta cómo se ve y cómo se siente...
+-- puede que dejemos esta nieve y eliminemos la nuestra; que la nieve de Earth no coincida con la del mod, para optimizar
+-- el rendimiento») Con ese mod encendido, en un tramo de nieve Earth.Raid le cede la nieve: no pone su suelo blanco, sus
+-- árboles ni su agarre, y a BeamNG.Earth le quita su nevada (2.700 copos encima de los 8.800 del mod), su aspecto de
+-- invierno y su calzada helada, igual que en un rally seco. Al terminar el tramo vuelve todo (wxRestore en disable).
+-- MARK:snow-anywhere-yield
+M.YIELD_EXTERNAL = true
+function M.externalSnow()
+  if not M.YIELD_EXTERNAL then return false end
+  local sw = rawget(_G, 'snowWeather_core')
+  if not (sw and sw.getState) then return false end
+  local ok, st = pcall(sw.getState)
+  return ok and type(st) == 'table' and st.enabled == true and st.modEnabled ~= false
+end
+function M.yielded() return M.yieldOn == true end
 function M.forStage(isSnow, opts)
+  M.yieldOn = false
+  if isSnow and M.externalSnow() then
+    if saved and not held then M.disable() end
+    M.wxHeld = false
+    M.yieldOn = wxApply(M.WX_DRY, opts, true) == true
+    log('I', TAG, 'snow stage: external snow mod (Snow Anywhere) on, own winter and BeamNG.Earth snow off')
+    return
+  end
   if isSnow then
     M.wxHeld = false
     wxRestore()   -- la nieve guarda y repone el tiempo por su cuenta
