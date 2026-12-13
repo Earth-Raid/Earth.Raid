@@ -1405,11 +1405,13 @@ function M.start(ev, st, info)
     end
     add(t.before, true)
     add(t)
+    local finI = #pts   -- la meta dentro de la lista (MARK:ice-finish-funnel)
     add(t.after)
     props.setVirtualRoad(pts, hw)
     pcall(bridges.set, t.woodBridges or (S and bridges.KNOWN[tostring(S.eventId) .. '/' .. tostring(S.stageId)]))
     pcall(function() require('earthRaid/steps').set(t) end)   -- escalones de la carretera de Earth (MARK:steps-v1)
-    if winter.active() then winter.setRoad(pts, hw) end   -- bancos de nieve a los lados del tramo
+    -- (13-dic) también cuando la nieve la pone Snow Anywhere: el hielo de los ríos sigue siendo el nuestro. MARK:snow-anywhere-yield
+    if winter.active() or winter.yielded() then winter.setRoad(pts, hw, finI) end   -- bancos de nieve a los lados del tramo
   end
   pcall(S.setVirtual)
   -- (12-dic) el montaje del usuario ANTES que el automático: así sus guardias (lo que quitó o movió, sus piezas) valen
@@ -2006,11 +2008,13 @@ function M.replayBegin()
       if x then pts[#pts + 1] = { x, y } end
     end
   end
-  add(t.before, true) add(t) add(t.after)
+  add(t.before, true) add(t)
+  local finI = #pts   -- MARK:ice-finish-funnel
+  add(t.after)
   props.setVirtualRoad(pts, hw)
   pcall(bridges.set, t.woodBridges or bridges.KNOWN[tostring(L.eventId) .. '/' .. tostring(L.stageId)])
   pcall(function() require('earthRaid/steps').set(t) end)
-  if winter.active() then pcall(winter.setRoad, pts, hw) end
+  if winter.active() or winter.yielded() then pcall(winter.setRoad, pts, hw, finI) end   -- MARK:snow-anywhere-yield
   local okB, err = pcall(dressing.build, t, L.notes or {}, L.hazards or {}, L.splitAt,
     { circuit = L.circuit, ambience = L.ambience, sounds = false, closures = L.closures, surface = L.surface,
       reversed = L.reversed,

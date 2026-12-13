@@ -254,10 +254,10 @@ local function restoreBanks()
 end
 
 -- El eje de la carretera del tramo en coordenadas del juego ({ {x, y} ... }) y su semianchura
-function M.setRoad(pts, hw)
+function M.setRoad(pts, hw, finI)
   restoreBanks()
   waterList = nil
-  pcall(ice.setRoad, pts)
+  pcall(ice.setRoad, pts, finI)
   if not alpha.TERRAIN_EDIT or not M.BANK.enabled or not pts or #pts < 2 then road = nil return end   -- (23-nov, ALPHA) sin bancos
   local cum = { 0 }
   for i = 2, #pts do

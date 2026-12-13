@@ -321,7 +321,7 @@ local function placeFlags()
     if underBridge(f.x, f.y) then pcall(function() f.o:delete() end) table.remove(flags, i) end
   end
   local total = 0
-  for k = 2, #road do total = total + math.sqrt((road[k][1] - road[k - 1][1]) ^ 2 + (road[k][2] - road[k - 1][2]) ^ 2) end
+  for k = 2, math.min(#road, finIdx or #road) do total = total + math.sqrt((road[k][1] - road[k - 1][1]) ^ 2 + (road[k][2] - road[k - 1][2]) ^ 2) end
   local acc, n, cum = 0, 0, 0
   for k = 2, #road do
     local a, b = road[k - 1], road[k]
@@ -330,7 +330,7 @@ local function placeFlags()
     acc = acc + L
     cum = cum + L
     local rem = total - cum
-    local funnel = rem <= M.FUNNEL_M
+    local funnel = rem >= -1 and rem <= M.FUNNEL_M   -- (pasada la meta, como antes)
     local flagSide = funnel and (M.FLAG_SIDE + M.FUNNEL_WIDE * math.max(0, rem) / M.FUNNEL_M) or M.FLAG_SIDE
     if L > 0.1 and acc >= (funnel and M.FUNNEL_STEP or M.FLAG_STEP) then
       acc = 0
@@ -439,8 +439,10 @@ local function cacheSave()
   if #list > 0 then pcall(jsonWriteFile, f, { slabs = list, saved = os.time() }, false) end
 end
 
-function M.setRoad(pts)
+local finIdx   -- el punto de la lista donde está la meta (después va el camino al STOP). MARK:ice-finish-funnel
+function M.setRoad(pts, finI)
   road = pts
+  finIdx = (pts and tonumber(finI)) or nil
   t = M.RECHECK_S
   -- el tramo en curso (para la caché de losas). MARK:ice-cache
   pcall(function()
