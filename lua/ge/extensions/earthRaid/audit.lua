@@ -760,6 +760,8 @@ function M.update(dt)
       elseif D.n > 0 and (pct < M.DRV_MIN_OK or D.gap > M.DRV_GAP_MAX_M) then
         A.res.generated = true   -- se conduce por camino generado sobre terreno llano o hielo (como Suecia SS2)
       end
+      -- (12-dic) el generador de caminos solo trabaja en los tramos que el auditor marca (MARK:pathgen-only-marked)
+      pcall(function() require('earthRaid/pathgen').setMarked(A.res.event, A.res.stage, A.res.generated == true) end)
       -- trozos de carretera rota (escalones) y el registro de obras, para ver con el tiempo si BeamNG.Earth los arregla
       A.res.works = {}
       for _, w in ipairs(D.works or {}) do

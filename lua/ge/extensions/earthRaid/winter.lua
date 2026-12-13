@@ -18,7 +18,10 @@ local TAG = 'earthRaid.winter'
 
 M.MATERIALS = { 'bngEarthGroundGrass', 'bngEarthGroundLawn', 'bngEarthGroundLoose', 'bngEarthGroundMud', 'beamngEarthDirt', 'bngEarthGroundRock' }
 M.TEXTURE = '/art/earthRaid/winter/t_snow_1024_b.png'
-M.GROUNDMODEL = 'SNOW'
+-- (13-dic, el usuario) fuera de la calzada, la nieve de BeamNG.Earth («Icy packed snow», SLOTS.packed_icy): ER_SNOW en
+-- earthraid.json. La calzada sigue con ER_SNOWMUD (barro). Sin ER_SNOW cargado, SNOW del juego. MARK:er-snow-offroad
+M.GROUNDMODEL = 'ER_SNOW'
+M.GROUNDMODEL_FALLBACK = 'SNOW'
 -- (23-nov, 2.ª) el suelo conducible vuelve a SNOW (con MUD el coche se enterraba hasta media rueda). El MUD, que frena,
 -- se guarda para los bancos de nieve: se pintan con el material de barro de Earth (índice 3, bngEarthGroundMud).
 -- (23-nov, probado: con el terreno sin repintar el cauce del río y los barros de Earth eran MUD y el coche se quedaba parado; el
@@ -494,8 +497,19 @@ local function vec3of(str)
   local a, b, c = tostring(str or ''):match('([%-%d%.eE]+)%s+([%-%d%.eE]+)%s+([%-%d%.eE]+)')
   return tonumber(a), tonumber(b), tonumber(c)
 end
+-- (13-dic, el usuario: «al salir del rally el cielo parpadea») con el tiempo real nevando, BeamNG.Earth sube la neblina
+-- poco a poco y el guardián la bajaba a 0,35 cada 2 s: el cielo se apagaba y encendía. Solo actúa con algo nuestro en
+-- marcha (tramo, rally, nieve o nuestro tiempo puesto). MARK:sky-guard-ours
+local function oursActive()
+  if saved or mieSaved or M.wxHeld then return true end
+  local stg = package.loaded['earthRaid/stage']
+  local st = stg and stg.state and stg.state()
+  if st and st.phase ~= nil and st.phase ~= 'done' then return true end
+  local rl = package.loaded['earthRaid/rally']
+  return (rl and rl.state and rl.state()) ~= nil
+end
 function M.skyGuard(dt)
-  if not M.skyGuardOn then return end
+  if not M.skyGuardOn or not oursActive() then return end
   skyT = skyT + (dt or 0)
   if skyT < M.SKY_CHECK_S then return end
   skyT = 0
@@ -520,25 +534,28 @@ end
 -- Montecarlo). En los tramos que no son de nieve se le fuerza 'dry' cada GRIP_EVERY_S y al terminar se le devuelve
 -- (force(nil)). Con el ajuste weather='real' fuera de online, no se toca. MARK:rally-grip
 M.GRIP_COND, M.GRIP_EVERY_S = 'dry', 5
-local gripT, gripOn = 0, false
+local gripT, gripOn, gripEw = 0, false, nil
 function M.gripTick(dt)
   local stg = package.loaded['earthRaid/stage']
   local st = stg and stg.state and stg.state()
   local real = st and st.opt and st.opt.weather == 'real' and not st.session
   local want = st ~= nil and st.phase ~= nil and tostring(st.surface or ''):lower() ~= 'snow' and not real
+  -- (13-dic) en un rally con el tiempo del rally, también en la asistencia y los enlaces. MARK:rally-grip
+  if not want and M.wxHeld and not saved then want = true end
   if not want and not gripOn then return end
   local okW, ew = pcall(require, 'beamngEarth/winter')
   if not (okW and ew and ew.force) then return end
   if want then
-    gripT = gripT + (dt or 0)
-    if not gripOn or gripT >= M.GRIP_EVERY_S then
-      gripT = 0
+    -- (12-dic, pasada de rendimiento del TSN SS5: 5 tirones en winter.update en un tramo de TIERRA) force() rehace todos
+    -- los modelos de suelo (apply) y se llamaba cada 5 s, aunque BeamNG.Earth guarda el valor forzado hasta force(nil).
+    -- Ahora una sola vez, y otra solo si BeamNG.Earth se ha recargado (otro módulo). MARK:grip-once
+    if not gripOn or gripEw ~= ew then
       if not gripOn then log('I', TAG, 'rally grip: road condition forced to ' .. M.GRIP_COND) end
-      gripOn = true
+      gripOn, gripEw = true, ew
       pcall(ew.force, M.GRIP_COND)
     end
   else
-    gripOn = false
+    gripOn, gripEw = false, nil
     pcall(ew.force, nil)
     log('I', TAG, 'rally grip: road condition back to BeamNG.Earth')
   end
@@ -612,6 +629,7 @@ local function earthSnowOff(prev)
 end
 
 function M.enable()
+  if M.SNOW_ROAD then M.earthRoad(M.SNOW_ROAD) end   -- MARK:earth-road
   if saved then return true end
   local tb = terrain()
   if not tb then log('W', TAG, 'no terrain block (bngEarthTerrain): no winter') return false end
@@ -635,6 +653,7 @@ function M.enable()
       saved.mats[n] = { tex = m.baseColorDetailTex, sx = s and s.x or 0.25, sy = s and s.y or 0, gm = m.groundmodelName }
       local gm = M.GROUNDMODELS[n] or M.GROUNDMODEL
       if gm == M.ROAD_GM and not roadOk then gm = 'GRAVEL_WET' end
+      if gm == M.GROUNDMODEL and be:getGroundModelIDByName(gm) < 0 then gm = M.GROUNDMODEL_FALLBACK end   -- MARK:er-snow-offroad
       m.groundmodelName = gm
       if groundTex then
         m.baseColorDetailTex = M.TEXTURE
@@ -700,6 +719,7 @@ function M.held() return held end
 
 function M.disable(force)
   if not M.wxHeld then pcall(wxRestore) end
+  M.earthRoad(M.wxHeld and 'dry' or nil)   -- MARK:earth-road
   pcall(ice.clear)
   if held and not force then
     pcall(restoreBanks)
@@ -754,6 +774,13 @@ function M.toggle() if saved then return M.disable() else return M.enable() end 
 -- (despejado y seco) y al terminar vuelve al tiempo real; 'real' deja el de hoy. En una prueba online siempre el del
 -- rally, para que los tiempos se puedan comparar. Lo que había se guarda en disco (como la nieve). MARK:rally-weather
 M.WX_FILE = '/temp/earthRaid/weather_saved.json'
+-- (13-dic) estado de la calzada de BeamNG.Earth (beamngEarth/winter.force): 'dry' = agarre normal, 'packed_icy' = la
+-- nieve compactada helada que le gusta al usuario, nil = la del tiempo real. MARK:earth-road
+M.SNOW_ROAD = false   -- (13-dic) la calzada no se fuerza a nieve: el usuario quiere barro en la calzada
+function M.earthRoad(cond)
+  local w = extensions.beamngEarth_winter
+  if w and w.force then pcall(w.force, cond) log('I', TAG, 'earth road: ' .. tostring(cond or 'real')) end
+end
 M.WX_DRY = 'clear'
 local wxSaved
 wxRestore = function()
@@ -768,6 +795,8 @@ wxRestore = function()
   local w = extensions.beamngEarth_weather
   if not w then return false end
   pcall(w.setPreset, s.preset or 'real')   -- 'real' no es un preset: quita el que pusimos
+  if s.look then pcall(function() local wl = earthLook() if wl then wl.request(s.look) end end) end   -- MARK:rally-weather-ground
+  if not saved then M.earthRoad(nil) end
   pcall(mieRestore)
   if s.mode and w.getMode and w.getMode() ~= s.mode and w.setMode then pcall(w.setMode, s.mode) end
   if s.mode == 'real' then
@@ -791,10 +820,16 @@ local function wxApply(preset, opts)
     -- preset() devuelve ese preset o nil; setPreset con un nombre que no es preset (p. ej. 'real') lo quita y vuelve el
     -- tiempo del modo. Se guarda el preset que hubiera (nil = ninguno). MARK:weather-preset-override
     wxSaved = { mode = w.getMode(), preset = w.preset and w.preset() or nil }
+    -- (13-dic, el usuario: Finlandia nevada y con agarre de nieve en asfalto con «Del rally») el suelo blanco es el aspecto
+    -- de invierno de Earth en modo 'real' y el agarre, su estado de la calzada (beamngEarth/winter: «Icy packed snow»):
+    -- se guarda el aspecto y se ponen 'none' y calzada seca. MARK:rally-weather-ground
+    pcall(function() local wl = earthLook() if wl then local st = wl.status() wxSaved.look = (st and st.state and st.state.mode) or 'real' end end)
     pcall(jsonWriteFile, M.WX_FILE, wxSaved, true)
   end
   pcall(mieOff)
   pcall(w.setPreset, preset)
+  pcall(function() local wl = earthLook() if wl and wxSaved and wxSaved.look then wl.request('none') end end)   -- MARK:rally-weather-ground
+  if not saved then M.earthRoad('dry') end
   log('I', TAG, 'weather: rally (' .. preset .. ')')
   return true
 end

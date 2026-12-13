@@ -704,11 +704,15 @@ end
 -- ---- montaje por delante del coche: lo de más allá de la salida se coloca al acercarse (BeamNG.Earth carga carreteras
 -- y terreno alrededor del jugador: así la anchura de la calzada, los edificios y la carretera tras la meta son reales)
 local jobs = {}
-M.JOB_RADIUS_M = 450       -- se monta cuando el jugador está a menos de esto (el grafo de carreteras ya está cargado)
+M.JOB_RADIUS_M = 800       -- (12-dic: 450 → 800, con trabajos en cada fotograma; si el grafo aún no llega, el trabajo espera)       -- se monta cuando el jugador está a menos de esto (el grafo de carreteras ya está cargado)
 -- t: el tramo (para saber dónde cae el trabajo); atM: metros del tramo (negativo: antes de la salida)
 function M.later(atM, fn, t, delayS)
   t = t or M._t
-  local j = { at = atM, fn = fn, notBefore = delayS and (os.clockhp() + delayS) or nil }
+  local decor = (M.decorPhase or M.runningDecor) and true or nil
+  -- caché de montaje: con la caché válida, la decoración ya está encolada entera (MARK:dress-cache)
+  if decor and M.useCache then M.cacheSkipped = (M.cacheSkipped or 0) + 1 return end
+  if decor then M.decorQueued = (M.decorQueued or 0) + 1 end
+  local j = { at = atM, fn = fn, notBefore = delayS and (os.clockhp() + delayS) or nil, decor = decor }
   if t then
     local d = math.max(0, math.min(t.total, atM))
     local x, y = geo.at(t, d)
@@ -762,6 +766,7 @@ end
 -- parado demasiados que salieron después») lo que el coche ya ha dejado atrás no se monta (se descarta), y entre lo que
 -- está cerca y listo se monta primero lo más próximo por delante. MARK:jobs-ahead-first
 M.JOB_BEHIND_M = 40
+M.JOB_BUDGET_MS, M.JOB_ROAD_CACHE_S = 3, 1.0
 function M.runJobsNear(lat, lon, maxJobs, along)
   if editor and editor.isEditorActive and editor.isEditorActive() then return 0 end   -- MARK:editor-freeze
   local k = math.cos(math.rad(lat))
@@ -774,17 +779,27 @@ function M.runJobsNear(lat, lon, maxJobs, along)
       if j.at and j.at >= 0 and j.at < along - M.JOB_BEHIND_M and not j.keep then
         table.remove(jobs, i)
         M.jobsDropped = (M.jobsDropped or 0) + 1
+        if j.decor then M.decorDropped = (M.decorDropped or 0) + 1 end
       else
         i = i + 1
       end
     end
   end
+  -- (12-dic, pasada de rendimiento del TSN SS5: 10 de 18 tirones en runJobsNear) presupuesto de tiempo: tras el
+  -- primer trabajo, no se empieza otro si ya van JOB_BUDGET_MS en este fotograma; y la comprobación de carretera de cada
+  -- trabajo (una consulta al grafo) se recuerda JOB_ROAD_CACHE_S en vez de repetirse en cada vuelta. MARK:jobs-budget
+  local t0 = os.clockhp()
   while not maxJobs or n < maxJobs do
+    if n > 0 and (os.clockhp() - t0) * 1000 > M.JOB_BUDGET_MS then break end
     local best, bestI = nil, nil
+    local now = os.clockhp()
     for i, j in ipairs(jobs) do
       local near = not j.lat or ((j.lon - lon) * 111195 * k) ^ 2 + ((j.lat - lat) * 111195) ^ 2 < M.JOB_RADIUS_M ^ 2
-      if near and j.notBefore and os.clockhp() < j.notBefore then near = false end
-      if near and not roadAt(j) then near = false end
+      if near and j.notBefore and now < j.notBefore then near = false end
+      if near then
+        if not j.roadAt or now - j.roadAt > M.JOB_ROAD_CACHE_S then j.roadAt, j.roadOk = now, roadAt(j) end
+        if not j.roadOk then near = false end
+      end
       if near then
         local key = (along and j.at) and math.abs(j.at - along) or 0
         if not best or key < best then best, bestI = key, i end
@@ -792,7 +807,9 @@ function M.runJobsNear(lat, lon, maxJobs, along)
     end
     if not bestI then break end
     local j = table.remove(jobs, bestI)
+    M.runningDecor, props.tagJob = j.decor, j.decor
     local ok, err = pcall(j.fn)
+    M.runningDecor, props.tagJob = nil, nil
     if not ok then log('W', TAG, 'dressing job: ' .. tostring(err)) end
     n = n + 1
   end
@@ -866,7 +883,9 @@ function M.runJobs(upTo)
   while jobs[i] do
     if jobs[i].at <= upTo then
       local j = table.remove(jobs, i)
+      M.runningDecor, props.tagJob = j.decor, j.decor
       local ok, err = pcall(j.fn)
+      M.runningDecor, props.tagJob = nil, nil
       if not ok then log('W', TAG, 'dressing job: ' .. tostring(err)) end
       n = n + 1
     else
@@ -2158,7 +2177,7 @@ local function edgeFences(t, from, to, sideSign, eopts)
           local la3, lo3 = a2.toGeo(cx + dx * hh * f, cy + dy * hh * f, 0)
           if la3 then
             local lx, ly = geo.toLocal(t, la3, lo3)
-            local _, lat3 = geo.project(t, lx, ly, 1, 0, #t.pts)
+            local _, lat3 = M.fastProject(t, lx, ly)
             -- (el ancho del KMZ puede ser mayor que la pista real: se usa como mucho 2,2 m, el carril por donde pasa el coche)
             if lat3 and math.abs(lat3) < math.min(hwT, 2.2) + 0.3 then M.skipped = M.skipped + 1 return 'skip' end
           end
@@ -3029,6 +3048,19 @@ end
 --     no esté en su misma línea (desfase lateral > 0,8 m): eso son dos vallas paralelas, una de sobra;
 --  3) una malla no se pone pegada detrás de una fila de barreras (a menos de 3 m de una barrera y casi paralela).
 -- MARK:track-guard
+-- (12-dic, rendimiento) proyección rápida sobre el trazado: primero cada 10 puntos y luego afinando alrededor (la guardia
+-- y las piezas de borde proyectaban sobre TODO el trazado, 3 veces por pieza). MARK:fast-project
+function M.fastProject(t, x, y)
+  local P = t.pts
+  local n = #P
+  if n < 30 then return geo.project(t, x, y, 1, 0, n) end
+  local best, bi = 1e18, 1
+  for i = 1, n, 10 do
+    local d2 = (P[i][1] - x) ^ 2 + (P[i][2] - y) ^ 2
+    if d2 < best then best, bi = d2, i end
+  end
+  return geo.project(t, x, y, bi, 15, 15)
+end
 M.GRAVEL_GATE, M.MESH_BEHIND_BARRIERS = false, false
 M.GUARD_FAR_M = 12
 M.GUARD_KINDS = { plasticBarrier = 0.8, plasticBarrierW = 0.8, meshBarricade = 5, tape = 4, tape6 = 3, tape10 = 5,
@@ -3062,7 +3094,7 @@ function M.installGuard(t)
       local la3, lo3 = a.toGeo(gx + ux * half * f, gy + uy * half * f, 0)
       if la3 then
         local lx, ly = geo.toLocal(t, la3, lo3)
-        local al, lat3 = geo.project(t, lx, ly, 1, 0, #t.pts)
+        local al, lat3 = M.fastProject(t, lx, ly)
         if al and lat3 and al > 5 and al < t.total - 5 and math.abs(lat3) < math.min(hwAt(t, al), 2.2) + 0.3 then
           M.guardOnTrack = (M.guardOnTrack or 0) + 1
           return true
@@ -3083,7 +3115,7 @@ function M.installGuard(t)
       if M.railNear and M.railNear(gx, gy, nil, 4) then M.guardSolid = (M.guardSolid or 0) + 1 return true end
       local la3, lo3 = a.toGeo(gx, gy, 0)
       local lx, ly = geo.toLocal(t, la3, lo3)
-      local al, lat3 = geo.project(t, lx, ly, 1, 0, #t.pts)
+      local al, lat3 = M.fastProject(t, lx, ly)
       if al and lat3 and lat3 > 0.5 and castRayStatic then
         -- el punto del borde de la calzada del lado de la pieza (project da la distancia sin signo)
         local hw = math.min(hwAt(t, al), 3)
@@ -4076,11 +4108,110 @@ function M.build(t, notes, hazards, splitAt, opts)
   if not M.dry then pcall(M.installGuard, t) end
   if opts.closures ~= false and not M.dry then steps[#steps + 1] = function() M.closures(t) end end
   if opts.closures ~= false and not M.dry then steps[#steps + 1] = function() M.scheduleTransitions(t) end end
-  for _, f in ipairs(steps) do
+  -- (12-dic) los dos primeros pasos (salida y meta, con su lógica de tramo) siempre se montan; lo demás es decoración y
+  -- puede venir de la caché de montaje (MARK:dress-cache)
+  M.decorQueued, M.decorDropped, M.cacheSkipped = 0, 0, 0
+  M.useCache = (not M.dry) and M.cacheData ~= nil and M.cacheData.t == t
+  if M.useCache then pcall(M.cacheEnqueue) end
+  for i, f in ipairs(steps) do
+    M.decorPhase = i > 2
     local ok, err = pcall(f)
     if not ok then log('W', TAG, 'dressing: ' .. tostring(err)) end
   end
+  M.decorPhase = false
   return startClock, finishClock
+end
+
+-- (12-dic, el usuario: «que los objetos no aparezcan a la vista ni tarde; cachear el área donde se corre para tardar menos
+-- en colocar objetos y reiniciar el tramo»). CACHÉ DE MONTAJE: lo que colocan los trabajos de decoración (vallas,
+-- mallas, barreras, cortes, carteles de curva, pacas… todo menos la salida y la meta, que llevan la lógica del tramo) se
+-- guarda al cerrar un tramo que se montó ENTERO (ningún trabajo pendiente ni descartado), en
+-- settings/earthRaid/dresscache/<evento>__<tramo>.json, con una huella de las normas (versión del mod y tamaño de los
+-- archivos del montaje) y del trazado. La siguiente vez esa decoración se encola entera al cargar el tramo (se coloca
+-- mientras se espera en el TC, poco a poco con props.pump, y la altura se afina sola al cargar el terreno), sin esperar
+-- al grafo de BeamNG.Earth. Si cambian las normas o el trazado, la caché no vale y se rehace. MARK:dress-cache
+M.CACHE_DIR = '/settings/earthRaid/dresscache/'
+M.CACHE_ON = true
+local SKIP_FIELDS = { obj = 1, px = 1, py = 1, z = 1, pending = 1, _th = 1, hidden = 1, dead = 1, qx = 1, qy = 1, qz = 1, qw = 1,
+  capYx = 1, capYy = 1, capturedGone = 1, lat = 1, lon = 1, dx = 1, dy = 1, yaw = 1, kind = 1, opts = 1, cacheTag = 1,
+  refit = 1, park = 1 }
+local rulesKeyV
+local function rulesKey()
+  if rulesKeyV then return rulesKeyV end
+  local n = 0
+  for _, f in ipairs({ 'dressing', 'props', 'pathgen', 'userlayout', 'bridges' }) do
+    local s2 = readFile('/lua/ge/extensions/earthRaid/' .. f .. '.lua')
+    n = n * 31 % 2147483647 + (s2 and #s2 or 0)
+  end
+  local mn = rawget(_G, 'earthRaid_main')
+  rulesKeyV = tostring(mn and mn.VERSION or '?') .. ':' .. tostring(n)
+  return rulesKeyV
+end
+local function trackKey(t)
+  local p1, pn = t.pts[1], t.pts[#t.pts]
+  return ('%d:%.1f:%.1f:%.1f:%.1f:%.0f'):format(#t.pts, p1[1], p1[2], pn[1], pn[2], t.total)
+end
+local function cacheFile(ev, stg) return M.CACHE_DIR .. tostring(ev) .. '__' .. tostring(stg) .. '.json' end
+local function prim(v) local tv = type(v) return tv == 'number' or tv == 'string' or tv == 'boolean' end
+-- antes de dressing.build: deja lista la caché si vale para este tramo
+function M.cacheLoad(ev, stg, t)
+  M.cacheData = nil
+  if not (M.CACHE_ON and ev and stg and t and t.pts and #t.pts > 1) then return false end
+  local j = jsonReadFile(cacheFile(ev, stg))
+  if type(j) ~= 'table' or type(j.items) ~= 'table' then return false end
+  if j.rules ~= rulesKey() or j.track ~= trackKey(t) then
+    log('I', TAG, 'dress cache: out of date for ' .. tostring(ev) .. '/' .. tostring(stg) .. ' (rules or track changed)')
+    return false
+  end
+  M.cacheData = { t = t, items = j.items, ev = ev, stg = stg }
+  return true
+end
+function M.cacheEnqueue()
+  local D = M.cacheData
+  if not D then return 0 end
+  local n = 0
+  for _, w in ipairs(D.items) do
+    local o = {}
+    for k, v in pairs(w.o or {}) do o[k] = v end
+    o.cached = true
+    local it = props.add(w.k, w.p[1], w.p[2], w.d[1], w.d[2], w.y, o)
+    if it then
+      for k, v in pairs(w.f or {}) do it[k] = v end
+      it.cacheTag = true
+      n = n + 1
+    end
+  end
+  M.cacheEnqueued = n
+  log('I', TAG, ('dress cache: %d objects queued from the cache (%s/%s)'):format(n, tostring(D.ev), tostring(D.stg)))
+  return n
+end
+-- al cerrar el tramo (antes de limpiar): si se montó entero, se guarda su decoración
+function M.cacheSave(ev, stg, t, force)   -- force: solo para pruebas (guarda aunque falte decoración)
+  if not (M.CACHE_ON and ev and stg and t and t.pts) then return false end
+  if M.useCache then return false end                     -- ya venía de la caché: no se reescribe
+  local pendingDecor = 0
+  for _, j in ipairs(jobs) do if j.decor then pendingDecor = pendingDecor + 1 end end
+  if not force and (pendingDecor > 0 or (M.decorDropped or 0) > 0 or (M.decorQueued or 0) == 0) then
+    log('I', TAG, ('dress cache: not saved for %s/%s (decoration incomplete: %d pending, %d dropped)'):format(tostring(ev), tostring(stg), pendingDecor, M.decorDropped or 0))
+    return false
+  end
+  local out = {}
+  for _, it in ipairs(props.all()) do
+    if it.cacheTag and it.lat and not it.dead and not it.hidden and not it.capturedGone then
+      local nm
+      if it.obj then pcall(function() nm = it.obj:getName() end) end
+      if not it.obj or (nm and scenetree.findObject(nm)) then
+        local o, f = {}, {}
+        for k, v in pairs(it.opts or {}) do if prim(v) and k ~= 'cached' then o[k] = v end end
+        for k, v in pairs(it) do if not SKIP_FIELDS[k] and prim(v) then f[k] = v end end
+        out[#out + 1] = { k = it.kind, p = { it.lat, it.lon }, d = { it.dx or 0, it.dy or 1 }, y = it.yaw, o = o, f = f }
+      end
+    end
+  end
+  if #out == 0 then return false end
+  jsonWriteFile(cacheFile(ev, stg), { rules = rulesKey(), track = trackKey(t), saved = os.date('%Y-%m-%d %H:%M'), items = out }, false)
+  log('I', TAG, ('dress cache: saved %d objects for %s/%s'):format(#out, tostring(ev), tostring(stg)))
+  return true
 end
 
 -- Simulación de un tramo (sin juego para la geometría, sin crear objetos): cuántos objetos de cada clase lleva, con la

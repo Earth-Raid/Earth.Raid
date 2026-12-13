@@ -217,6 +217,7 @@ local function hideUpdate(dt)
 end
 
 -- withLoad: al salir del TC0, como el juego, con una pequeña carga (setupTrafficWaitForUi) y el tráfico aparece lejos
+M.LIAISON_TRAFFIC_N = 6
 function M.trafficBack(withLoad)
   wantExcl = false
   M.trafficShow()
@@ -226,6 +227,12 @@ function M.trafficBack(withLoad)
   end
   local n = trafficWas or svcN
   trafficWas, svcN = nil, nil
+  -- (13-dic, el usuario: «en los enlaces activa el tráfico») si no había tráfico antes, se crea el del ajuste del juego
+  -- (trafficAmount; 0 = automático) o LIAISON_TRAFFIC_N. Solo con el ajuste nativo de tráfico en enlaces. MARK:liaison-traffic
+  if not n then
+    local okA, amt = pcall(function() return tonumber(rawget(_G, 'settings').getValue('trafficAmount')) end)
+    n = (okA and amt and amt > 0) and amt or M.LIAISON_TRAFFIC_N
+  end
   local tr = rawget(_G, 'gameplay_traffic')
   if not (n and tr) then return end
   if withLoad and tr.setupTrafficWaitForUi then
@@ -311,6 +318,7 @@ end
 local function cleanupProps(keepTraffic, recycle)
   pcall(pathgen.clear)
   pcall(function() require('earthRaid/userlayout').capture() end)   -- MARK:user-capture
+  pcall(function() local L = M.last if L and L.t then dressing.cacheSave(L.eventId, L.stageId, L.t) end end)   -- MARK:dress-cache
   pcall(function() require('earthRaid/dressing').removeGuard() end)
   pcall(function() require('earthRaid/userlayout').clear() end)
   pcall(bridges.clear)
@@ -1407,6 +1415,7 @@ function M.start(ev, st, info)
   -- (12-dic) el montaje del usuario ANTES que el automático: así sus guardias (lo que quitó o movió, sus piezas) valen
   -- también para la salida, que se monta al momento. MARK:user-layout
   pcall(function() require('earthRaid/userlayout').build(t, st, S.eventId, S.stageId) end)
+  pcall(dressing.cacheLoad, S.eventId, S.stageId, t)   -- MARK:dress-cache
   local okB, startObj = pcall(dressing.build, t, opt.arrows and S.notes or {}, opt.cautions and hazards or {}, splitAt,
     { circuit = S.circuitMode == true, ambience = opt.ambience, sounds = opt.sounds, closures = opt.closures, finishLater = finishLater, startLater = startLater,
       surface = S.surface,
@@ -2159,6 +2168,19 @@ function M.update(dtSim, dtReal)
   -- (26-nov) el parque de asistencia y el TC0 del rally (sin tramo en marcha) también: en Sierra Morena el box se montaba
   -- con el terreno aún sin afinar (z = 72 m con el suelo a 101 m) y quedaba enterrado. Solo la altura, sin mover nada de sitio
   elseif props.count() > 0 then reground(dtReal or dtSim or 0, true) end
+  -- (12-dic, el usuario: «no podemos permitirnos que los objetos vayan apareciendo a la vista del jugador, o que aparezcan
+  -- tarde, o ni eso») en marcha se montaba UN trabajo cada 0,25 s (4 por segundo): a 100 km/h no daba abasto. Ahora, en
+  -- marcha, trabajos en CADA fotograma con presupuesto de tiempo (dressing.JOB_BUDGET_MS): mucho más ritmo sin tirones.
+  -- MARK:jobs-every-frame
+  if S and not M.jobsHeld and S.phase == 'running' and dressing.pendingJobs() > 0 then
+    local a = api()
+    local plat, plon
+    if a and a.position then plat, plon = a.position() end
+    if plat then
+      local okJ, nJ = pcall(dressing.runJobsNear, plat, plon, nil, S.along)
+      if okJ and nJ then S.jobsRan = (S.jobsRan or 0) + nJ end
+    end
+  end
   if S and not M.jobsHeld and dressing.pendingJobs() > 0 then
     S.dressT = (S.dressT or 0) + (dtReal or dtSim or 0)
     if S.dressT >= M.DRESS_S then
@@ -2166,7 +2188,8 @@ function M.update(dtSim, dtReal)
       local a = api()
       local plat, plon
       if a and a.position then plat, plon = a.position() end
-      local n = plat and dressing.runJobsNear(plat, plon, require('earthRaid/loader').active() and 4 or ((S.phase == 'running') and 1 or 2), (S.phase == 'running') and S.along or nil) or 0
+      local n = (plat and S.phase ~= 'running') and dressing.runJobsNear(plat, plon, require('earthRaid/loader').active() and 4 or 2, nil) or 0
+      n, S.jobsRan = n + (S.jobsRan or 0), 0   -- (lo montado en marcha, fotograma a fotograma)
       -- el repuesto de esta zona que no se ha reutilizado, fuera (ya está montada)
       if plat and props.spareCount() > 0 and dressing.pendingJobsNear(plat, plon) == 0 then
         local k = math.cos(math.rad(plat))

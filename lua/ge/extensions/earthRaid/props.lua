@@ -295,7 +295,7 @@ local function apply(it)
         local zc = math.max((z1 + z2) / 2, z - 0.05)
         local q = quatFromDir(P, up:normalized())
         it.obj:setPosRot(x, y, zc + (it.dz or 0), q.x, q.y, q.z, q.w)
-        it.qx, it.qy, it.qz, it.qw = q.x, q.y, q.z, q.w   -- (12-dic) giro con el que quedó, para userlayout.capture
+        pcall(function() local c1 = it.obj:getTransform():getColumn(1) it.c1x, it.c1y = c1.x, c1.y end)   -- (12-dic) giro real con el que quedó, para userlayout.capture
         return true
       end
     end
@@ -311,14 +311,14 @@ local function apply(it)
         if zc < z - 0.05 then zc = z - 0.05 end
         local q = quatFromDir(vec3(ux * 2 * h, uy * 2 * h, z2 - z1):normalized(), vec3(0, 0, 1))
         it.obj:setPosRot(x, y, zc + (it.dz or 0), q.x, q.y, q.z, q.w)
-        it.qx, it.qy, it.qz, it.qw = q.x, q.y, q.z, q.w   -- (12-dic) giro con el que quedó, para userlayout.capture
+        pcall(function() local c1 = it.obj:getTransform():getColumn(1) it.c1x, it.c1y = c1.x, c1.y end)   -- (12-dic) giro real con el que quedó, para userlayout.capture
         return true
       end
     end
   end
   local q = quatFromDir(vec3(fx, fy, 0), vec3(0, 0, 1))
   it.obj:setPosRot(x, y, z + (it.dz or 0), q.x, q.y, q.z, q.w)
-  it.qx, it.qy, it.qz, it.qw = q.x, q.y, q.z, q.w   -- (12-dic) giro con el que quedó, para userlayout.capture
+  pcall(function() local c1 = it.obj:getTransform():getColumn(1) it.c1x, it.c1y = c1.x, c1.y end)   -- (12-dic) giro real con el que quedó, para userlayout.capture
   return true
 end
 
@@ -713,13 +713,14 @@ function M.add(kind, lat, lon, dx, dy, yaw, opts)
   if M.userGuard and not (opts and opts.user) and M.userGuard(kind, lat, lon) then return nil end
   -- (12-dic) la guardia del tramo (dressing pone M.trackGuard): nada que delimite sobre el trazado, y mallas sin
   -- paralelas ni de más. MARK:track-guard
-  if M.trackGuard and not (opts and opts.user) then
+  if M.trackGuard and not (opts and (opts.user or opts.cached)) then
     local okG, bad = pcall(M.trackGuard, kind, lat, lon, dx, dy, yaw, opts)
     if okG and bad then M.guarded = (M.guarded or 0) + 1 return nil end
   end
   local shape, prefab, snd = M.SHAPES[kind], M.PREFABS[kind], M.SOUNDS[kind]
   if not (shape or prefab or snd or kind == 'lamp') then return nil end
   local it = { kind = kind, lat = lat, lon = lon, dx = dx, dy = dy, yaw = yaw or 180, dz = opts and opts.dz, opts = opts, park = M.group == 'park' or nil }
+  if M.tagJob then it.cacheTag = true end   -- lo coloca un trabajo de decoración del montaje (dressing MARK:dress-cache)
   if stray(kind, lat, lon, opts) then
     it.dead = true
     M.strays = M.strays + 1

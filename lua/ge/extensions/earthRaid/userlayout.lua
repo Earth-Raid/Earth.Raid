@@ -415,7 +415,7 @@ function M.capture()
   local a = api()
   if not (L and L.eventId and L.stageId and a) then return 0 end
   local phys = package.loaded['earthRaid/phys']
-  local moved, removed = {}, {}
+  local moved, removed, checked = {}, {}, 0
   for _, it in ipairs(props.all()) do
     if it.lat and it.obj and not it.dead and not it.capturedGone and not M.CAPTURE_SKIP[it.kind] and not tostring(it.kind):find('^snd') then
       local nm
@@ -423,6 +423,7 @@ function M.capture()
       local ob = nm and scenetree.findObject(nm)
       local live = phys and phys.liveOf and phys.liveOf(it)
       local veh = live and live.vid and be:getObjectByID(live.vid)
+      checked = checked + 1
       if not ob and not veh then
         removed[#removed + 1] = { kind = it.kind, pos = { r7(it.lat), r7(it.lon) } }
         it.capturedGone = true   -- (se guarda una vez: al cerrar el editor y al cerrar el tramo)
@@ -443,7 +444,8 @@ function M.capture()
         -- (12-dic) el giro real con el que se colocó (las barreras inclinadas a la pendiente no tienen su Y donde dice
         -- rotDir: salían 280 barreras «movidas» sin que el usuario las tocara)
         if it.capYx then ex, ey = it.capYx, it.capYy
-        elseif it.qw then
+        elseif it.c1x then ex, ey = it.c1x, it.c1y
+        elseif false then
           local qx, qy, qz, qw = it.qx, it.qy, it.qz, it.qw
           local tx, ty, tz = 2 * (qy * 0 - qz * 1), 2 * (qz * 0 - qx * 0), 2 * (qx * 1 - qy * 0)
           ex = 0 + qw * tx + (qy * tz - qz * ty)
@@ -475,6 +477,12 @@ function M.capture()
     end
   end
   if #moved == 0 and #removed == 0 then return 0 end
+  -- (12-dic) válvula: si casi todo sale «movido», es un fallo de la comparación, no del usuario (se vio con todo el
+  -- tramo «movido»): no se guarda nada
+  if #moved > 20 and #moved > 0.4 * math.max(1, checked) then
+    log('W', TAG, ('user edits NOT saved: %d of %d objects look moved (comparison fault)'):format(#moved, checked))
+    return 0
+  end
   local f = capFile(L.eventId, L.stageId)
   local old = jsonReadFile(f) or {}
   local out = { props = old.props or {}, removed = old.removed or {} }

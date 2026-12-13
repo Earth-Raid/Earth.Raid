@@ -1716,6 +1716,7 @@ M.GRAPH_STABLE_S = 3
 M.BUILD_NEAR_M = 300
 local graphN, graphAge = -1, 0
 M.SWEEP_S = 2
+M.SWEEP_ITEMS_MAX = 80
 local sweepT = 0
 -- NORMA (22-nov, el usuario: "el tema de árboles en la carretera ... hay que limpiar la calzada a toda costa"): el despeje de
 -- arriba solo cubre los caminos que generamos. Esto limpia también las CARRETERAS REALES del grafo delante del coche: todo
@@ -1777,7 +1778,9 @@ function M.roadSweep(cx, cy, cz)
       for _, it in ipairs(items) do
         local okP, ip = pcall(it.getPosition, it)
         local key = okP and ip and (math.floor(ip.x * 2) * 131072 + math.floor(ip.y * 2)) or nil
-        if key and not swept[key] then
+        -- (12-dic, rendimiento: 5 tirones en pathgen.update en el TSN SS5) como mucho SWEEP_ITEMS_MAX objetos nuevos por
+        -- barrido; los demás, en el siguiente (cada SWEEP_S). MARK:sweep-budget
+        if key and not swept[key] and seen < M.SWEEP_ITEMS_MAX then
           seen = seen + 1
           local n1, n2, d = map.findClosestRoad(vec3(ip.x, ip.y, ip.z))
           -- (solo se da por mirado con carretera conocida cerca: sin grafo cargado se vuelve a mirar después)
@@ -1856,8 +1859,45 @@ local function guardMaterials(tb, along, dt)
   end
 end
 
+-- (12-dic, el usuario: «el generador de caminos lo vamos a desactivar donde no genere caminos; si el auditor lo detecta y
+-- determina, se activa; si no, se evita, para no quitar objetos innecesariamente y optimizar el rendimiento»). Solo
+-- trabaja en los tramos marcados: la lista del mod (earthRaid/pathgen_stages.json, revisada) y la que escribe el auditor
+-- cuando decide que un tramo se conduce por camino generado (settings/earthRaid/pathgen_stages.json). En el resto no
+-- clasifica, no construye y no barre la calzada. MARK:pathgen-only-marked
+M.LIST_MOD, M.LIST_AUDIT = '/earthRaid/pathgen_stages.json', '/settings/earthRaid/pathgen_stages.json'
+local activeFor, activeOn = nil, false
+function M.marked(ev, stg)
+  if not (ev and stg) then return false end
+  local key = tostring(ev) .. '/' .. tostring(stg)
+  for _, f in ipairs({ M.LIST_MOD, M.LIST_AUDIT }) do
+    local j = jsonReadFile(f)
+    local list = type(j) == 'table' and (j.stages or j) or {}
+    for _, k in ipairs(list) do if k == key then return true end end
+    if type(list) == 'table' and list[key] == true then return true end
+  end
+  return false
+end
+-- el auditor lo apunta (o lo quita) según lo que mide
+function M.setMarked(ev, stg, on)
+  if not (ev and stg) then return end
+  local key = tostring(ev) .. '/' .. tostring(stg)
+  local j = jsonReadFile(M.LIST_AUDIT) or {}
+  local list, out, had = j.stages or {}, {}, false
+  for _, k in ipairs(list) do if k == key then had = true if on then out[#out + 1] = k end else out[#out + 1] = k end end
+  if on and not had then out[#out + 1] = key end
+  jsonWriteFile(M.LIST_AUDIT, { stages = out }, true)
+  activeFor = nil
+end
 function M.update(t, along, dt)
   if not M.enabled or not t then return end
+  if activeFor ~= t then
+    activeFor = t
+    local stg = package.loaded['earthRaid/stage']
+    local st = stg and stg.state and stg.state()
+    activeOn = M.FORCE == true or (st ~= nil and M.marked(st.eventId, st.stageId))
+    log('I', TAG, 'pathgen ' .. (activeOn and 'ON' or 'off') .. ' for ' .. tostring(st and st.eventId) .. '/' .. tostring(st and st.stageId))
+  end
+  if not activeOn then return end
   if T == t then
     local tb0 = terrain()
     local anyEdit = alpha.TERRAIN_EDIT
@@ -1875,8 +1915,12 @@ function M.update(t, along, dt)
   -- NORMA (22-nov; probado: salía un "camino generado" falso de 0 a 104 m encima de una carretera del grafo, porque al
   -- aparecer el grafo de Earth aún estaba a medio cargar): no se clasifica ni se construye nada hasta que el grafo lleva
   -- GRAPH_STABLE_S segundos sin cambiar, y antes de construir un camino se vuelve a comprobar que sigue sin carretera.
-  local nodes = 0
-  for _ in pairs(map.getMap().nodes or {}) do nodes = nodes + 1 end
+  -- (12-dic, rendimiento) contar todos los nodos del grafo cada segundo era caro: con el grafo ya estable, cada 5 s
+  local nodes = graphN or 0
+  if (graphAge or 0) < M.GRAPH_STABLE_S or (graphAge % 5) == 0 then
+    nodes = 0
+    for _ in pairs(map.getMap().nodes or {}) do nodes = nodes + 1 end
+  end
   if nodes ~= graphN then graphN = nodes graphAge = 0 else graphAge = graphAge + 1 end
   if nodes == 0 or graphAge < M.GRAPH_STABLE_S then return end
   classify(t, tb, along, cp.x, cp.y)

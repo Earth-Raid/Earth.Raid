@@ -1,0 +1,12 @@
+{
+  "_doc": "Tramos donde trabaja el generador de caminos (pathgen): solo los que van por zonas sin carretera del juego (hielo, río helado, llano sin camino). El auditor añade o quita los suyos en settings/earthRaid/pathgen_stages.json. MARK:pathgen-only-marked",
+  "stages": [
+    "imp-rally-sweden-2027/shakedown-umea-city",
+    "imp-rally-sweden-2027/ss02",
+    "imp-rallye-monte-carlo-2026/ss04",
+    "imp-wrc-eko-acropolis-rally-greece/ss07",
+    "imp-wrc-eko-acropolis-rally-greece/ss12",
+    "imp-wrc-eko-acropolis-rally-greece/ss14",
+    "imp-wrc-eko-acropolis-rally-greece/ss15"
+  ]
+}
