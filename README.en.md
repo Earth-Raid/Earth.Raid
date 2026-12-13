@@ -27,9 +27,9 @@
 
 </div>
 
-![Earth.Raid: real rallies all over the world](docs/img/hero.jpg)
+![Earth.Raid: real rallies, worldwide](docs/img/hero-en.jpg)
 
-> **In one sentence:** Earth.Raid turns BeamNG.drive into a real rally. Pick a real event (Sweden, the Canary Islands, Córdoba…), the game takes you to the start and you drive **the same stages, on the same roads**, with start lights, a co-driver, time controls, a service park and an online leaderboard.
+> **In one sentence:** Earth.Raid turns BeamNG.drive into a real rally. Pick a real event (Monte-Carlo, Sweden, Finland, the Canary Islands…), the game takes you to the start and you drive **the same stages, on the same roads**, with start lights, a co-driver, time controls, a service park and an online leaderboard.
 
 <div align="center">
 
@@ -145,6 +145,9 @@ They come inside the mod. With [Online](#-online-made-simple) you can download m
 | Rally | Country | Surface | Stages |
 |---|:---:|---|:---:|
 | Rally Sweden 2027 (WRC) | 🇸🇪 | ❄️ Snow and ice | 9 + shakedown |
+| Rallye Monte-Carlo 2026 (WRC) | 🇲🇨 | 🛣️ Asphalt and ❄️ snow | 10 + shakedown |
+| Secto Rally Finland 2026 (WRC) | 🇫🇮 | 🟫 Gravel | 9 + shakedown |
+| EKO Acropolis Rally Greece 2026 (WRC) | 🇬🇷 | 🟫 Gravel | 12 + shakedown |
 | Rally Islas Canarias – Rally of Spain (WRC) | 🇪🇸 | 🛣️ Asphalt | 9 |
 | 43 Rally Sierra Morena 2026 (ERC) | 🇪🇸 | 🛣️ Asphalt | 7 |
 | 17º Rally de Asturias Histórico – Carlos Sainz Tribute | 🇪🇸 | 🛣️ Asphalt | 6 |
@@ -152,15 +155,17 @@ They come inside the mod. With [Online](#-online-made-simple) you can download m
 | Trans Sierra Nevada | 🇪🇸 | 🟫 Gravel | 6 sectors |
 | Rally de Ourense | 🇪🇸 | 🛣️ Asphalt | test |
 
+In the Acropolis, three stages carry an **"Under construction"** warning: the BeamNG.Earth map is missing part of the road. You can still drive them, at your own risk.
+
 ---
 
 ## 🚙 The Earth.Raid car
 
 A Hirochi Sunburst from the game with the Earth.Raid livery, **your flag and nickname on the door**, your race number on the plates and tires for each surface. It is in the vehicle selector and in the setup assistant. Change the stickers with the **Stickers** button in the menu.
 
-| Asphalt | Gravel | Winter | Snow (studs) | Ice |
-|:---:|:---:|:---:|:---:|:---:|
-| ![Asphalt](vehicles/sunburst2/earthraid_asfalto.jpg) | ![Gravel](vehicles/sunburst2/earthraid_tierra.jpg) | ![Winter](vehicles/sunburst2/earthraid_invierno.jpg) | ![Snow](vehicles/sunburst2/earthraid_nieve.jpg) | ![Ice](vehicles/sunburst2/earthraid_hielo.jpg) |
+| Asphalt | Gravel | Winter | Snow (studs) |
+|:---:|:---:|:---:|:---:|
+| ![Asphalt](vehicles/sunburst2/earthraid_asfalto.jpg) | ![Gravel](vehicles/sunburst2/earthraid_tierra.jpg) | ![Winter](vehicles/sunburst2/earthraid_invierno.jpg) | ![Snow](vehicles/sunburst2/earthraid_nieve.jpg) |
 
 ---
 
