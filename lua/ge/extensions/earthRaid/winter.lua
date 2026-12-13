@@ -736,6 +736,10 @@ function M.hold(on) held = on == true end
 function M.held() return held end
 
 function M.disable(force)
+  if M.swFrozenWater then   -- MARK:snow-anywhere-ice-check
+    M.swFrozenWater = nil
+    pcall(function() local sw = rawget(_G, 'snowWeather_core') if sw and sw.setOption then sw.setOption('frozenWater', true) end end)
+  end
   if not M.wxHeld then pcall(wxRestore) end
   M.earthRoad(M.wxHeld and 'dry' or nil)   -- MARK:earth-road
   pcall(ice.clear)
@@ -877,6 +881,19 @@ function M.forStage(isSnow, opts)
     if saved and not held then M.disable() end
     M.wxHeld = false
     M.yieldOn = wxApply(M.WX_DRY, opts, true) == true
+    -- (13-dic, medido en la repetición del shakedown de Umeå: 17 parones de 0,6-1,6 s en 150 s, todos en la comprobación
+    -- de agua helada de Snow Anywhere, que repasa el agua cada vez que BeamNG.Earth carga zona; sin ella, 0 parones y de
+    -- 28,8 a 36,5 fps) el hielo de los ríos ya lo pone Earth.Raid (losa con colisión): durante el tramo se apaga su
+    -- opción «agua helada» (su ajuste público) y al terminar se le devuelve. MARK:snow-anywhere-ice-check
+    pcall(function()
+      local sw = rawget(_G, 'snowWeather_core')
+      local st = sw and sw.getState and sw.getState()
+      if st and st.frozenWater ~= false and sw.setOption then
+        M.swFrozenWater = true
+        sw.setOption('frozenWater', false)
+        log('I', TAG, 'Snow Anywhere: frozen water off for the stage (own river ice)')
+      end
+    end)
     log('I', TAG, 'snow stage: external snow mod (Snow Anywhere) on, own winter and BeamNG.Earth snow off')
     return
   end
