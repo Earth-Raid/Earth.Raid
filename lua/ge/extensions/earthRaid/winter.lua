@@ -582,6 +582,22 @@ function M.update(dt)
       local st = wl and wl.status and wl.status()
       local mode = st and st.state and st.state.mode
       if wl and mode ~= M.EARTH_SNOW then pcall(wl.request, M.EARTH_SNOW) log('I', TAG, 'earth snow look: again (' .. tostring(mode) .. ')') end
+      -- (13-dic, auditoría Suecia SS4: tras saltar de zona Earth volvió a 'real' y el suelo quedó marrón, con el blanco del
+      -- mod ya quitado) mientras Earth no confirme su nieve, vuelve el blanco del mod. MARK:earth-snow-fallback-back
+      if wl and mode ~= M.EARTH_SNOW and not saved.ownWhite and FS:fileExists(M.TEXTURE) then
+        saved.ownWhite = true
+        for n in pairs(saved.mats) do
+          local m = scenetree.findObject(n)
+          if m then
+            m.baseColorDetailTex = M.TEXTURE
+            local ds = (n == 'bngEarthGroundMud') and M.BANK_DETAIL or M.DETAIL_STRENGTH
+            m.baseColorDetailStrength = Point2F(ds[1], ds[2])
+          end
+        end
+        local tb = terrain()
+        if tb then pcall(refresh, tb) end
+        log('I', TAG, 'earth snow look lost: own white ground back')
+      end
       -- Earth ya tiene su nieve: fuera el blanco uniforme del mod (MARK:earth-snow-fallback)
       if wl and mode == M.EARTH_SNOW and saved.ownWhite then
         saved.ownWhite = false
