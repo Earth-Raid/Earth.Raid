@@ -175,6 +175,7 @@ M.MAX_SLOPE = 0.08       -- pendiente máxima del tablero
 M.STEP_WARN = 0.25       -- escalón en un extremo a partir del que se avisa (registro e informe del auditor)
 M.RECHECK_S = 2          -- cada cuánto se vuelve a medir el relieve
 M.MOVE_TOL = 0.05        -- diferencia de altura a partir de la que se recoloca el tablero
+M.FINE_DIST = 350        -- (13-dic) medido con el coche a menos de esto, el tablero ya no se mueve más. MARK:deck-lock
 M.MOVE_MIN_DIST = 40     -- nunca se recoloca con el coche más cerca de esto (los objetos no se mueven a la vista)
 
 local function deckLine(b)
@@ -251,9 +252,38 @@ local function corridor(b)
   b.corridor = true
   local ux, uy = b.dir.x * sgn, b.dir.y * sgn
   local ex, ey = b.c.x + ux * M.LEN / 2, b.c.y + uy * M.LEN / 2
+  -- (13-dic, el usuario: «en la entrada al puente hay una valla por la que he pasado por medio») el pasillo iba recto
+  -- por la prolongación del tablero, y el camino llega en curva: ahora sigue el trazado hacia atrás (enganchado al
+  -- extremo del tablero en los primeros 25 m). MARK:bridge-entry-corridor
+  local eAl, e0x, e0y
+  if t then
+    pcall(function()
+      local la, lo = a.toGeo(ex, ey, 0)
+      local lx, ly = geo.toLocal(t, la, lo)
+      eAl = geo.project(t, lx, ly, 1, 0, #t.pts)
+      local cx, cy = geo.at(t, eAl)
+      local la2, lo2 = geo.toGeo(t, cx, cy)
+      e0x, e0y = a.toGame(la2, lo2, 0)
+    end)
+  end
+  local bx, by = ux, uy
   local n = 0
   for s = C.step / 2 + 1, C.max, C.step do
-    local px, py = ex + ux * s, ey + uy * s
+    local px, py = ex + bx * s, ey + by * s
+    ux, uy = bx, by
+    if eAl and e0x and eAl - s > 5 then
+      pcall(function()
+        local cx, cy = geo.at(t, eAl - s)
+        local la2, lo2 = geo.toGeo(t, cx, cy)
+        local gx, gy = a.toGame(la2, lo2, 0)
+        local tx, ty = geo.dirAt(t, eAl - s)
+        if gx and tx then
+          local w = math.max(0, 1 - s / 25)
+          px, py = gx + (ex - e0x) * w, gy + (ey - e0y) * w
+          ux, uy = -tx, -ty
+        end
+      end)
+    end
     local z = core_terrain.getTerrainHeight(vec3(px, py, 0)) or 0
     local okR, _, _, d = pcall(map.findClosestRoad, vec3(px, py, z))
     if okR and d and d < C.roadM and s > C.step then break end   -- ya en la carretera anterior
@@ -305,14 +335,25 @@ end
 local function recheck(b)
   local d = deckLine(b)
   if not d or not b.deck then return false end
-  if math.abs(d.zA - b.deck.zA) <= M.MOVE_TOL and math.abs(d.zB - b.deck.zB) <= M.MOVE_TOL then return false end
+  -- (13-dic, «resalto en la salida del puente») el tablero se movió cuatro veces en una pasada: de lejos el relieve es el
+  -- de baja resolución y da otras alturas, y el camino generado se enrasa con el tablero que había al hacerlo. Una vez
+  -- medido con el coche a menos de FINE_DIST, se queda donde está. MARK:deck-lock
+  if b.locked then return false end
   local v = be and be:getPlayerVehicle(0)
+  local dist
   if v then
     local p = v:getPosition()
-    if math.sqrt((p.x - b.c.x) ^ 2 + (p.y - b.c.y) ^ 2) < M.MOVE_MIN_DIST then b.pending = true return false end
+    dist = math.sqrt((p.x - b.c.x) ^ 2 + (p.y - b.c.y) ^ 2)
   end
+  local fine = dist and dist <= M.FINE_DIST
+  if math.abs(d.zA - b.deck.zA) <= M.MOVE_TOL and math.abs(d.zB - b.deck.zB) <= M.MOVE_TOL then
+    if fine then b.locked = true end
+    return false
+  end
+  if dist and dist < M.MOVE_MIN_DIST then b.pending = true return false end
   local ok = pcall(function() b.obj:setTransform(deckTransform(b, d)) end)
   if not ok then return false end
+  if fine then b.locked = true end
   log('I', TAG, ('wooden bridge %d: ground changed, deck moved %.2f -> %.2f (was %.2f -> %.2f)'):format(b.i, d.zA, d.zB, b.deck.zA, b.deck.zB))
   b.deck, b.z, b.pending = d, (d.zA + d.zB) / 2, false
   b.checked = {}   -- (con otra altura, las mallas de Earth se vuelven a mirar)

@@ -42,6 +42,14 @@ M.SMOOTH_M = 8            -- ventana (a cada lado) del suavizado del perfil
 M.DIP_M = 1.5             -- el terreno esto por debajo de las dos orillas: vaguada
 M.RAMP_SLOPE = 0.10       -- pendiente máxima de la rampa que une el terreno con el suelo de un puente
 M.RAMP_MAX_M = 60
+-- (13-dic, el usuario, puente del shakedown: «en la salida del puente se ha quedado un resalto que hace que el coche
+-- vuele») la rampa salía del tablero directamente al 10 %: un quiebro. Ahora la pendiente cambia como mucho RAMP_EASE por
+-- metro desde la del tablero (0,006/m: a 140 km/h no despega). MARK:bridge-ramp-ease
+M.RAMP_EASE = 0.006
+-- (13-dic, «he reventado las ruedas en el hielo, creo que con un escalón»: la bajada de la orilla al hielo, 2,5 m al 16 %
+-- con el canto arriba y el quiebro abajo, quedaba sin tocar porque el terreno solo se remodela en huecos con puente) los
+-- huecos de camino que tocan hielo a la vista también se remodelan. MARK:ice-shore-edit
+M.EDIT_ICE_GAPS = true
 M.LEAD_M = 40
 M.BLEND_MAX_M = 8
 -- (27-nov, el usuario, puente del shakedown: «el camino integrado con el terreno; rellenar el terreno suavizándolo más ancho,
@@ -751,14 +759,19 @@ local function profile(S, sec)
   local maxStep = M.RAMP_SLOPE * M.STEP_M
   local function ramp(e, dir)
     local prev = S[e].deck - 0.03
+    local inner = S[e - dir]
+    local dPrev = (inner and inner.bridge and inner.deck) and (S[e].deck - inner.deck) or 0   -- la pendiente del tablero
+    local acc = M.RAMP_EASE * M.STEP_M * M.STEP_M
     local k = e + dir
     local n = 0
     local edge = math.floor(M.OVERLAP_M / M.STEP_M)
     while k > edge and k <= N - edge and not S[k].bridge and n < math.floor(M.RAMP_MAX_M / M.STEP_M) do
-      local h = S[k].H
-      if math.abs(h - prev) <= maxStep then break end
-      h = prev + math.max(-maxStep, math.min(maxStep, h - prev))
-      S[k].H, prev = h, h
+      local want = S[k].H - prev
+      if math.abs(want - dPrev) <= acc and math.abs(want) <= maxStep then break end
+      local st = math.max(dPrev - acc, math.min(dPrev + acc, want))
+      st = math.max(-maxStep, math.min(maxStep, st))
+      local h = prev + st
+      S[k].H, prev, dPrev = h, h, st
       k, n = k + dir, n + 1
     end
   end
@@ -1401,7 +1414,17 @@ local function build(t, tb, sec)
     for _, o in ipairs(sections) do
       if o ~= sec and o.edit and (math.abs(o.to - sec.from) < 1 or math.abs(o.from - sec.to) < 1) then joined = true break end
     end
-    sec.edit = alpha.TERRAIN_EDIT or (M.EDIT_BRIDGE_GAPS and (hasB or joined)) or false
+    local hasIce = false
+    if M.EDIT_ICE_GAPS then
+      local iceM = package.loaded['earthRaid/ice']
+      if iceM and iceM.topAt then
+        for _, p in ipairs(S) do
+          local zt = iceM.topAt(p.x, p.y)
+          if zt and p.th and p.th <= zt + 0.3 then hasIce = true break end
+        end
+      end
+    end
+    sec.edit = alpha.TERRAIN_EDIT or (M.EDIT_BRIDGE_GAPS and (hasB or joined)) or hasIce or false
     sec.wide = (not alpha.TERRAIN_EDIT) and sec.edit or false
   end
   profile(S, sec)

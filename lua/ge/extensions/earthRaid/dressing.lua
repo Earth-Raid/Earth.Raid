@@ -2752,7 +2752,7 @@ end
 -- (BeamNG.Earth carga el grafo de carreteras por zonas: stage.lua lo vuelve a llamar en marcha con la ventana por
 -- delante del coche; lo ya cortado se recuerda en `doneKeys` hasta el siguiente tramo)
 local doneKeys, tapeCount = {}, 0
-function M.resetClosures() doneKeys, tapeCount = {}, 0 M.transDone = {} M.lastFencedEnd = nil M.medicQueue = nil M.corridorDone = {} M.brakeDone = {} M.fenceGrid = {} M.escapeSpots = {} props.warmIdx = 1 if M.fenceMemoReset then M.fenceMemoReset() end end
+function M.resetClosures() doneKeys, tapeCount = {}, 0 M.transDone = {} M.transZones = {} M.lastFencedEnd = nil M.medicQueue = nil M.corridorDone = {} M.brakeDone = {} M.fenceGrid = {} M.escapeSpots = {} props.warmIdx = 1 if M.fenceMemoReset then M.fenceMemoReset() end end
 -- Calles que salen de un nodo contando como uno solo los nodos a menos de 3 m (cruces partidos): { nombre = true }, y el
 -- nombre canónico del grupo (el menor)
 local function farNb(name)
@@ -2851,6 +2851,32 @@ M.TRANS_STEP_M, M.TRANS_CHUNK_M = 4, 100
 M.TRANS_BALES_AHEAD_M = 10
 M.TRANS_MESH_M = 30
 M.transDone = {}
+-- (13-dic, el usuario, shakedown de Umeå: «al salir del camino que generamos y enlazar con la carretera hay vallas en
+-- mitad del cruce y deben estar en las escapatorias de las curvas») en el cruce de una transición (de TRANS_BACK_M antes
+-- a TRANS_FWD_M después) ninguna malla, barrera, paca ni bidón a menos de TRANS_CLEAR_M del eje; lo ya puesto ahí se
+-- quita, y al entrar en una carretera se pone una malla de frente, al otro lado de ella. MARK:trans-clear
+M.TRANS_CLEAR_M, M.TRANS_BACK_M, M.TRANS_FWD_M = 6.5, 25, 20
+M.TRANS_WIDE = { meshBarricade = true, plasticBarrier = true, plasticBarrierW = true, hayBale = true, hayBale2 = true, barrel = true }
+M.transZones = {}
+function M.inTransZone(al)
+  for _, z in ipairs(M.transZones) do if al >= z[1] and al <= z[2] then return true end end
+  return false
+end
+function M.addTransZone(t, al)
+  M.transZones[#M.transZones + 1] = { al - M.TRANS_BACK_M, al + M.TRANS_FWD_M }
+  local n = 0
+  for _, it in ipairs(props.all()) do
+    if M.TRANS_WIDE[it.kind] and it.lat and not it.dead and not it.hidden and not it.userFixed and not it.userLayout and not it.escape then
+      local lx, ly = geo.toLocal(t, it.lat, it.lon)
+      local okP, al2, lat2 = pcall(geo.project, t, lx, ly, 1, 0, #t.pts)
+      if okP and al2 and lat2 and al2 >= al - M.TRANS_BACK_M and al2 <= al + M.TRANS_FWD_M and math.abs(lat2) < M.TRANS_CLEAR_M + 1.5 then
+        pcall(props.hide, it)
+        n = n + 1
+      end
+    end
+  end
+  if n > 0 then log('I', TAG, ('road transition at %.0f m: %d objects taken out of the junction'):format(al, n)) end
+end
 local function nearRoad(gx, gy)
   local z = core_terrain.getTerrainHeight(vec3(gx, gy, 0)) or 0
   local n1, n2, d = map.findClosestRoad(vec3(gx, gy, z))
@@ -2948,6 +2974,7 @@ function M.roadTransitions(t, from, to)
     if onPrev and offNext and not M.transDone['L' .. key] then
       -- el tramo DEJA la carretera (la de radio 2,2 o más: asfalto; un camino del grafo no se corta)
       M.transDone['L' .. key] = true
+      pcall(M.addTransZone, t, p1.al)   -- MARK:trans-clear
       local tdx, tdy = p1.x - p0.x, p1.y - p0.y
       local rx, ry = roadDir(p1.A, p1.B, tdx, tdy)
       if rx then
@@ -3005,6 +3032,25 @@ function M.roadTransitions(t, from, to)
       -- el tramo ENTRA en la carretera
       M.transDone['J' .. key] = true
       q = S[i + 1]
+      pcall(M.addTransZone, t, q.al)   -- MARK:trans-clear
+      -- la escapatoria: de frente según se llega, al otro lado de la carretera
+      pcall(function()
+        local pv = S[i - 2] or S[1]
+        local ax, ay = q.x - pv.x, q.y - pv.y
+        local aL = math.sqrt(ax * ax + ay * ay)
+        if aL < 1 then return end
+        ax, ay = ax / aL, ay / aL
+        for _, far in ipairs({ 3.5, 6.5, 9.5 }) do
+          local ex2, ey2 = q.x + ax * ((q.r or 3) + far), q.y + ay * ((q.r or 3) + far)
+          local d3, r3 = nearRoad(ex2, ey2)
+          if not d3 or d3 > (r3 or 3) + 1 then
+            local la5, lo5 = api().toGeo(ex2, ey2, 0)
+            local it = la5 and props.add('meshBarricade', la5, lo5, -ay, ax, 0, { noCollision = true, escape = true })
+            if it then it.closure, it.roadOk, it.escape = true, true, true made = made + 1 end
+            break
+          end
+        end
+      end)
       local da = math.max(0, q.al - 100)
       if place('danger', t, da, hwAt(t, da) + M.SIDE_PAD_M, 180) then made = made + 1 end
       pcall(M.brakeZone, t, q.al)
@@ -3095,7 +3141,9 @@ function M.installGuard(t)
       if la3 then
         local lx, ly = geo.toLocal(t, la3, lo3)
         local al, lat3 = M.fastProject(t, lx, ly)
-        if al and lat3 and al > 5 and al < t.total - 5 and math.abs(lat3) < math.min(hwAt(t, al), 2.2) + 0.3 then
+        local lim = math.min(hwAt(t, al or 0), 2.2) + 0.3
+        if al and M.TRANS_WIDE[kind] and not (opts and opts.escape) and M.inTransZone(al) then lim = M.TRANS_CLEAR_M end   -- MARK:trans-clear
+        if al and lat3 and al > 5 and al < t.total - 5 and math.abs(lat3) < lim then
           M.guardOnTrack = (M.guardOnTrack or 0) + 1
           return true
         end
