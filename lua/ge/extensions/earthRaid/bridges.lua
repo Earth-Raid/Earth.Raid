@@ -222,6 +222,53 @@ local function deckTransform(b, d)
   return m
 end
 
+-- (13-dic, el usuario: «las señales del puente han salido debajo de él; las quiero en la entrada, haciendo un pasillo
+-- desde la salida de la carretera anterior hacia la entrada del puente») dos filas de malla naranja, una a cada lado,
+-- desde la boca del tablero por la que llega el tramo hacia atrás, hasta la carretera de la que se sale (o `max` m),
+-- un poco más abiertas al empezar. Sin colisión, como las demás mallas. MARK:bridge-entry-corridor
+M.CORRIDOR = { on = true, max = 60, step = 11, side = 1.4, widen = 2.5, roadM = 3 }
+local function corridor(b)
+  local C = M.CORRIDOR
+  if not C.on or b.corridor then return end
+  local a = api()
+  if not (a and a.toGeo) then return end
+  local props, geo = require('earthRaid/props'), require('earthRaid/geo')
+  local stg = package.loaded['earthRaid/stage']
+  local st = stg and stg.state and stg.state()
+  local t = st and st.track
+  -- la entrada: el extremo del tablero con menos metros de tramo
+  local sgn = -1
+  if t then
+    local function alongOf(p)
+      local la, lo = a.toGeo(p.x, p.y, 0)
+      local lx, ly = geo.toLocal(t, la, lo)
+      return geo.project(t, lx, ly, 1, 0, #t.pts)
+    end
+    local okA, sa = pcall(alongOf, b.a)
+    local okB, sb = pcall(alongOf, b.b)
+    if okA and okB and sa and sb and sb < sa then sgn = 1 end
+  end
+  b.corridor = true
+  local ux, uy = b.dir.x * sgn, b.dir.y * sgn
+  local ex, ey = b.c.x + ux * M.LEN / 2, b.c.y + uy * M.LEN / 2
+  local n = 0
+  for s = C.step / 2 + 1, C.max, C.step do
+    local px, py = ex + ux * s, ey + uy * s
+    local z = core_terrain.getTerrainHeight(vec3(px, py, 0)) or 0
+    local okR, _, _, d = pcall(map.findClosestRoad, vec3(px, py, z))
+    if okR and d and d < C.roadM and s > C.step then break end   -- ya en la carretera anterior
+    local lat = M.CLEAR_HALF + C.side + C.widen * s / C.max
+    for _, sd in ipairs({ 1, -1 }) do
+      local la, lo = a.toGeo(px - uy * lat * sd, py + ux * lat * sd, z)
+      if la then
+        local it = props.add('meshBarricade', la, lo, ux, uy, 0, { noCollision = true })
+        if it then it.roadOk, it.edgeOk, it.bridgeCorridor = true, true, true n = n + 1 end
+      end
+    end
+  end
+  log('I', TAG, ('wooden bridge %d: entry corridor, %d orange nets'):format(b.i, n))
+end
+
 local function place(b)
   local d = deckLine(b)
   if not d then return false end   -- relieve aún sin cargar
@@ -244,6 +291,8 @@ local function place(b)
   objs[#objs + 1] = o
   b.obj, b.deck, b.z, b.placed = o, d, (d.zA + d.zB) / 2, true
   if M.RAMPS then pcall(ramps, b) end
+  local okC, errC = pcall(corridor, b)
+  if not okC then log('W', TAG, 'bridge corridor: ' .. tostring(errC)) end
   local warn = math.max(math.abs(d.stepA), math.abs(d.stepB)) > M.STEP_WARN
   log(warn and 'W' or 'I', TAG, ('wooden bridge %d: %.0f m between the banks, deck %.2f -> %.2f (slope %.1f%%, steps %.2f / %.2f m%s)')
     :format(b.i, b.span, d.zA, d.zB, d.slope * 100, d.stepA, d.stepB, warn and ', CHECK' or ''))

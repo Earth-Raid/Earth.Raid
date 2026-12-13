@@ -564,7 +564,9 @@ end
 function M.update(dt)
   pcall(M.skyGuard, dt)   -- MARK:sky-mie-absorb
   pcall(M.gripTick, dt)   -- MARK:rally-grip
-  if not saved then return end
+  -- (13-dic) cediendo la nieve a Snow Anywhere el hielo de los ríos sigue siendo el nuestro (la losa con colisión y sus
+  -- mallas): sin esto no había ni hielo ni vallas naranjas en el río helado. MARK:snow-anywhere-yield
+  if not saved then if M.yieldOn then pcall(ice.update, dt) end return end
   pcall(ice.update, dt)
   vegT = vegT + (dt or 0)
   if vegT >= M.VEG_CHECK_S then vegT = 0 snowVeg() end

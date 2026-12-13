@@ -26,6 +26,11 @@ M.RIVER_TOUCH_M = 80 -- un río cuenta si alguno de sus tramos pasa a menos de e
 M.FLAG_SHAPE = '/art/shapes/race/ut_race_mesh_barricade_.DAE'
 M.FLAG_LEN = 12
 M.FLAG_STEP, M.FLAG_SIDE = 14, 6.0
+-- (13-dic, el usuario, shakedown de Umeå) hacia la meta, embudo: en los últimos FUNNEL_M metros del tramo una malla por
+-- lado cada FUNNEL_STEP m, abierta FUNNEL_WIDE m más al empezar y cerrándose hasta FLAG_SIDE en la meta. Y nunca debajo
+-- de un puente de madera (salían en el río, bajo el tablero): el pasillo de entrada lo pone bridges.lua.
+-- MARK:ice-finish-funnel MARK:ice-no-flags-under-bridge
+M.FUNNEL_M, M.FUNNEL_STEP, M.FUNNEL_WIDE = 500, 50, 14
 M.RECHECK_S = 4
 M.KEEP_NEAR_M = 70   -- (10-dic) MARK:ice-keep-near-car
 -- (10-dic, segunda pasada del usuario: «me he caído al agua en la meta porque el hielo no estaba bien cargado») lejos
@@ -308,13 +313,26 @@ local function placeFlags()
       f.z = z
     end
   end
-  local acc, n = 0, 0
+  local br = package.loaded['earthRaid/bridges']
+  local function underBridge(x, y) return br and br.near and br.near(x, y, M.FLAG_LEN) ~= nil end
+  -- las que quedaron bajo un puente (puesto después que ellas), fuera
+  for i = #flags, 1, -1 do
+    local f = flags[i]
+    if underBridge(f.x, f.y) then pcall(function() f.o:delete() end) table.remove(flags, i) end
+  end
+  local total = 0
+  for k = 2, #road do total = total + math.sqrt((road[k][1] - road[k - 1][1]) ^ 2 + (road[k][2] - road[k - 1][2]) ^ 2) end
+  local acc, n, cum = 0, 0, 0
   for k = 2, #road do
     local a, b = road[k - 1], road[k]
     local dx, dy = b[1] - a[1], b[2] - a[2]
     local L = math.sqrt(dx * dx + dy * dy)
     acc = acc + L
-    if L > 0.1 and acc >= M.FLAG_STEP then
+    cum = cum + L
+    local rem = total - cum
+    local funnel = rem <= M.FUNNEL_M
+    local flagSide = funnel and (M.FLAG_SIDE + M.FUNNEL_WIDE * math.max(0, rem) / M.FUNNEL_M) or M.FLAG_SIDE
+    if L > 0.1 and acc >= (funnel and M.FUNNEL_STEP or M.FLAG_STEP) then
       acc = 0
       local key = math.floor(b[1] / 4) .. '_' .. math.floor(b[2] / 4)
       if not flagDone[key] then
@@ -331,10 +349,11 @@ local function placeFlags()
         if ml > 1 then ux, uy = mx / ml, my / ml end
         -- el centro de la malla, a mitad de esos 12 m
         local cxm, cym = b[1] - ux * M.FLAG_LEN / 2, b[2] - uy * M.FLAG_LEN / 2
-        local ok = true
+        local ok = not underBridge(cxm, cym)
         local tops = {}
         for _, sd in ipairs({ -1, 1 }) do
-          local x, y = cxm - uy * M.FLAG_SIDE * sd, cym + ux * M.FLAG_SIDE * sd
+          if not ok then break end
+          local x, y = cxm - uy * flagSide * sd, cym + ux * flagSide * sd
           -- ¿sobre una losa? (rayo contra lo estático, que el terreno no da la altura del hielo)
           local ti, tj = math.floor(x / M.TILE), math.floor(y / M.TILE)
           local slab = slabs[ti .. '_' .. tj]
