@@ -302,6 +302,8 @@ local function build()
 end
 
 -- banderines a los dos lados del trazado donde va sobre el hielo (cada FLAG_STEP m), a la altura de la losa
+-- (13-dic) declarado ANTES de placeFlags: estaba más abajo y placeFlags leía una global vacía (embudo medido al STOP)
+local finIdx   -- el punto de la lista donde está la meta (después va el camino al STOP). MARK:ice-finish-funnel
 local flags, flagDone = {}, {}
 local function placeFlags()
   if not road or #road < 2 then return end
@@ -439,7 +441,6 @@ local function cacheSave()
   if #list > 0 then pcall(jsonWriteFile, f, { slabs = list, saved = os.time() }, false) end
 end
 
-local finIdx   -- el punto de la lista donde está la meta (después va el camino al STOP). MARK:ice-finish-funnel
 function M.setRoad(pts, finI)
   road = pts
   finIdx = (pts and tonumber(finI)) or nil
