@@ -2798,6 +2798,8 @@ function M.onUpdate(dtReal, dtSim)
     if S.replay then
       if not stage.replayActive() then pcall(stage.replayBegin) end
       pcall(stage.replayTick, dtReal)
+      -- (13-dic) las cámaras de rodaje (dbg.cam) también en la repetición: se quedaban clavadas donde empezó. MARK:replay-rig-cam
+      pcall(function() local d = package.loaded['earthRaid/dbg'] if d and d.camTick then d.camTick(dtReal) end end)
       if not stage.replayActive() then pcall(stage.replayLook, true, dtReal) end   -- MARK:replay-look
       return
     elseif stage.replayActive() then
