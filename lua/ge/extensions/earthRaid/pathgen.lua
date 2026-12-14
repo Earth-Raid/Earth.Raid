@@ -1130,6 +1130,19 @@ end
 -- Despeje del bosque: lo que está a menos de CLEAR_M del eje se quita (árboles, postes…). NORMA (22-nov, el usuario): los
 -- bancos no se pierden: se recolocan a BENCH_OUT_M del borde del camino, en el lado en el que estaban, mirando a la costa
 -- (o al camino si no hay costa cerca), con una papelera al lado. Devuelve lo que queda cerca: { i, side, d }
+-- MARK:forest-grid (14-dic, medido con el coche parado: barridos de 36–68 ms cada 2–3 s, un tirón de 100–230 ms cada 2,3 s
+-- en marcha) cerca del coche hay ~8000 elementos del bosque de Earth y por cada uno se recorría el eje entero del camino.
+-- Rejilla de 16 m con las casillas que toca el eje (y sus vecinas): lo que cae fuera se descarta con una consulta.
+local function axisGrid(list, fx, fy)
+  local g = {}
+  for _, p in ipairs(list) do
+    local gx, gy = math.floor(p[fx] / 16), math.floor(p[fy] / 16)
+    for dx = -1, 1 do for dy = -1, 1 do g[(gx + dx) * 131072 + (gy + dy)] = true end end
+  end
+  return g
+end
+local function inGrid(g, x, y) return g[math.floor(x / 16) * 131072 + math.floor(y / 16)] == true end
+
 local function clearForest(S, sec, sweep)
   local mid = S[math.floor(#S / 2)]
   local rad = (S[#S].s - S[1].s) / 2 + 20
@@ -1147,12 +1160,14 @@ local function clearForest(S, sec, sweep)
     end
     if sweep then sweep.src = src end
   end
+  S.grid = S.grid or axisGrid(S, 'x', 'y')
   for _, sr in ipairs(src) do
     local name, f, items = sr.name, sr.f, sr.items
     do
       for idx, it in ipairs(items) do
         if it == false then goto nextItem end
-        local okP, ip = pcall(function() return it:getPosition() end)
+        local okP, ip = pcall(it.getPosition, it)
+        if okP and ip and not inGrid(S.grid, ip.x, ip.y) then goto nextItem end
         if okP and ip then
           local i, d = nearestSample(S, ip.x, ip.y)
           local p = S[i]
@@ -2284,14 +2299,17 @@ function M.trackClear(t, along, dt)
   local cx, cy = gpos(t, math.min(endAt(t), along + 90))
   if not cx then return 0 end
   local n = 0
-  for _, name in ipairs(scenetree.findClassObjects('Forest') or {}) do
+  local tcC, tcR = vec3(cx, cy, th(cx, cy) or 0), M.TRACK_CLEAR_AHEAD_M / 2 + 40
+  local tcG = axisGrid(pts, 1, 2)
+  for _, name in ipairs(forestNames()) do
     local f = scenetree.findObject(name)
-    local okD, fd = pcall(function() return f:getData() end)
-    local okI, items = pcall(function() return fd:getItemsCircle(vec3(cx, cy, th(cx, cy) or 0), M.TRACK_CLEAR_AHEAD_M / 2 + 40) end)
+    local okD, fd = pcall(f.getData, f)
+    local okI, items = pcall(function() return fd:getItemsCircle(tcC, tcR) end)
     if okD and okI and items then
       for _, it in ipairs(items) do
-        pcall(function()
-          local ip = it:getPosition()
+        local okQ, iq = pcall(it.getPosition, it)
+        if okQ and iq and inGrid(tcG, iq.x, iq.y) then pcall(function()
+          local ip = iq
           local can
           for _, p in ipairs(pts) do
             local d = math.sqrt((ip.x - p[1]) ^ 2 + (ip.y - p[2]) ^ 2)
@@ -2303,7 +2321,7 @@ function M.trackClear(t, along, dt)
               end
             end
           end
-        end)
+        end) end
       end
     end
   end
