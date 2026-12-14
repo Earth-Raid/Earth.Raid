@@ -2752,7 +2752,7 @@ end
 -- (BeamNG.Earth carga el grafo de carreteras por zonas: stage.lua lo vuelve a llamar en marcha con la ventana por
 -- delante del coche; lo ya cortado se recuerda en `doneKeys` hasta el siguiente tramo)
 local doneKeys, tapeCount = {}, 0
-function M.resetClosures() doneKeys, tapeCount = {}, 0 M.transDone = {} M.transZones = {} M.perimDone = {} M.perimZones = {} M.lastFencedEnd = nil M.medicQueue = nil M.corridorDone = {} M.brakeDone = {} M.fenceGrid = {} M.escapeSpots = {} props.warmIdx = 1 if M.fenceMemoReset then M.fenceMemoReset() end end
+function M.resetClosures() doneKeys, tapeCount = {}, 0 M.transDone = {} M.transZones = {} M.perimDone = {} M.perimZones = {} M.perimPending = {} M.lastFencedEnd = nil M.medicQueue = nil M.corridorDone = {} M.brakeDone = {} M.fenceGrid = {} M.escapeSpots = {} props.warmIdx = 1 if M.fenceMemoReset then M.fenceMemoReset() end end
 -- Calles que salen de un nodo contando como uno solo los nodos a menos de 3 m (cruces partidos): { nombre = true }, y el
 -- nombre canónico del grupo (el menor)
 local function farNb(name)
@@ -2899,7 +2899,19 @@ local function roadGeo(gx, gy)
   return { d = d, r = (A.radius or 2) + ((B.radius or 2) - (A.radius or 2)) * u, x = A.pos.x + sx * u, y = A.pos.y + sy * u,
     dx = Ln > 0.5 and sx / Ln or nil, dy = Ln > 0.5 and sy / Ln or nil }
 end
-function M.transPerimeter(t, from, to)
+-- (14-dic, segunda captura del SS4: «una está encima de la calzada y la otra demasiado alejada») quedaban así las mallas
+-- puestas con el mapa de carreteras de esa zona AÚN SIN CARGAR (se montan por delante del coche): sin carretera a la
+-- vista se centraban en el eje del KMZ. Ahora, sin mapa de carreteras no se pone nada: la posición queda pendiente y
+-- se reintenta (perimRetry) cada vez que el montaje avanza. Y las centradas en la carretera no pasan por la regla de
+-- «sobre el trazado» (el eje del KMZ puede ir por fuera de la calzada, justo donde toca la malla): ya van medidas
+-- contra la calzada de verdad.
+M.perimPending = {}
+function M.perimRetry(t)
+  local list = {}
+  for key, z in pairs(M.perimPending) do list[#list + 1] = { key, z[1], z[2] } end
+  for _, e in ipairs(list) do pcall(M.transPerimeter, t, e[2], e[3], true) end
+end
+function M.transPerimeter(t, from, to, retry)
   local a = api()
   if not (a and a.toGame) then return 0 end
   local step = M.MESH_LEN_M + 0.5
@@ -2912,8 +2924,9 @@ function M.transPerimeter(t, from, to)
     end
   end
   if to - from < step then return 0 end
-  M.perimZones[#M.perimZones + 1] = { from, to }
-  for _, it in ipairs(props.all()) do
+  local pendKey, pend = math.floor(from) .. ':' .. math.floor(to), false
+  if not retry then M.perimZones[#M.perimZones + 1] = { from, to } end
+  for _, it in ipairs(retry and {} or props.all()) do
     if it.kind == 'meshBarricade' and it.lat and not it.dead and not it.hidden and not it.escape and not it.userFixed and not it.userLayout then
       local lx, ly = geo.toLocal(t, it.lat, it.lon)
       local okP, al2, lat2 = pcall(geo.project, t, lx, ly, 1, 0, #t.pts)
@@ -2932,7 +2945,10 @@ function M.transPerimeter(t, from, to)
       -- el centro, la dirección y la media anchura: la carretera del juego si el trazado va por ella; si no, el camino
       local cx, cy, dx, dy, half, onRoad = kx, ky, tdx, tdy, nil, false
       local rd = roadGeo(kx, ky)
-      if rd and rd.dx and rd.d <= math.max(7, rd.r + 4) then
+      local wait = false
+      if not rd then
+        cx, pend, wait = nil, true, true   -- el mapa de carreteras de aquí no está cargado: pendiente
+      elseif rd.dx and rd.d <= math.max(7, rd.r + 4) then
         local c = rd.dx * tdx + rd.dy * tdy
         if math.abs(c) >= 0.8 then
           cx, cy, onRoad = rd.x, rd.y, true
@@ -2942,6 +2958,9 @@ function M.transPerimeter(t, from, to)
           cx = nil   -- una carretera que cruza: aquí no va malla
         end
       end
+      -- ni carretera ni camino generado aquí: o el mapa de carreteras aún no ha llegado (da una carretera lejana) o no
+      -- sabemos por dónde va la calzada. No se pone nada a ciegas: pendiente.
+      if cx and not onRoad and not (pg and pg.gapAt and pg.gapAt(t, al)) then cx, pend, wait = nil, true, true end
       if cx and not onRoad then
         local okC, c = pcall(function() return pg and pg.centerAt and pg.centerAt(t, al) end)
         if okC and c and (c.x - kx) ^ 2 + (c.y - ky) ^ 2 < 36 then cx, cy = c.x, c.y end
@@ -2949,7 +2968,9 @@ function M.transPerimeter(t, from, to)
       end
       for _, sg in ipairs({ 1, -1 }) do
         local key = k .. ':' .. sg
-        if cx and not M.perimDone[key] then
+        if wait then
+          -- pendiente
+        elseif cx and not M.perimDone[key] then
           M.perimDone[key] = true
           local px, py = cx - dy * half * sg, cy + dx * half * sg
           local clear = true
@@ -2957,7 +2978,7 @@ function M.transPerimeter(t, from, to)
             local qx, qy = px + dx * f, py + dy * f
             -- ni sobre una calzada del juego…
             local r2 = roadGeo(qx, qy)
-            if r2 and r2.d < r2.r + 0.6 then clear = false break end
+            if not r2 or r2.d < r2.r + 0.6 then clear = false break end
             -- …ni sobre el camino del tramo
             local la3, lo3 = a.toGeo(qx, qy, 0)
             local lx, ly = geo.toLocal(t, la3, lo3)
@@ -2966,14 +2987,15 @@ function M.transPerimeter(t, from, to)
           end
           if clear then
             local la4, lo4 = a.toGeo(px, py, 0)
-            local it = la4 and props.add('meshBarricade', la4, lo4, dx, dy, 0, { noCollision = true, escape = true, pathgen = true })
+            local it = la4 and props.add('meshBarricade', la4, lo4, dx, dy, 0, { noCollision = true, escape = true, pathgen = true, roadChecked = onRoad })
             if it then it.closure, it.roadOk, it.escape = true, true, true n = n + 1 end
           end
         end
       end
     end
   end
-  log('I', TAG, ('perimeter %.0f-%.0f m: %d orange nets'):format(from, to, n))
+  M.perimPending[pendKey] = pend and { from, to } or nil
+  if n > 0 or not retry then log('I', TAG, ('perimeter %.0f-%.0f m: %d orange nets%s'):format(from, to, n, pend and ' (part pending: roads not loaded yet)' or '')) end
   return n
 end
 M.TRANS_WIDE = { meshBarricade = true, plasticBarrier = true, plasticBarrierW = true, hayBale = true, hayBale2 = true, barrel = true }
@@ -3059,6 +3081,7 @@ local function meshAlong(t, from, to)
 end
 function M.roadTransitions(t, from, to)
   if not (api() and map and map.findClosestRoad) then return 0 end
+  pcall(M.perimRetry, t)   -- MARK:trans-perimeter
   local S = {}
   for al = math.max(0, from), math.min(t.total, to), M.TRANS_STEP_M do
     local gx, gy = gpt(t, al)
@@ -3248,7 +3271,7 @@ function M.installGuard(t)
         if f == 0 and al and kind == 'meshBarricade' and not (opts and opts.escape) and M.inPerim(al) and math.abs(lat3 or 99) < M.PERIM_OWN_M then return true end   -- MARK:trans-perimeter
         local lim = math.min(hwAt(t, al or 0), 2.2) + 0.3
         if al and M.TRANS_WIDE[kind] and not (opts and opts.escape) and M.inTransZone(al) then lim = M.TRANS_CLEAR_M end   -- MARK:trans-clear
-        if al and lat3 and al > 5 and al < t.total - 5 and math.abs(lat3) < lim then
+        if al and lat3 and al > 5 and al < t.total - 5 and math.abs(lat3) < lim and not (opts and opts.roadChecked) then
           M.guardOnTrack = (M.guardOnTrack or 0) + 1
           return true
         end
