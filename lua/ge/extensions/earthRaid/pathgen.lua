@@ -133,10 +133,15 @@ end
 -- MARK:grid-bounds (14-dic) updateGrid/updateGridMaterials piden la zona (mín, máx); sin ella el motor daba cuatro errores
 -- «Unable to convert argument to vec3» por camino hecho (los que salían justo antes del cierre del juego del 14-dic)
 local function gridUpdate(tb, x0, y0, x1, y1, mats)
+  -- MARK:grid-off (14-dic, 17:55: cuarto cierre del día, «The GPU stopped responding», creando una textura del TERRENO)
+  -- Hasta esta mañana estas dos llamadas del motor no hacían nada (iban sin su zona y daban error); hoy las «arreglé»
+  -- para que se ejecutaran de verdad y el mismo día llegaron los cierres al retirar el tramo y el cuelgue de la gráfica.
+  -- Se vuelve a lo de antes: NO se llaman (y ya sin el error). Solo con GRID_UPDATE = true, para pruebas.
+  if not M.GRID_UPDATE then return end
   -- (14-dic, probado: updateGrid con una zona sin límite dejó el juego colgado; recorre celda a celda lo que se le da)
   -- NUNCA sin zona: sin ella solo se refrescan los materiales (como hace winter.lua), y la zona va recortada al terreno.
   if not x0 then
-    if mats ~= false then pcall(function() tb:updateGridMaterials(vec3(-1e6, -1e6, 0), vec3(1e6, 1e6, 0)) end) end
+    -- (sin zona no se hace nada: nunca una zona sin límite)
     return
   end
   local okB, wb = pcall(function() return tb:getWorldBox() end)
@@ -151,6 +156,7 @@ local function gridUpdate(tb, x0, y0, x1, y1, mats)
   if mats ~= false then pcall(function() tb:updateGridMaterials(a, b) end) end
 end
 M.gridUpdate = gridUpdate
+M.GRID_UPDATE = false
 local function bbox(list)
   local x0, y0, x1, y1
   for _, r in pairs(list) do
