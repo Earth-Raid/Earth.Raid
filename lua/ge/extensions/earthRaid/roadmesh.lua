@@ -117,8 +117,10 @@ local function buildRun(run, startOnDeck, endOnDeck, style)
       local o = createObject('DecalRoad')
       o:setField('material', 0, style and style.mat or M.MATERIAL)
       -- (la textura aclara cada TEX_LEN m: la segunda capa con otra longitud tapa esos claros)
-      o:setField('textureLength', 0, tostring((style and style.texLen or M.TEX_LEN) * (1 - 0.18 * (layer - 1))))
-      o:setField('renderPriority', 0, '5')
+      o:setField('textureLength', 0, tostring((style and style.texLen or M.TEX_LEN) * (1 - 0.25 * (layer - 1))))
+      -- (14-dic, «el camino parpadea constantemente») dos capas en el mismo plano y con la misma prioridad se pisaban
+      -- una a otra de un fotograma al siguiente: cada capa con su prioridad
+      o:setField('renderPriority', 0, tostring(4 + layer))
       o:setField('breakAngle', 0, '3')
       o:setField('canSave', 0, '0')
       serial = serial + 1
@@ -148,11 +150,15 @@ local function buildRun(run, startOnDeck, endOnDeck, style)
 end
 
 -- Los puntos del eje de un grupo de trozos seguidos (un mismo hueco), en orden y sin repetir; se cortan en puentes y agua
+local PIECES = false
 local function buildGroup(group, out)
   local pts, seen = {}, {}
   for _, sec in ipairs(group) do
     for _, p in ipairs(sec.S) do
-      if p.s >= sec.from - M.OVERLAP_M and p.s <= sec.to + M.OVERLAP_M then
+      -- MARK:roadmesh-pieces: en tramos con allanado cada trozo lleva su cinta, a tope con la del vecino (1 m de solape)
+      local ovA = (PIECES and sec.joinPrev) and 1 or M.OVERLAP_M
+      local ovB = (PIECES and sec.joinNext) and 1 or M.OVERLAP_M
+      if p.s >= sec.from - ovA and p.s <= sec.to + ovB then
         local key = math.floor(p.s * 10 + 0.5)
         if not seen[key] then
           seen[key] = true
@@ -191,11 +197,13 @@ local function buildGroup(group, out)
         end
         local s0, s1 = pts[1].s, pts[#pts].s
         local head, tail = {}, {}
-        for d = M.MATCH.lead, 2.5, -2.5 do
+        local leadA = (PIECES and group[1].joinPrev) and 0 or M.MATCH.lead
+        local leadB = (PIECES and group[#group].joinNext) and 0 or M.MATCH.lead
+        for d = leadA, 2.5, -2.5 do
           local x, y = at(s0 - d)
           if x then head[#head + 1] = { s = s0 - d, x = x, y = y, nx = pts[1].nx, ny = pts[1].ny } end
         end
-        for d = 2.5, M.MATCH.lead, 2.5 do
+        for d = 2.5, leadB, 2.5 do
           local x, y = at(s1 + d)
           if x then tail[#tail + 1] = { s = s1 + d, x = x, y = y, nx = pts[#pts].nx, ny = pts[#pts].ny } end
         end
@@ -242,10 +250,13 @@ end
 local groups = {}            -- [clave] = { roads = {...} }
 local function rebuild(sections)
   local made = 0
+  do local okP, pg = pcall(require, 'earthRaid/pathgen') PIECES = (okP and pg.editStage) and true or false end
   local cur, list = nil, {}
   for _, sec in ipairs(sections or {}) do
     if sec.built and sec.S and sec.edit then
-      if cur and math.abs(cur[#cur].to - sec.from) < 1 then cur[#cur + 1] = sec
+      -- MARK:roadmesh-pieces (14-dic, «parpadea» y «muchísimo lag»): en tramos con allanado no se rehace la cinta entera
+      -- cada vez que se añade un trozo (se borraba y se volvía a crear bajo el coche): cada trozo, su cinta, una vez
+      if not PIECES and cur and math.abs(cur[#cur].to - sec.from) < 1 then cur[#cur + 1] = sec
       else cur = { sec } list[#list + 1] = cur end
     else cur = nil end
   end

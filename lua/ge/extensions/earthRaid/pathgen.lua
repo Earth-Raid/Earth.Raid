@@ -938,30 +938,37 @@ end
 -- Nada más (22-nov, medido: rehacer el trozo entero en cada fotograma —perfil, bosque, hierba, rodadas, objetos— fueron 692
 -- reconstrucciones en una pasada y una caída de FPS seria; esto cuesta 1-4 ms y solo cuando hace falta).
 local lastGrass = 0
-local function reapply(tb, sec)
+local function reapply(tb, sec, noGrid)
   local n = 0
+  local x0, y0, x1, y1
+  local function touched(rec)
+    n = n + 1
+    x0, y0 = math.min(x0 or rec.x, rec.x), math.min(y0 or rec.y, rec.y)
+    x1, y1 = math.max(x1 or rec.x, rec.x), math.max(y1 or rec.y, rec.y)
+  end
   for _, rec in ipairs(sec.cells or {}) do
     if inBlock(tb, rec.x, rec.y) then
       local cur = th(rec.x, rec.y)
       if cur and math.abs(cur - rec.h1) > 0.03 then
         pcall(function() tb:setHeightWs(vec3(rec.x, rec.y, 0), rec.h1) end)
-        n = n + 1
+        touched(rec)
       end
       if rec.m1 then
         local okM, mi = pcall(function() return tb:getMaterialIdxWs(vec3(rec.x, rec.y, 0)) end)
         if okM and mi ~= rec.m1 then
           pcall(function() tb:setMaterialIdxWs(vec3(rec.x, rec.y, 0), rec.m1) end)
-          n = n + 1
+          touched(rec)
         end
       end
     end
   end
-  if n > 0 then
-    gridUpdate(tb, bbox(sec.cells))
+  if n > 0 and not noGrid then
+    -- (solo la zona de las celdas repuestas, no la del trozo entero)
+    gridUpdate(tb, x0, y0, x1, y1)
     -- la hierba, como mucho cada 5 s
     if os.clock() - lastGrass > 5 then lastGrass = os.clock() M.regrass() end
   end
-  return n
+  return n, x0, y0, x1, y1
 end
 
 -- La hierba (GroundCover) no se entera sola de que el terreno ha cambiado: se queda flotando donde se ha rebajado y sigue
@@ -1787,11 +1794,27 @@ local function verify(t, tb, along)
           if rec.h1 and inBlock(tb, rec.x, rec.y) then
             local cur = th(rec.x, rec.y)
             if cur and math.abs(cur - rec.h1) > 0.08 then
+              -- MARK:reapply-batch (14-dic, «genera muchísimo lag») Earth cambia el bloque entero de una vez: todos los
+              -- trozos cercanos se reponen en ESTE fotograma y el terreno se refresca UNA vez (antes: un trozo por
+              -- fotograma, cada uno con su refresco de terreno y de colisión)
               M.stats.rebuilt = M.stats.rebuilt + 1
-              local ok, n = pcall(reapply, tb, sec)
-              sec.fails = (ok and n and n > 0) and 0 or ((sec.fails or 0) + 1)
-              sec.nextCheck = now + ((sec.fails or 0) >= 3 and 10 or 0.25)
-              if ok and n and n > 0 then log('I', TAG, ('pathgen: [%d-%d] Earth changed the ground, %d cells put back'):format(sec.from, sec.to, n)) end
+              local tot, X0, Y0, X1, Y1 = 0
+              for _, s2 in ipairs(sections) do
+                if s2.built and s2.cells and s2.to > along - 250 and s2.from < along + M.AHEAD_M + 100 then
+                  local ok, n, a0, b0, a1, b1 = pcall(reapply, tb, s2, true)
+                  s2.fails = (ok and n and n > 0) and 0 or ((s2 == sec) and ((s2.fails or 0) + 1) or s2.fails)
+                  s2.nextCheck = now + ((s2.fails or 0) >= 3 and 10 or 0.25)
+                  if ok and n and n > 0 and a0 then
+                    tot = tot + n
+                    X0, Y0, X1, Y1 = math.min(X0 or a0, a0), math.min(Y0 or b0, b0), math.max(X1 or a1, a1), math.max(Y1 or b1, b1)
+                  end
+                end
+              end
+              if tot > 0 then
+                gridUpdate(tb, X0, Y0, X1, Y1)
+                if os.clock() - lastGrass > 5 then lastGrass = os.clock() M.regrass() end
+                log('I', TAG, ('pathgen: Earth changed the ground, %d cells put back'):format(tot))
+              end
               return
             end
           end
@@ -1825,6 +1848,8 @@ end
 M.VERIFY_SCAN = 60
 M.GRAPH_STABLE_S = 3
 M.BUILD_NEAR_M = 300
+M.BUILD_GAP_S = 0.6
+local lastBuild = 0
 local graphN, graphAge = -1, 0
 M.SWEEP_S = 2
 M.SWEEP_ITEMS_MAX = 80
@@ -2090,6 +2115,9 @@ function M.update(t, along, dt)
         end
       end
       if not sec.built then
+        -- MARK:one-build (14-dic, «muchísimo lag»: dos trozos en el mismo fotograma, 430 ms) un trozo cada BUILD_GAP_S
+        if os.clock() - lastBuild < M.BUILD_GAP_S then return end
+        lastBuild = os.clock()
         local ok, done = pcall(build, t, tb, sec)
         if not ok then log('W', TAG, 'pathgen build: ' .. tostring(done)) sec.built = true end
       end
@@ -2126,7 +2154,8 @@ M.TRACK_CLEAR_M = 2.4
 -- ocultos también en la repetición; vuelven al montar otro tramo. Todo entre pcall: si Earth cambia, no se oculta
 -- nada y no se rompe nada. MARK:earth-hider
 M.EARTH_HIDE_M = 3.0      -- (14-dic: «no quites todos los árboles, solo los que estén dentro del camino») la media anchura, ni un palmo más
-M.EARTH_HIDE_ENDS_M = 24  -- («en la entrada y salida también hay arbustos») y esto más allá de cada extremo, por el eje del tramo
+M.EARTH_HIDE_SHRUB_M = 4.6   -- los arbustos (no los árboles) se quitan de toda la franja entre las mallas
+M.EARTH_HIDE_ENDS_M = 60  -- («en la entrada y salida también hay arbustos») y esto más allá de cada extremo, por el eje del tramo
 local hideSet, hideTiles, hideOn, hideN = {}, {}, false, 0
 local function vegGroup(g)
   g = tostring(g)
@@ -2138,7 +2167,11 @@ local function earthHider(g, x, y, anchor)
   local a = hideSet[anchor]
   if not a then return false end
   local ax = a[x]
-  return ax ~= nil and ax[y] == true and vegGroup(g)
+  if ax == nil then return false end
+  local v = ax[y]
+  if v == true then return vegGroup(g) end
+  -- MARK:earth-hider (14-dic, «sigo viendo arbustos en la calzada») los arbustos, hasta EARTH_HIDE_SHRUB_M del eje
+  return v == 's' and tostring(g):lower():find('shrub', 1, true) ~= nil
 end
 function M.earthUnhide()
   local okT, trees = pcall(require, 'beamngEarth/trees')
@@ -2156,7 +2189,8 @@ function M.earthHide(pts, ver)
   if not (okT and okG and type(trees) == 'table' and type(gt) == 'table' and trees.debugTiles and trees.hiders and trees.refreshNear and gt.apply) then return 0 end
   local x0, y0, x1, y1 = math.huge, math.huge, -math.huge, -math.huge
   for _, p in ipairs(pts) do x0, y0, x1, y1 = math.min(x0, p[1]), math.min(y0, p[2]), math.max(x1, p[1]), math.max(y1, p[2]) end
-  local R, R2 = M.EARTH_HIDE_M, M.EARTH_HIDE_M ^ 2
+  local R, R2 = M.EARTH_HIDE_SHRUB_M, M.EARTH_HIDE_M ^ 2
+  local RS2 = M.EARTH_HIDE_SHRUB_M ^ 2
   x0, y0, x1, y1 = x0 - R, y0 - R, x1 + R, y1 + R
   local n = 0
   for key, t in pairs(trees.debugTiles()) do
@@ -2180,13 +2214,15 @@ function M.earthHide(pts, ver)
           if wx >= x0 and wx <= x1 and wy >= y0 and wy <= y1 then
             for k = 1, #pts do
               local q = pts[k]
-              if (q[1] - wx) ^ 2 + (q[2] - wy) ^ 2 < R2 then
+              local d2 = (q[1] - wx) ^ 2 + (q[2] - wy) ^ 2
+              if d2 < RS2 then
                 local a = hideSet[t.anchor]
                 if not a then a = {} hideSet[t.anchor] = a end
                 local ax = a[x]
                 if not ax then ax = {} a[x] = ax end
-                if not ax[y] then ax[y] = true found = found + 1 end
-                break
+                if not ax[y] then found = found + 1 end
+                if d2 < R2 then ax[y] = true break
+                elseif ax[y] ~= true then ax[y] = 's' end
               end
             end
           end
