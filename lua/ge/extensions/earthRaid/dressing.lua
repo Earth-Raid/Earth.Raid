@@ -2752,7 +2752,7 @@ end
 -- (BeamNG.Earth carga el grafo de carreteras por zonas: stage.lua lo vuelve a llamar en marcha con la ventana por
 -- delante del coche; lo ya cortado se recuerda en `doneKeys` hasta el siguiente tramo)
 local doneKeys, tapeCount = {}, 0
-function M.resetClosures() doneKeys, tapeCount = {}, 0 M.transDone = {} M.transZones = {} M.perimDone = {} M.perimZones = {} M.perimPending = {} M.gapClosed = {} M.lastFencedEnd = nil M.medicQueue = nil M.corridorDone = {} M.brakeDone = {} M.fenceGrid = {} M.escapeSpots = {} props.warmIdx = 1 if M.fenceMemoReset then M.fenceMemoReset() end end
+function M.resetClosures() doneKeys, tapeCount = {}, 0 M.transDone = {} M.transZones = {} M.perimDone = {} M.perimZones = {} M.perimPending = {} M.gapClosed = {} M.gapPending = {} M.lastFencedEnd = nil M.medicQueue = nil M.corridorDone = {} M.brakeDone = {} M.fenceGrid = {} M.escapeSpots = {} props.warmIdx = 1 if M.fenceMemoReset then M.fenceMemoReset() end end
 -- Calles que salen de un nodo contando como uno solo los nodos a menos de 3 m (cruces partidos): { nombre = true }, y el
 -- nombre canónico del grupo (el menor)
 local function farNb(name)
@@ -2911,6 +2911,9 @@ function M.perimRetry(t)
   local list = {}
   for key, z in pairs(M.perimPending) do list[#list + 1] = { key, z[1], z[2] } end
   for _, e in ipairs(list) do pcall(M.transPerimeter, t, e[2], e[3], true) end
+  local gl = {}
+  for _, g in pairs(M.gapPending or {}) do gl[#gl + 1] = g end
+  for _, g in ipairs(gl) do if M.gapClosure then pcall(M.gapClosure, t, g[1], g[2]) end end
 end
 function M.transPerimeter(t, from, to, retry)
   local a = api()
@@ -3054,7 +3057,7 @@ end
 -- corte. Donde un camino generado deja una carretera (o entra en otra), sea del ancho que sea, la carretera que sigue
 -- se corta con cinta roja y blanca a GAP_CLOSE_M, si de verdad sigue y no es la del tramo. MARK:gap-closure
 M.GAP_CLOSE_M = 14
-M.gapClosed = {}
+M.gapClosed, M.gapPending = {}, {}
 function M.gapClosure(t, al, isJoin)
   local key = (isJoin and 'J' or 'L') .. math.floor(al / 20)
   if M.gapClosed[key] then return 0 end
@@ -3074,8 +3077,10 @@ function M.gapClosure(t, al, isJoin)
       end
     end
   end
-  if not sawRoad then return 0 end          -- el mapa de carreteras aún no está: se reintenta en otra llamada
+  -- el mapa de carreteras aún no está: queda pendiente y se reintenta según avanza el montaje (perimRetry)
+  if not sawRoad then M.gapPending[key] = { al, isJoin } return 0 end
   M.gapClosed[key] = true
+  M.gapPending[key] = nil
   local n = 0
   if base then
     local dx, dy = geo.dirAt(t, base.al)
