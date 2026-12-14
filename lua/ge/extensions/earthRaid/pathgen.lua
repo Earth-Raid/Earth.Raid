@@ -1134,6 +1134,7 @@ end
 M.REPLANT_MIN_M = 0.35     -- (antes 0,12) solo se replanta lo que de verdad queda en el aire o enterrado
 M.FOREST_OPS_MAX = 25
 M.FOREST_MS = 4
+M.FOREST_STRIP_R, M.FOREST_STRIP_PTS = 18, 40   -- radio de la tira y avance en puntos del eje (0,5 m cada uno)
 -- MARK:forest-grid (14-dic, medido con el coche parado: barridos de 36–68 ms cada 2–3 s, un tirón de 100–230 ms cada 2,3 s
 -- en marcha) cerca del coche hay ~8000 elementos del bosque de Earth y por cada uno se recorría el eje entero del camino.
 -- Rejilla de 16 m con las casillas que toca el eje (y sus vecinas): lo que cae fuera se descarta con una consulta.
@@ -1222,7 +1223,7 @@ local function clearForest(S, sec, sweep)
               f:getData():removeItem(it)
               items[idx] = false
               removed[#removed + 1] = rec
-              if nm:find('bench') and not sweep then benches[#benches + 1] = { forest = name, f = f, data = dat, sc = rec.sc, i = i, side = side } end
+              if nm:find('bench') and (not sweep or sweep.first) then benches[#benches + 1] = { forest = name, f = f, data = dat, sc = rec.sc, i = i, side = side } end
             end)
             if okR then M.stats.removed = M.stats.removed + 1 end
           else
@@ -1545,18 +1546,8 @@ local function build(t, tb, sec)
   local Tb = T
   postQ[#postQ + 1] = function()
   if T ~= Tb then return end
-  -- (el despeje, en cada construcción: si Earth recarga la tesela, los árboles vuelven)
-  local okF, near = pcall(clearForest, S, sec)
-  if not okF then log('W', TAG, 'pathgen forest: ' .. tostring(near)) near = {} end
-  if not sec.marked then
-    sec.marked = true
-    local okM, err = pcall(mark, S, sec, near)
-    if not okM then log('W', TAG, 'pathgen marks: ' .. tostring(err)) end
-  end
-  if sec.snow and alpha.TERRAIN_EDIT then
-    local okR, errR = pcall(ruts, S, sec)
-    if not okR then log('W', TAG, 'pathgen ruts: ' .. tostring(errR)) end
-  end
+  -- (el despeje, en cada construcción: si Earth recarga la tesela, los árboles vuelven) por tiras: MARK:forest-strips
+  sec.cfK, sec.cfFirst, sec.cfNear, sec.cfSeen = 1, true, {}, {}
   end
   postQ[#postQ + 1] = function()
   if T ~= Tb then return end
@@ -2107,13 +2098,41 @@ function M.update(t, along, dt)
   end
   if not activeOn then return end
   pcall(M.trackClear, t, along, dt)   -- MARK:track-clear
-  -- MARK:forest-ms: el despeje que se quedó a medias sigue aquí, un trozo por fotograma
+  -- MARK:forest-strips (14-dic, vigilante: el despeje de un trozo eran hasta 139 ms y repetirlo entero cada fotograma,
+  -- 231 fotogramas por encima de 12 ms) el despeje va por tiras: una consulta pequeña (FOREST_STRIP_R m) alrededor de un
+  -- punto del eje por fotograma, avanzando FOREST_STRIP_M; un trozo de 200 m son ~10 fotogramas. Las marcas del trozo
+  -- (que necesitan saber qué árboles quedan cerca) se ponen al acabar la primera pasada.
   if T == t then
     for _, s2 in ipairs(sections) do
-      if s2.cfMore and s2.built and s2.S and not s2.void then
-        local mid = s2.S[math.floor(#s2.S / 2)]
-        local okS, errS = pcall(clearForest, s2.S, s2, { x = mid.x, y = mid.y, z = mid.th or 0, r = (s2.S[#s2.S].s - s2.S[1].s) / 2 + 20 })
-        if not okS then s2.cfMore = false log('W', TAG, 'pathgen forest: ' .. tostring(errS)) end
+      if s2.cfK and s2.built and s2.S and not s2.void then
+        local S2 = s2.S
+        local p = S2[math.min(#S2, s2.cfK)]
+        local okS, near = pcall(clearForest, S2, s2, { x = p.x, y = p.y, z = p.th or 0, r = M.FOREST_STRIP_R, first = s2.cfFirst })
+        if not okS then log('W', TAG, 'pathgen forest: ' .. tostring(near)) near = nil end
+        if s2.cfNear and type(near) == 'table' then
+          for _, e in ipairs(near) do
+            local key = e.i * 4 + (e.side > 0 and 1 or 0)
+            if not s2.cfSeen[key] then s2.cfSeen[key] = true s2.cfNear[#s2.cfNear + 1] = e end
+          end
+        end
+        s2.cfK = s2.cfK + M.FOREST_STRIP_PTS
+        if s2.cfK > #S2 + M.FOREST_STRIP_PTS / 2 then
+          s2.cfK = nil
+          if s2.cfFirst then
+            s2.cfFirst = nil
+            local nearAll = s2.cfNear or {}
+            s2.cfNear, s2.cfSeen = nil, nil
+            if not s2.marked then
+              s2.marked = true
+              local okM, err = pcall(mark, S2, s2, nearAll)
+              if not okM then log('W', TAG, 'pathgen marks: ' .. tostring(err)) end
+            end
+            if s2.snow and alpha.TERRAIN_EDIT then
+              local okR, errR = pcall(ruts, S2, s2)
+              if not okR then log('W', TAG, 'pathgen ruts: ' .. tostring(errR)) end
+            end
+          end
+        end
         break
       end
     end
@@ -2158,9 +2177,7 @@ function M.update(t, along, dt)
       local sw
       for _, s2 in ipairs(sections) do
         if s2.built and s2.S and not s2.void and s2.to > along - 40 and s2.from < along + 160 then
-          sw = sw or { x = x, y = y, z = th(x, y), r = 100 }
-          local okS, errS = pcall(clearForest, s2.S, s2, sw)
-          if not okS then log('W', TAG, 'pathgen sweep: ' .. tostring(errS)) end
+          if not s2.cfK then s2.cfK = 1 end   -- MARK:forest-strips: otra pasada por tiras
         end
       end
     end
