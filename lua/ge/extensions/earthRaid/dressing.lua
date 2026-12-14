@@ -2752,7 +2752,7 @@ end
 -- (BeamNG.Earth carga el grafo de carreteras por zonas: stage.lua lo vuelve a llamar en marcha con la ventana por
 -- delante del coche; lo ya cortado se recuerda en `doneKeys` hasta el siguiente tramo)
 local doneKeys, tapeCount = {}, 0
-function M.resetClosures() doneKeys, tapeCount = {}, 0 M.transDone = {} M.transZones = {} M.perimDone = {} M.perimZones = {} M.perimPending = {} M.lastFencedEnd = nil M.medicQueue = nil M.corridorDone = {} M.brakeDone = {} M.fenceGrid = {} M.escapeSpots = {} props.warmIdx = 1 if M.fenceMemoReset then M.fenceMemoReset() end end
+function M.resetClosures() doneKeys, tapeCount = {}, 0 M.transDone = {} M.transZones = {} M.perimDone = {} M.perimZones = {} M.perimPending = {} M.gapClosed = {} M.lastFencedEnd = nil M.medicQueue = nil M.corridorDone = {} M.brakeDone = {} M.fenceGrid = {} M.escapeSpots = {} props.warmIdx = 1 if M.fenceMemoReset then M.fenceMemoReset() end end
 -- Calles que salen de un nodo contando como uno solo los nodos a menos de 3 m (cruces partidos): { nombre = true }, y el
 -- nombre canónico del grupo (el menor)
 local function farNb(name)
@@ -3048,6 +3048,49 @@ local function roadDir(A, B, dx, dy)
   sx, sy = sx / L, sy / L
   if sx * dx + sy * dy < 0 then sx, sy = -sx, -sy end
   return sx, sy
+end
+-- (14-dic, el usuario, SS4 de Suecia: «sigo sin ver la curva señalizada ni el corte en la vía») el camino generado sale
+-- de un camino del mapa de radio 1,8 m, y las transiciones solo miraban carreteras de 2,2 m o más: ni perímetro ni
+-- corte. Donde un camino generado deja una carretera (o entra en otra), sea del ancho que sea, la carretera que sigue
+-- se corta con cinta roja y blanca a GAP_CLOSE_M, si de verdad sigue y no es la del tramo. MARK:gap-closure
+M.GAP_CLOSE_M = 14
+M.gapClosed = {}
+function M.gapClosure(t, al, isJoin)
+  local key = (isJoin and 'J' or 'L') .. math.floor(al / 20)
+  if M.gapClosed[key] then return 0 end
+  local sgn = isJoin and 1 or -1            -- la carretera queda detrás (salida) o delante (entrada) del punto
+  local bx, by = gpt(t, al + sgn * 6)
+  local dx, dy = geo.dirAt(t, al + sgn * 8)
+  if not (bx and dx) then return 0 end
+  local d, r, A, B = nearRoad(bx, by)
+  if not (d and A and B) then return 0 end          -- el mapa de carreteras aún no está: se reintenta en otra llamada
+  M.gapClosed[key] = true
+  if d > r + 2.5 then return 0 end
+  -- hacia dónde sigue la carretera que se deja: en el sentido de marcha al salir, en el contrario al entrar
+  local hx, hy = roadDir(A, B, -sgn * dx, -sgn * dy)
+  if not hx then return 0 end
+  local n = 0
+  for _, far in ipairs({ M.GAP_CLOSE_M, M.GAP_CLOSE_M + 8 }) do
+    local cx, cy = bx + hx * (far + 6), by + hy * (far + 6)
+    local d2, r2, A2, B2 = nearRoad(cx, cy)
+    if d2 and A2 and B2 and d2 < r2 + 1.5 then
+      local rx, ry = roadDir(A2, B2, hx, hy)
+      local la3, lo3 = api().toGeo(cx, cy, 0)
+      local lx, ly = geo.toLocal(t, la3, lo3)
+      local okJ, _, latT = pcall(geo.project, t, lx, ly, 1, 0, #t.pts)
+      if rx and okJ and latT and math.abs(latT) > (r2 or 2) + 3 then
+        local half = (r2 or 3) + 0.5
+        local kind = half * 2 <= 6 and 'tape6' or half * 2 <= 8 and 'tape' or 'tape10'
+        local px, py = -ry, rx
+        local la4, lo4 = api().toGeo(cx + px * half, cy + py * half, 0)
+        local it = la4 and props.add(kind, la4, lo4, px, py, 0, { noCollision = false })
+        if it then it.closure, it.roadOk = true, true n = n + 1 end
+        break
+      end
+    end
+  end
+  log('I', TAG, ('generated path %s the road at %.0f m: %d road(s) closed'):format(isJoin and 'joins' or 'leaves', al, n))
+  return n
 end
 -- una fila de pacas cruzando la carretera en (cx, cy), perpendicular a (rx, ry), de borde a borde
 local function balesAcross(cx, cy, rx, ry, r)

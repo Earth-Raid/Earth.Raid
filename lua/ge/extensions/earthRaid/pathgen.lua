@@ -868,7 +868,7 @@ local function applyTerrain(tb, S, sec)
         rec.h1 = rec.h0 * (1 - wgt) + r.H * wgt
         pcall(function() tb:setHeightWs(vec3(r.x, r.y, 0), rec.h1) end)
         -- el camino pintado: solo en el hueco (en los solapes ya hay camino) y nunca encima de asfalto o de otro camino
-        if r.s >= sec.from - 2 and r.s <= sec.to + 2 and r.j <= M.HALF_M + 0.5 then
+        if not sec.noPaint and r.s >= sec.from - 2 and r.s <= sec.to + 2 and r.j <= M.HALF_M + 0.5 then
           local okM, mi = pcall(function() return tb:getMaterialIdxWs(vec3(r.x, r.y, 0)) end)
           if okM and mi ~= 0 then
             local want = (r.water and sec.snow) and M.MAT_ICE or sec.mat or M.MAT_ROAD
@@ -1402,6 +1402,11 @@ local function build(t, tb, sec)
   -- camino generado copia el terreno del camino al que enlaza: el material que haya en el eje justo antes y después del
   -- hueco (2 o 6; nunca asfalto), y sin rodadas dibujadas.
   sec.snow = require('earthRaid/winter').active() == true
+  -- (14-dic, el usuario, con captura del cruce: «procura que el terreno que generamos se vea con pisadas de nieve como
+  -- el resto… que al pasar se noten las rodaduras con el mod») con la nieve de Snow Anywhere el camino NO se repinta:
+  -- se queda con el material del terreno que había, que es el que ese mod cubre de nieve y donde marca las rodadas.
+  -- Pintado con el material de camino salía un parche gris sin huellas. MARK:path-keep-snow
+  pcall(function() sec.noPaint = require('earthRaid/winter').yielded() == true end)
   if sec.snow then sec.mat = M.MAT_ROAD
   elseif not sec.mat then
     local cnt = {}
@@ -1480,7 +1485,14 @@ local function build(t, tb, sec)
   -- hielo; ni donde el usuario dejó las suyas). MARK:path-perimeter
   pcall(function()
     local dr = package.loaded['earthRaid/dressing']
-    if dr and dr.transPerimeter and T then dr.transPerimeter(T, sec.from - 10, sec.to + 10) end
+    -- (en la entrada y la salida, 60 m más por la carretera que enlaza: el cruce queda perimetrado)
+    local first, last = not M.gapAt(T, sec.from - 15), not M.gapAt(T, sec.to + 15)
+    if dr and dr.transPerimeter and T then dr.transPerimeter(T, sec.from - (first and 60 or 10), sec.to + (last and 60 or 10)) end
+    -- y la carretera que no se toma, cortada: donde el camino generado sale de una y donde entra en otra
+    if dr and dr.gapClosure and T then
+      if not M.gapAt(T, sec.from - 15) then dr.gapClosure(T, sec.from, false) end
+      if not M.gapAt(T, sec.to + 15) then dr.gapClosure(T, sec.to, true) end
+    end
   end)
   return true
 end
@@ -2052,7 +2064,8 @@ M.TRACK_CLEAR_M = 2.4
 -- con geotile.apply) y el gancho los oculta. Solo vegetación: ni señales, ni postes, ni quitamiedos. Se quedan
 -- ocultos también en la repetición; vuelven al montar otro tramo. Todo entre pcall: si Earth cambia, no se oculta
 -- nada y no se rompe nada. MARK:earth-hider
-M.EARTH_HIDE_M = 3.2
+M.EARTH_HIDE_M = 3.0      -- (14-dic: «no quites todos los árboles, solo los que estén dentro del camino») la media anchura, ni un palmo más
+M.EARTH_HIDE_ENDS_M = 24  -- («en la entrada y salida también hay arbustos») y esto más allá de cada extremo, por el eje del tramo
 local hideSet, hideTiles, hideOn, hideN = {}, {}, false, 0
 local function vegGroup(g)
   g = tostring(g)
@@ -2162,7 +2175,11 @@ function M.trackClear(t, along, dt)
     for _, s2 in ipairs(sections) do if s2.built then nb = nb + 1 end end
     for s = math.floor(math.max(0, along - 60) / 2) * 2, math.min(endAt(t), along + M.TRACK_CLEAR_AHEAD_M + 60), 2 do
       local c = (T == t) and M.centerAt(t, s) or nil
-      if c then P[#P + 1] = { c.x, c.y } end
+      if c then P[#P + 1] = { c.x, c.y }
+      elseif T == t and (M.gapAt(t, s + M.EARTH_HIDE_ENDS_M) or M.gapAt(t, s - M.EARTH_HIDE_ENDS_M)) then
+        local x, y = gpos(t, s)
+        if x then P[#P + 1] = { x, y } end
+      end
     end
     if #P > 0 then M.earthHide(P, nb) end
   end)
