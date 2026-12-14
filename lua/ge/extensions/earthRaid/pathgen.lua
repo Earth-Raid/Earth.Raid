@@ -130,6 +130,38 @@ local function gpos(t, s)
   return gx, gy
 end
 
+-- MARK:grid-bounds (14-dic) updateGrid/updateGridMaterials piden la zona (mín, máx); sin ella el motor daba cuatro errores
+-- «Unable to convert argument to vec3» por camino hecho (los que salían justo antes del cierre del juego del 14-dic)
+local function gridUpdate(tb, x0, y0, x1, y1, mats)
+  -- (14-dic, probado: updateGrid con una zona sin límite dejó el juego colgado; recorre celda a celda lo que se le da)
+  -- NUNCA sin zona: sin ella solo se refrescan los materiales (como hace winter.lua), y la zona va recortada al terreno.
+  if not x0 then
+    if mats ~= false then pcall(function() tb:updateGridMaterials(vec3(-1e6, -1e6, 0), vec3(1e6, 1e6, 0)) end) end
+    return
+  end
+  local okB, wb = pcall(function() return tb:getWorldBox() end)
+  if okB and wb and wb.minExtents then
+    local mn, mx = wb.minExtents, wb.maxExtents
+    x0, y0 = math.max(mn.x, x0 - 2), math.max(mn.y, y0 - 2)
+    x1, y1 = math.min(mx.x, x1 + 2), math.min(mx.y, y1 + 2)
+  end
+  if x1 <= x0 or y1 <= y0 or (x1 - x0) > 1500 or (y1 - y0) > 1500 then return end
+  local a, b = vec3(x0, y0, 0), vec3(x1, y1, 0)
+  pcall(function() tb:updateGrid(a, b) end)
+  if mats ~= false then pcall(function() tb:updateGridMaterials(a, b) end) end
+end
+M.gridUpdate = gridUpdate
+local function bbox(list)
+  local x0, y0, x1, y1
+  for _, r in pairs(list) do
+    if r.x then
+      x0, y0 = math.min(x0 or r.x, r.x), math.min(y0 or r.y, r.y)
+      x1, y1 = math.max(x1 or r.x, r.x), math.max(y1 or r.y, r.y)
+    end
+  end
+  return x0, y0, x1, y1
+end
+
 local function inBlock(tb, x, y)
   local p = tb:getPosition()
   return x > p.x + 12 and y > p.y + 12 and x < p.x + 1012 and y < p.y + 1012
@@ -869,7 +901,11 @@ local function applyTerrain(tb, S, sec)
         if not rec then rec = { x = r.x, y = r.y, h0 = cur } cells[key] = rec M.stats.cells = M.stats.cells + 1
         elseif not rec.h1 or math.abs(cur - rec.h1) > 0.05 then rec.h0 = cur end   -- Earth lo recargó: el de ahora es el original
         local wgt = r.j <= M.HALF_M and 1 or math.max(0, (M.HALF_M + r.blend - r.j) / r.blend)
-        rec.h1 = rec.h0 * (1 - wgt) + r.H * wgt
+        -- MARK:path-natural (14-dic, medido: 4,5 cm de balanceo en los 80 m que comparten dos trozos seguidos) el talud de
+        -- este trozo no devuelve al relieve original lo que el trozo vecino ya dejó llano: parte de lo que hay ahora
+        local base = (rec.sec and rec.sec ~= sec and rec.h1 and cur and math.abs(cur - rec.h1) <= 0.05) and cur or rec.h0
+        rec.h1 = base * (1 - wgt) + r.H * wgt
+        rec.sec = sec
         pcall(function() tb:setHeightWs(vec3(r.x, r.y, 0), rec.h1) end)
         -- el camino pintado: solo en el hueco (en los solapes ya hay camino) y nunca encima de asfalto o de otro camino
         if not sec.noPaint and r.s >= sec.from - 2 and r.s <= sec.to + 2 and r.j <= M.HALF_M + 0.5 then
@@ -888,8 +924,7 @@ local function applyTerrain(tb, S, sec)
       end
     end
   end
-  pcall(function() tb:updateGrid() end)
-  pcall(function() tb:updateGridMaterials() end)
+  gridUpdate(tb, bbox(C))
   M.regrass()
   sec.probe = probe
   -- las celdas de este trozo, para volver a ponerlas tal cual si Earth las pisa (reapply)
@@ -922,8 +957,7 @@ local function reapply(tb, sec)
     end
   end
   if n > 0 then
-    pcall(function() tb:updateGrid() end)
-    pcall(function() tb:updateGridMaterials() end)
+    gridUpdate(tb, bbox(sec.cells))
     -- la hierba, como mucho cada 5 s
     if os.clock() - lastGrass > 5 then lastGrass = os.clock() M.regrass() end
   end
@@ -1552,7 +1586,7 @@ local function trkClearChunk(k)
         local cur = th(r.x, r.y)
         if cur and math.abs(cur - r.set) < 0.03 then pcall(function() tb:setHeightWs(vec3(r.x, r.y, 0), r.h0) end) end
       end
-      pcall(function() tb:updateGrid() end)
+      gridUpdate(tb, nil, nil, nil, nil, false)
     end
   end
   trk[k] = nil
@@ -1654,7 +1688,7 @@ local function trkBuild(t, k)
                 end
               end
             end
-            pcall(function() tbp:updateGrid() end)
+            gridUpdate(tbp, nil, nil, nil, nil, false)
           end
           for m, pp in ipairs({ P[i0], P[i0 + 1], P[i0 + 2] }) do
             local x, y = pp.ax + nx * off, pp.ay + ny * off
@@ -1743,6 +1777,28 @@ local function verify(t, tb, along)
   local now = os.clock()
   for _, sec in ipairs(sections) do
     if sec.built and sec.probe and (sec.nextCheck or 0) <= now and sec.to > along - 250 and sec.from < along + M.AHEAD_M + 100 then
+      -- MARK:verify-rotating (14-dic, medido: Earth pisó 1287 celdas del camino, hasta 0,8 m, lejos de los 2 testigos y
+      -- nadie lo vio: «sigue bastante bacheada») además de los testigos, VERIFY_SCAN celdas del trozo por fotograma, en rueda
+      local cl = sec.cells
+      if cl and #cl > 0 then
+        local i0 = sec.scanAt or 1
+        for i = i0, math.min(#cl, i0 + M.VERIFY_SCAN - 1) do
+          local rec = cl[i]
+          if rec.h1 and inBlock(tb, rec.x, rec.y) then
+            local cur = th(rec.x, rec.y)
+            if cur and math.abs(cur - rec.h1) > 0.08 then
+              M.stats.rebuilt = M.stats.rebuilt + 1
+              local ok, n = pcall(reapply, tb, sec)
+              sec.fails = (ok and n and n > 0) and 0 or ((sec.fails or 0) + 1)
+              sec.nextCheck = now + ((sec.fails or 0) >= 3 and 10 or 0.25)
+              if ok and n and n > 0 then log('I', TAG, ('pathgen: [%d-%d] Earth changed the ground, %d cells put back'):format(sec.from, sec.to, n)) end
+              return
+            end
+          end
+        end
+        sec.scanAt = i0 + M.VERIFY_SCAN
+        if sec.scanAt > #cl then sec.scanAt = 1 end
+      end
       for _, rec in ipairs(sec.probe) do
         -- (solo testigos dentro del terreno cargado: fuera, la altura que da el juego no vale)
         if inBlock(tb, rec.x, rec.y) then
@@ -1766,6 +1822,7 @@ local function verify(t, tb, along)
   end
 end
 
+M.VERIFY_SCAN = 60
 M.GRAPH_STABLE_S = 3
 M.BUILD_NEAR_M = 300
 local graphN, graphAge = -1, 0
@@ -1909,7 +1966,7 @@ local function guardMaterials(tb, along, dt)
   end
   if fixed > 0 then
     M.stats.matFixed = (M.stats.matFixed or 0) + fixed
-    pcall(function() tb:updateGridMaterials() end)
+    gridUpdate(tb)
   end
 end
 
@@ -2298,8 +2355,7 @@ function M.clear()
       end
     end
     if any then
-      pcall(function() tb:updateGrid() end)
-      pcall(function() tb:updateGridMaterials() end)
+      gridUpdate(tb)
       M.regrass()
     end
   end

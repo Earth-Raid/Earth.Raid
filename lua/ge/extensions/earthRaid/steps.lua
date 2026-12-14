@@ -40,6 +40,9 @@ M.WARN_M = 350        -- se avisa al jugador de un trozo sin arreglar a esta dis
 
 local S = { t = nil, upTo = 0, prevH = nil, run = nil, found = {}, objs = {}, matsLoaded = false, serial = 0 }
 
+-- MARK:grid-bounds (14-dic) la zona, siempre recortada al terreno (pathgen.gridUpdate)
+local function GU(tb) local ok, pg = pcall(require, 'earthRaid/pathgen') if ok and pg.gridUpdate then pg.gridUpdate(tb) end end
+
 local function api() return rawget(_G, 'beamngEarth_api') end
 local function guide() return package.loaded['earthRaid/guide'] end
 
@@ -325,8 +328,7 @@ local function terraform(t, r)
       end)
     end
   end
-  pcall(function() tb:updateGrid() end)
-  pcall(function() tb:updateGridMaterials() end)
+  GU(tb)
   regrass()
   r.half = half
   r.cells = order
@@ -355,7 +357,7 @@ local function reapply(r)
       end
     end
   end
-  if n > 0 then pcall(function() tb:updateGrid() end) regrass() log('I', TAG, ('broken road at %.0f m: terrain reloaded by Earth, %d cells flattened again'):format(r.from, n)) end
+  if n > 0 then GU(tb) regrass() log('I', TAG, ('broken road at %.0f m: terrain reloaded by Earth, %d cells flattened again'):format(r.from, n)) end
 end
 
 -- se devuelve el terreno como lo tenía BeamNG.Earth
@@ -370,7 +372,7 @@ local function restore(r)
     end
     if c.m0 then pcall(function() tb:setMaterialIdxWs(vec3(c.x, c.y, 0), c.m0) end) end
   end
-  if n > 0 then pcall(function() tb:updateGrid() end) pcall(function() tb:updateGridMaterials() end) regrass() end
+  if n > 0 then GU(tb) regrass() end
   log('I', TAG, ('broken road at %.0f-%.0f m: terrain given back to BeamNG.Earth (%d cells)'):format(r.from, r.to, n))
   r.cells, r.tf, r.restored = nil, false, true
 end
