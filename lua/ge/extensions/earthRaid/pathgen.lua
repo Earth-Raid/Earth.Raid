@@ -1133,6 +1133,7 @@ end
 -- (o al camino si no hay costa cerca), con una papelera al lado. Devuelve lo que queda cerca: { i, side, d }
 M.REPLANT_MIN_M = 0.35     -- (antes 0,12) solo se replanta lo que de verdad queda en el aire o enterrado
 M.FOREST_OPS_MAX = 25
+M.FOREST_MS = 4
 -- MARK:forest-grid (14-dic, medido con el coche parado: barridos de 36–68 ms cada 2–3 s, un tirón de 100–230 ms cada 2,3 s
 -- en marcha) cerca del coche hay ~8000 elementos del bosque de Earth y por cada uno se recorría el eje entero del camino.
 -- Rejilla de 16 m con las casillas que toca el eje (y sus vecinas): lo que cae fuera se descarta con una consulta.
@@ -1165,10 +1166,23 @@ local function clearForest(S, sec, sweep)
   end
   S.grid = S.grid or axisGrid(S, 'x', 'y')
   local ops = 0   -- MARK:forest-ops (14-dic: 13 512 replantados en una pasada) como mucho FOREST_OPS_MAX por llamada
-  for _, sr in ipairs(src) do
+  -- MARK:forest-ms (14-dic, vigilante: pathgen.update 44 veces por encima de 12 ms, hasta 119 ms, con 3835 elementos
+  -- retirados en una pasada) el despeje para a los FOREST_MS; el trozo queda apuntado (sec.cfMore) y sigue en el
+  -- fotograma siguiente por el bosque en el que se quedó, hasta acabar
+  local tmC, over = hptimer(), false
+  local nS = #src
+  local start = sec.cfAt or 1
+  if start > nS then start = 1 end
+  sec.cfMore = false
+  for stepF = 1, nS do
+    local si = (start + stepF - 2) % nS + 1
+    local sr = src[si]
+    if over then break end
     local name, f, items = sr.name, sr.f, sr.items
     do
       for idx, it in ipairs(items) do
+        if over then goto nextItem end
+        if idx % 48 == 0 and tmC:stop() > M.FOREST_MS then over = true sec.cfMore = true sec.cfAt = si goto nextItem end
         if it == false then goto nextItem end
         local okP, ip = pcall(it.getPosition, it)
         if okP and ip and not inGrid(S.grid, ip.x, ip.y) then goto nextItem end
@@ -2093,6 +2107,17 @@ function M.update(t, along, dt)
   end
   if not activeOn then return end
   pcall(M.trackClear, t, along, dt)   -- MARK:track-clear
+  -- MARK:forest-ms: el despeje que se quedó a medias sigue aquí, un trozo por fotograma
+  if T == t then
+    for _, s2 in ipairs(sections) do
+      if s2.cfMore and s2.built and s2.S and not s2.void then
+        local mid = s2.S[math.floor(#s2.S / 2)]
+        local okS, errS = pcall(clearForest, s2.S, s2, { x = mid.x, y = mid.y, z = mid.th or 0, r = (s2.S[#s2.S].s - s2.S[1].s) / 2 + 20 })
+        if not okS then s2.cfMore = false log('W', TAG, 'pathgen forest: ' .. tostring(errS)) end
+        break
+      end
+    end
+  end
   if T == t then
     local tb0 = terrain()
     local anyEdit = alpha.TERRAIN_EDIT
