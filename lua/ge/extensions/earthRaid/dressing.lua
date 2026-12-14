@@ -2885,6 +2885,7 @@ end
 -- Ahora, donde hay carretera del juego, se centra en SU eje, con SU dirección y a su radio + PERIM_ROAD_SIDE_M; donde
 -- no la hay, en el camino generado. Y ninguna malla con el centro o una punta sobre una calzada. MARK:trans-perimeter
 M.PERIM_ROAD_SIDE_M = 2.2
+M.HAIRPIN_DEG, M.HAIRPIN_PERIM_M = 60, 60
 local function roadGeo(gx, gy)
   local z = core_terrain.getTerrainHeight(vec3(gx, gy, 0)) or 0
   local okR, n1, n2, d = pcall(map.findClosestRoad, vec3(gx, gy, z))
@@ -3088,6 +3089,24 @@ function M.roadTransitions(t, from, to)
     if gx then
       local d, r, A, B = nearRoad(gx, gy)
       S[#S + 1] = { al = al, x = gx, y = gy, d = d or 99, r = r or 2, A = A, B = B }
+    end
+  end
+  -- (14-dic, el usuario, horquilla del final del SS4 de Suecia, con captura marcada: «no hay cortes en los caminos ni
+  -- mallas naranjas avisando de la curva cerrada») un giro cerrado por carretera (HAIRPIN_DEG o más en ~25 m: una
+  -- horquilla o un cruce donde se cambia de carretera) lleva el mismo perímetro de mallas que una transición, de
+  -- HAIRPIN_PERIM_M antes a HAIRPIN_PERIM_M después. MARK:hairpin-perimeter
+  for i = 4, #S - 3 do
+    local p, q, c = S[i - 3], S[i + 3], S[i]
+    local ax, ay, bx, by = c.x - p.x, c.y - p.y, q.x - c.x, q.y - c.y
+    local la, lb = math.sqrt(ax * ax + ay * ay), math.sqrt(bx * bx + by * by)
+    if la > 2 and lb > 2 and c.d <= c.r + 1.5 then
+      local ang = math.deg(math.acos(math.max(-1, math.min(1, (ax * bx + ay * by) / (la * lb)))))
+      local key = 'H' .. math.floor(c.al / 80)
+      if ang >= M.HAIRPIN_DEG and not M.transDone[key] then
+        M.transDone[key] = true
+        local okP, nP = pcall(M.transPerimeter, t, c.al - M.HAIRPIN_PERIM_M, c.al + M.HAIRPIN_PERIM_M)
+        log('I', TAG, ('sharp turn at %.0f m (%.0f deg): perimeter, %s nets'):format(c.al, ang, tostring(okP and nP)))
+      end
     end
   end
   local made = 0

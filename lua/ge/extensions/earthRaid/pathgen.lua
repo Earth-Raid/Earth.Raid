@@ -1424,7 +1424,7 @@ local function build(t, tb, sec)
         end
       end
     end
-    sec.edit = alpha.TERRAIN_EDIT or (M.EDIT_BRIDGE_GAPS and (hasB or joined)) or hasIce or false
+    sec.edit = alpha.TERRAIN_EDIT or (M.EDIT_BRIDGE_GAPS and (hasB or joined)) or hasIce or M.editStage or false
     sec.wide = (not alpha.TERRAIN_EDIT) and sec.edit or false
   end
   profile(S, sec)
@@ -1889,6 +1889,18 @@ end
 -- clasifica, no construye y no barre la calzada. MARK:pathgen-only-marked
 M.LIST_MOD, M.LIST_AUDIT = '/earthRaid/pathgen_stages.json', '/settings/earthRaid/pathgen_stages.json'
 local activeFor, activeOn = nil, false
+-- (14-dic, el usuario, final del SS4 de Suecia: «en el trozo que hay al final sin camino, debemos allanar un poco el
+-- terreno para generar un camino que quede natural como los que conecta, bien enlazado») tramos donde los huecos sin
+-- carretera también se allanan, aunque no tengan puente ni hielo: lista `edit` de pathgen_stages.json. MARK:pathgen-edit-stages
+function M.editMarked(ev, stg)
+  if not (ev and stg) then return false end
+  local key = tostring(ev) .. '/' .. tostring(stg)
+  for _, f in ipairs({ M.LIST_MOD, M.LIST_AUDIT }) do
+    local j = jsonReadFile(f)
+    for _, k in ipairs(type(j) == 'table' and type(j.edit) == 'table' and j.edit or {}) do if k == key then return true end end
+  end
+  return false
+end
 function M.marked(ev, stg)
   if not (ev and stg) then return false end
   local key = tostring(ev) .. '/' .. tostring(stg)
@@ -1918,6 +1930,7 @@ function M.update(t, along, dt)
     local stg = package.loaded['earthRaid/stage']
     local st = stg and stg.state and stg.state()
     activeOn = M.FORCE == true or (st ~= nil and M.marked(st.eventId, st.stageId))
+    M.editStage = st ~= nil and M.editMarked(st.eventId, st.stageId) or false
     log('I', TAG, 'pathgen ' .. (activeOn and 'ON' or 'off') .. ' for ' .. tostring(st and st.eventId) .. '/' .. tostring(st and st.stageId))
   end
   if not activeOn then return end
