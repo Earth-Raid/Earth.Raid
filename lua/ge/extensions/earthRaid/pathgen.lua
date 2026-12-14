@@ -56,7 +56,7 @@ M.EDIT_ICE_GAPS = true
 -- había: el camino sube y baja con el terreno, sin escalones, en vez de quedar como una mesa. MARK:path-natural
 -- (14-dic, tras probarlo el usuario: «intenta aplanar el terreno algo más, está muy bacheado») ventana de 7 m y solo el
 -- 15 % del relieve: sigue las subidas y bajadas largas del terreno, sin los baches cortos.
-M.NATURAL_SMOOTH_M, M.NATURAL_KEEP = 7, 0.15
+M.NATURAL_SMOOTH_M, M.NATURAL_KEEP = 9, 0.05
 M.LEAD_M = 40
 M.BLEND_MAX_M = 8
 -- (27-nov, el usuario, puente del shakedown: «el camino integrado con el terreno; rellenar el terreno suavizándolo más ancho,
@@ -814,7 +814,9 @@ local function profile(S, sec)
     local sb, sl, sr, n = 0, 0, 0, 0
     for q = math.max(1, k - wb), math.min(N, k + wb) do sb, sl, sr, n = sb + S[q].bank0, sl + S[q].bl, sr + S[q].br, n + 1 end
     local e = math.max(0, math.min(1, math.min(p.s - S[1].s, S[N].s - p.s) / (M.OVERLAP_M + 12)))
-    p.bank = p.bridge and 0 or sb / n * e
+    -- MARK:path-natural (14-dic, el usuario: «sigue bastante bacheada, igual que las carreteras de origen y destino»)
+    -- medido: los caminos de Earth son planos de lado a lado (0,2 cm entre rodadas); con peralte el nuestro daba 5–8 cm
+    p.bank = (p.bridge or natural) and 0 or sb / n * e
     p.sbl, p.sbr = sl / n, sr / n
   end
   for _, p in ipairs(S) do p.blend = math.max(p.blend, p.sbl, p.sbr) end
