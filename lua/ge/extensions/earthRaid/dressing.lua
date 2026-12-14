@@ -2947,8 +2947,11 @@ function M.transPerimeter(t, from, to, retry)
       local cx, cy, dx, dy, half, onRoad = kx, ky, tdx, tdy, nil, false
       local rd = roadGeo(kx, ky)
       local wait = false
+      local inGap = pg and pg.gapAt and pg.gapAt(t, al) or false
       if not rd then
-        cx, pend, wait = nil, true, true   -- el mapa de carreteras de aquí no está cargado: pendiente
+        -- sin ninguna carretera a la vista: en mitad de un camino generado es lo normal (va por él); fuera de uno, el
+        -- mapa de carreteras de aquí no está cargado: pendiente
+        if not inGap then cx, pend, wait = nil, true, true end
       elseif rd.dx and rd.d <= math.max(7, rd.r + 4) then
         local c = rd.dx * tdx + rd.dy * tdy
         if math.abs(c) >= 0.8 then
@@ -2961,7 +2964,7 @@ function M.transPerimeter(t, from, to, retry)
       end
       -- ni carretera ni camino generado aquí: o el mapa de carreteras aún no ha llegado (da una carretera lejana) o no
       -- sabemos por dónde va la calzada. No se pone nada a ciegas: pendiente.
-      if cx and not onRoad and not (pg and pg.gapAt and pg.gapAt(t, al)) then cx, pend, wait = nil, true, true end
+      if cx and not onRoad and not inGap then cx, pend, wait = nil, true, true end
       if cx and not onRoad and pg and pg.bridgeAt and pg.bridgeAt(t, al) then cx = nil end   -- puente, rampa, agua o hielo
       if cx and not onRoad then
         local okC, c = pcall(function() return pg and pg.centerAt and pg.centerAt(t, al) end)
@@ -2980,7 +2983,7 @@ function M.transPerimeter(t, from, to, retry)
             local qx, qy = px + dx * f, py + dy * f
             -- ni sobre una calzada del juego…
             local r2 = roadGeo(qx, qy)
-            if not r2 or r2.d < r2.r + 0.6 then clear = false break end
+            if (r2 and r2.d < r2.r + 0.6) or (not r2 and not inGap) then clear = false break end
             -- …ni sobre el camino del tramo
             local la3, lo3 = a.toGeo(qx, qy, 0)
             local lx, ly = geo.toLocal(t, la3, lo3)
