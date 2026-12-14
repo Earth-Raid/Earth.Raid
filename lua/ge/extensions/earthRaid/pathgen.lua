@@ -1148,6 +1148,11 @@ local function axisGrid(list, fx, fy)
 end
 local function inGrid(g, x, y) return g[math.floor(x / 16) * 131072 + math.floor(y / 16)] == true end
 
+M.CLEAR_IN_M = 3.2
+local function isGroup(it)
+  local ok, nm = pcall(function() return tostring(it:getData():getName()):lower() end)
+  return ok and nm:find('group', 1, true) ~= nil
+end
 local function clearForest(S, sec, sweep)
   local mid = S[math.floor(#S / 2)]
   local rad = (S[#S].s - S[1].s) / 2 + 20
@@ -1214,7 +1219,11 @@ local function clearForest(S, sec, sweep)
                 end)
               end
             end
-          elseif (d < M.CLEAR_M or d - canopy(it) < M.HALF_M) and not p.bridge then
+          -- MARK:clear-inside-only (14-dic, el usuario: «solo debes quitar los que estén dentro de la calzada estorbando el
+          -- paso; si están a los lados no los toques» — y medido: 7644 elementos retirados en 600 m de camino) solo el
+          -- tronco dentro del camino (CLEAR_IN_M del eje); la copa solo cuenta en los GRUPOS de árboles, que reparten
+          -- troncos por todo su radio. Sustituye a «nada a menos de 1 m del borde» (22-nov).
+          elseif (d < M.CLEAR_IN_M or (d < M.CLEAR_IN_M + 6 and d - canopy(it) < M.HALF_M and isGroup(it))) and not p.bridge then
             local okR = pcall(function()
               local dat = it:getData()
               local nm = tostring(dat:getName()):lower()
