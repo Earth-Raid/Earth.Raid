@@ -50,6 +50,11 @@ M.RAMP_EASE = 0.006
 -- con el canto arriba y el quiebro abajo, quedaba sin tocar porque el terreno solo se remodela en huecos con puente) los
 -- huecos de camino que tocan hielo a la vista también se remodelan. MARK:ice-shore-edit
 M.EDIT_ICE_GAPS = true
+-- (14-dic, el usuario, hueco del final del SS4 de Suecia: «el alisado es demasiado llano, hay que hacerlo más realista y
+-- que se parezca a las carreteras que hay alrededor, más natural») en los huecos de los tramos de la lista `edit` (sin
+-- puente ni agua) el perfil se suaviza con media ventana (NATURAL_SMOOTH_M) y conserva NATURAL_KEEP del relieve que
+-- había: el camino sube y baja con el terreno, sin escalones, en vez de quedar como una mesa. MARK:path-natural
+M.NATURAL_SMOOTH_M, M.NATURAL_KEEP = 4, 0.4
 M.LEAD_M = 40
 M.BLEND_MAX_M = 8
 -- (27-nov, el usuario, puente del shakedown: «el camino integrado con el terreno; rellenar el terreno suavizándolo más ancho,
@@ -670,7 +675,9 @@ local function profile(S, sec)
   local hasWater = false
   for _, p in ipairs(S) do if p.water then hasWater = true break end end
   local OV = hasWater and 24 or M.OVERLAP_M     -- con agua el enganche con el camino real es más largo (sin escalón)
-  local w = math.floor((afterFinish and M.SMOOTH_AFTER_M or M.SMOOTH_M) / M.STEP_M)
+  local natural = M.editStage and not hasWater and not afterFinish
+  if natural then for _, p in ipairs(S) do if p.bridge then natural = false break end end end
+  local w = math.floor((afterFinish and M.SMOOTH_AFTER_M or (natural and M.NATURAL_SMOOTH_M) or M.SMOOTH_M) / M.STEP_M)
   for k, p in ipairs(S) do
     if p.bridge then p.H = p.deck
     elseif p.water then
@@ -695,6 +702,7 @@ local function profile(S, sec)
         if not S[q].water then sum, n = sum + S[q].base, n + 1 end
       end
       p.H = n > 0 and sum / n or p.th
+      if natural and p.th then p.H = p.H + (p.th - p.H) * M.NATURAL_KEEP end   -- MARK:path-natural
       -- en los solapes con el camino real, de vuelta al terreno que hay
       -- (no en el extremo que sigue en otro trozo del mismo hueco)
       -- (también entre trozos del mismo hueco: cada trozo empieza y acaba LEAD_M dentro del vecino, sobre lo que el vecino
@@ -1934,6 +1942,7 @@ function M.update(t, along, dt)
   if not M.enabled or not t then return end
   if activeFor ~= t then
     activeFor = t
+    pcall(M.earthUnhide)   -- MARK:earth-hider
     local stg = package.loaded['earthRaid/stage']
     local st = stg and stg.state and stg.state()
     activeOn = M.FORCE == true or (st ~= nil and M.marked(st.eventId, st.stageId))
@@ -2035,6 +2044,91 @@ M.TRACK_CLEAR_S, M.TRACK_CLEAR_AHEAD_M = 3, 220
 -- la copa no cuenta. Y solo en camino generado (en el tramo) o, en la repetición, donde el grafo está cargado y no hay
 -- carretera: antes, con el grafo aún sin cargar, un camino de verdad se tomaba por «sin carretera» y se talaba entero.
 M.TRACK_CLEAR_M = 2.4
+-- (14-dic, el usuario: «sigue habiendo árboles en mitad del camino que estamos generando») BeamNG.Earth ya no guarda
+-- su vegetación como elementos sueltos de un Forest que se puedan buscar y quitar (aquí daban 0 de 2639 Forest): la
+-- lleva por teselas propias, cada una en su marco. Para lo que otros módulos necesitan ocultar ofrece su gancho
+-- `trees.hiders[nombre](grupo, x, y, ancla)` y `trees.refreshNear`; es el que usamos: se apuntan los árboles, arbustos
+-- y rocas con el pie a menos de EARTH_HIDE_M del eje del camino generado (su posición en el mundo se saca de la tesela
+-- con geotile.apply) y el gancho los oculta. Solo vegetación: ni señales, ni postes, ni quitamiedos. Se quedan
+-- ocultos también en la repetición; vuelven al montar otro tramo. Todo entre pcall: si Earth cambia, no se oculta
+-- nada y no se rompe nada. MARK:earth-hider
+M.EARTH_HIDE_M = 3.2
+local hideSet, hideTiles, hideOn, hideN = {}, {}, false, 0
+local function vegGroup(g)
+  g = tostring(g)
+  return (g:find('decid', 1, true) or g:find('conifer', 1, true) or g:find('shrub', 1, true) or g:find('pine', 1, true)
+    or g:find('oak', 1, true) or g:find('palm', 1, true) or g:find('juniper', 1, true) or g:find('tropical', 1, true)
+    or g:find('mediterr', 1, true) or g:find('clump', 1, true) or g:find('rock', 1, true)) ~= nil
+end
+local function earthHider(g, x, y, anchor)
+  local a = hideSet[anchor]
+  if not a then return false end
+  local ax = a[x]
+  return ax ~= nil and ax[y] == true and vegGroup(g)
+end
+function M.earthUnhide()
+  local okT, trees = pcall(require, 'beamngEarth/trees')
+  if okT and trees and trees.hiders then trees.hiders.earthRaid = nil end
+  if okT and trees and trees.refreshNear then
+    for _, e in pairs(hideTiles) do if e.any then pcall(trees.refreshNear, e.anchor, e.cx, e.cy, 1) end end
+  end
+  hideSet, hideTiles, hideOn, hideN = {}, {}, false, 0
+end
+-- pts: { {x, y}, ... } el eje del camino generado, un punto cada ~2 m; ver: cambia cuando hay camino nuevo
+function M.earthHide(pts, ver)
+  if #pts == 0 then return 0 end
+  local okT, trees = pcall(require, 'beamngEarth/trees')
+  local okG, gt = pcall(require, 'beamngEarth/geotile')
+  if not (okT and okG and type(trees) == 'table' and type(gt) == 'table' and trees.debugTiles and trees.hiders and trees.refreshNear and gt.apply) then return 0 end
+  local x0, y0, x1, y1 = math.huge, math.huge, -math.huge, -math.huge
+  for _, p in ipairs(pts) do x0, y0, x1, y1 = math.min(x0, p[1]), math.min(y0, p[2]), math.max(x1, p[1]), math.max(y1, p[2]) end
+  local R, R2 = M.EARTH_HIDE_M, M.EARTH_HIDE_M ^ 2
+  x0, y0, x1, y1 = x0 - R, y0 - R, x1 + R, y1 + R
+  local n = 0
+  for key, t in pairs(trees.debugTiles()) do
+    local h = t.half or 128
+    if t.f and t.s and t.n and t.cx and t.cx + h >= x0 and t.cx - h <= x1 and t.cy + h >= y0 and t.cy - h <= y1 then
+      local id = tostring(t.id or key)
+      local sig = tostring(t.n) .. ':' .. tostring(ver)
+      local e = hideTiles[id]
+      if not e or e.sig ~= sig then
+        e = e or { anchor = t.anchor, cx = t.cx, cy = t.cy }
+        e.sig = sig
+        hideTiles[id] = e
+        local pl = t.geo and (t.madePl or t.pl) or nil
+        local f, st = t.f, t.s
+        local found = 0
+        for i = 1, t.n do
+          local b = (i - 1) * st
+          local x, y, z = f[b + 2], f[b + 3], f[b + 4]
+          local wx, wy = x, y
+          if pl then wx, wy = gt.apply(pl, x, y, z) end
+          if wx >= x0 and wx <= x1 and wy >= y0 and wy <= y1 then
+            for k = 1, #pts do
+              local q = pts[k]
+              if (q[1] - wx) ^ 2 + (q[2] - wy) ^ 2 < R2 then
+                local a = hideSet[t.anchor]
+                if not a then a = {} hideSet[t.anchor] = a end
+                local ax = a[x]
+                if not ax then ax = {} a[x] = ax end
+                if not ax[y] then ax[y] = true found = found + 1 end
+                break
+              end
+            end
+          end
+        end
+        if found > 0 then
+          e.any = true
+          n = n + found
+          if not hideOn then trees.hiders.earthRaid = earthHider hideOn = true end
+          pcall(trees.refreshNear, t.anchor, t.cx, t.cy, 1)
+        end
+      end
+    end
+  end
+  if n > 0 then hideN = hideN + n log('I', TAG, ('pathgen: %d trees and bushes on the generated path hidden (%d in total)'):format(n, hideN)) end
+  return n
+end
 local tcT, tcOff, tcFor = 1e9, {}, nil
 function M.trackClear(t, along, dt)
   if not t or not along then return 0 end
@@ -2062,6 +2156,16 @@ function M.trackClear(t, along, dt)
     end
     if e then pts[#pts + 1] = e end
   end
+  -- la vegetación de BeamNG.Earth, por su gancho (MARK:earth-hider)
+  pcall(function()
+    local P, nb = {}, 0
+    for _, s2 in ipairs(sections) do if s2.built then nb = nb + 1 end end
+    for s = math.floor(math.max(0, along - 60) / 2) * 2, math.min(endAt(t), along + M.TRACK_CLEAR_AHEAD_M + 60), 2 do
+      local c = (T == t) and M.centerAt(t, s) or nil
+      if c then P[#P + 1] = { c.x, c.y } end
+    end
+    if #P > 0 then M.earthHide(P, nb) end
+  end)
   if #pts == 0 then return 0 end
   local cx, cy = gpos(t, math.min(endAt(t), along + 90))
   if not cx then return 0 end
