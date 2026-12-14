@@ -227,7 +227,13 @@ end
 -- desde la salida de la carretera anterior hacia la entrada del puente») dos filas de malla naranja, una a cada lado,
 -- desde la boca del tablero por la que llega el tramo hacia atrás, hasta la carretera de la que se sale (o `max` m),
 -- un poco más abiertas al empezar. Sin colisión, como las demás mallas. MARK:bridge-entry-corridor
-M.CORRIDOR = { on = true, max = 60, step = 11, side = 1.4, widen = 2.5, roadM = 3 }
+-- (14-dic, el usuario recolocó a mano en F11 las mallas de la entrada del puente del shakedown de Umeå: «déjalas como
+-- están y aprende para casos similares». Su montaje está en el paquete —layout.props del tramo— y aquí queda lo
+-- aprendido para los demás puentes): las dos filas a la MISMA distancia del eje todo el pasillo (4,6 m, no en embudo),
+-- cada malla con la dirección del camino en su punto (siguen la curva, punta con punta). Una de las suyas quedó más
+-- abierta (7,6 m, a la derecha en el m 1574) y no está claro por qué: `bend` abre la fila de fuera de una curva, pero
+-- va a 0 hasta que el usuario diga si es una norma.
+M.CORRIDOR = { on = true, max = 60, step = 11, side = 2.4, widen = 0, roadM = 3, bend = 0, bendDeg = 12 }
 local function corridor(b)
   local C = M.CORRIDOR
   if not C.on or b.corridor then return end
@@ -287,8 +293,22 @@ local function corridor(b)
     local z = core_terrain.getTerrainHeight(vec3(px, py, 0)) or 0
     local okR, _, _, d = pcall(map.findClosestRoad, vec3(px, py, z))
     if okR and d and d < C.roadM and s > C.step then break end   -- ya en la carretera anterior
-    local lat = M.CLEAR_HALF + C.side + C.widen * s / C.max
+    local lat0 = M.CLEAR_HALF + C.side + C.widen * s / C.max
+    -- ¿curva aquí? el lado de fuera, más abierto
+    local outer = 0
+    if eAl and t and eAl - s > 12 then
+      pcall(function()
+        local ax, ay = geo.dirAt(t, eAl - s - 8)
+        local bx2, by2 = geo.dirAt(t, eAl - s + 8)
+        local cr = ax * by2 - ay * bx2
+        local ang = math.deg(math.asin(math.max(-1, math.min(1, cr))))
+        -- ux,uy mira hacia atrás: con el trazado girando a la izquierda (cr > 0) el lado de fuera es el derecho del
+        -- sentido de marcha, que en este marco es sd = 1
+        if math.abs(ang) >= (C.bendDeg or 12) then outer = ang > 0 and 1 or -1 end
+      end)
+    end
     for _, sd in ipairs({ 1, -1 }) do
+      local lat = lat0 + ((outer == sd) and (C.bend or 0) or 0)
       local la, lo = a.toGeo(px - uy * lat * sd, py + ux * lat * sd, z)
       if la then
         -- (13-dic) pathgen = true: el pasillo va por definición donde no hay carretera del juego; sin esto la guardia
