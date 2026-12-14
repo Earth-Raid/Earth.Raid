@@ -266,8 +266,21 @@ local function build()
   end
   do   -- MARK:ice-no-floating
     local function terr(x, y) local z = core_terrain.getTerrainHeight(vec3(x, y, 0)) if z and z > M.UNLOADED_Z then return z end end
+    -- MARK:ice-near-road (14-dic, vigilante: ice.update hasta 64 ms) solo los puntos del trazado a menos de 700 m del
+    -- coche (antes, el trazado entero —27 km— por cada losa de borde)
+    local roadNear
     local function routeUsesIce(pos)
       if not road then return false end
+      if not roadNear then
+        roadNear = {}
+        local v0 = be:getPlayerVehicle(0)
+        local c0 = v0 and v0:getPosition()
+        for k = 1, #road do
+          local p = road[k]
+          if not c0 or (p[1] - c0.x) ^ 2 + (p[2] - c0.y) ^ 2 < 700 * 700 then roadNear[#roadNear + 1] = p end
+        end
+      end
+      local road = roadNear
       local r2 = (T * 0.75) ^ 2
       for k = 1, #road do
         local p = road[k]

@@ -824,6 +824,7 @@ M.NEAR_FREEZE_M = 130
 -- MARK:reground-budget
 M.REGROUND_RR = 10
 M.REGROUND_MAX = 15
+M.REGROUND_FREE_MAX = 30
 M.REGROUND_TH_EPS = 0.05
 local rrCursor = 0
 local function cheapTh(it)
@@ -871,6 +872,9 @@ function M.reground(lat, lon, radiusM, free, div)
         elseif rr < RRN then go = true rr = rr + 1 end
       end
       if go and not free and full >= MAXN then go = false end
+      -- MARK:reground-free-cap (14-dic, vigilante: hasta 38 ms) también al apoyar «todo» tras cambiar el terreno hay
+      -- tope por llamada; el resto lo recoge la rueda normal en los fotogramas siguientes
+      if go and free and full >= M.REGROUND_FREE_MAX then go = false end
     end
     if go then
       full = full + 1

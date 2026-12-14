@@ -2912,7 +2912,7 @@ end
 -- «sobre el trazado» (el eje del KMZ puede ir por fuera de la calzada, justo donde toca la malla): ya van medidas
 -- contra la calzada de verdad.
 M.perimPending = {}
-M.PERIM_MS = 5
+M.PERIM_MS = 3
 local perimTurn = 0
 function M.perimRetry(t)
   local list = {}
@@ -2997,6 +2997,7 @@ function M.transPerimeter(t, from, to, retry)
       end
       for _, sg in ipairs({ 1, -1 }) do
         local key = k .. ':' .. sg
+        if tmP:stop() > M.PERIM_MS then pend = true break end
         if wait then
           -- pendiente
         elseif cx and not M.perimDone[key] then
