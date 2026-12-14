@@ -54,7 +54,9 @@ M.EDIT_ICE_GAPS = true
 -- que se parezca a las carreteras que hay alrededor, más natural») en los huecos de los tramos de la lista `edit` (sin
 -- puente ni agua) el perfil se suaviza con media ventana (NATURAL_SMOOTH_M) y conserva NATURAL_KEEP del relieve que
 -- había: el camino sube y baja con el terreno, sin escalones, en vez de quedar como una mesa. MARK:path-natural
-M.NATURAL_SMOOTH_M, M.NATURAL_KEEP = 4, 0.4
+-- (14-dic, tras probarlo el usuario: «intenta aplanar el terreno algo más, está muy bacheado») ventana de 7 m y solo el
+-- 15 % del relieve: sigue las subidas y bajadas largas del terreno, sin los baches cortos.
+M.NATURAL_SMOOTH_M, M.NATURAL_KEEP = 7, 0.15
 M.LEAD_M = 40
 M.BLEND_MAX_M = 8
 -- (27-nov, el usuario, puente del shakedown: «el camino integrado con el terreno; rellenar el terreno suavizándolo más ancho,
