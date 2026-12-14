@@ -2885,7 +2885,7 @@ end
 -- Ahora, donde hay carretera del juego, se centra en SU eje, con SU dirección y a su radio + PERIM_ROAD_SIDE_M; donde
 -- no la hay, en el camino generado. Y ninguna malla con el centro o una punta sobre una calzada. MARK:trans-perimeter
 M.PERIM_ROAD_SIDE_M = 2.2
-M.HAIRPIN_DEG, M.HAIRPIN_PERIM_M = 60, 60
+M.HAIRPIN_DEG, M.HAIRPIN_PERIM_M, M.HAIRPIN_CLOSE_M = 60, 60, 12
 local function roadGeo(gx, gy)
   local z = core_terrain.getTerrainHeight(vec3(gx, gy, 0)) or 0
   local okR, n1, n2, d = pcall(map.findClosestRoad, vec3(gx, gy, z))
@@ -2962,6 +2962,7 @@ function M.transPerimeter(t, from, to, retry)
       -- ni carretera ni camino generado aquí: o el mapa de carreteras aún no ha llegado (da una carretera lejana) o no
       -- sabemos por dónde va la calzada. No se pone nada a ciegas: pendiente.
       if cx and not onRoad and not (pg and pg.gapAt and pg.gapAt(t, al)) then cx, pend, wait = nil, true, true end
+      if cx and not onRoad and pg and pg.bridgeAt and pg.bridgeAt(t, al) then cx = nil end   -- puente, rampa, agua o hielo
       if cx and not onRoad then
         local okC, c = pcall(function() return pg and pg.centerAt and pg.centerAt(t, al) end)
         if okC and c and (c.x - kx) ^ 2 + (c.y - ky) ^ 2 < 36 then cx, cy = c.x, c.y end
@@ -3105,7 +3106,30 @@ function M.roadTransitions(t, from, to)
       if ang >= M.HAIRPIN_DEG and not M.transDone[key] then
         M.transDone[key] = true
         local okP, nP = pcall(M.transPerimeter, t, c.al - M.HAIRPIN_PERIM_M, c.al + M.HAIRPIN_PERIM_M)
-        log('I', TAG, ('sharp turn at %.0f m (%.0f deg): perimeter, %s nets'):format(c.al, ang, tostring(okP and nP)))
+        -- (14-dic, el usuario: «el giro cerrado hay que señalizarlo y cortar las vías para no confundir al piloto») las
+        -- carreteras que no se toman: la que sigue de frente según se llega y la que viene de cara a la salida. Cinta
+        -- roja y blanca cruzándolas, a HAIRPIN_CLOSE_M del giro, si de verdad hay carretera y no es la del tramo.
+        local nC = 0
+        local function closeArm(hx, hy)
+          local cx, cy = c.x + hx * M.HAIRPIN_CLOSE_M, c.y + hy * M.HAIRPIN_CLOSE_M
+          local d2, r2, A2, B2 = nearRoad(cx, cy)
+          if not (d2 and A2 and B2 and d2 < r2 + 1) then return end
+          local rx, ry = roadDir(A2, B2, hx, hy)
+          if not rx or rx * hx + ry * hy < 0.6 then return end   -- esa carretera no va en esa dirección
+          local la3, lo3 = api().toGeo(cx, cy, 0)
+          local lx, ly = geo.toLocal(t, la3, lo3)
+          local okJ, _, latT = pcall(geo.project, t, lx, ly, 1, 0, #t.pts)
+          if not (okJ and latT and math.abs(latT) > (r2 or 3) + 2.5) then return end   -- es la del tramo
+          local half = (r2 or 3) + 0.5
+          local kind = half * 2 <= 6 and 'tape6' or half * 2 <= 8 and 'tape' or 'tape10'
+          local px, py = -ry, rx
+          local la4, lo4 = api().toGeo(cx + px * half, cy + py * half, 0)
+          local it = la4 and props.add(kind, la4, lo4, px, py, 0, { noCollision = false })
+          if it then it.closure, it.roadOk = true, true nC = nC + 1 end
+        end
+        pcall(closeArm, ax / la, ay / la)
+        pcall(closeArm, -bx / lb, -by / lb)
+        log('I', TAG, ('sharp turn at %.0f m (%.0f deg): perimeter, %s nets, %d roads closed'):format(c.al, ang, tostring(okP and nP), nC))
       end
     end
   end

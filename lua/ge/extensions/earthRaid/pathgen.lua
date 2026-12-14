@@ -1467,6 +1467,13 @@ local function build(t, tb, sec)
     if la then props.reground(la, lo, (S[#S].s - S[1].s) / 2 + 60, true) end
   end)
   log('I', TAG, ('pathgen: camino %.0f-%.0f m hecho (%d celdas)'):format(sec.from, sec.to, n))
+  -- (14-dic, el usuario: «hay que señalizar bien con mallas naranjas a ambos lados, para ayudar a visualizar la ruta»)
+  -- el camino generado, perimetrado de punta a punta (no el puente ni el hielo: allí van el pasillo y las mallas del
+  -- hielo; ni donde el usuario dejó las suyas). MARK:path-perimeter
+  pcall(function()
+    local dr = package.loaded['earthRaid/dressing']
+    if dr and dr.transPerimeter and T then dr.transPerimeter(T, sec.from - 10, sec.to + 10) end
+  end)
   return true
 end
 

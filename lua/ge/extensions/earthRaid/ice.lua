@@ -45,6 +45,12 @@ M.CACHE_DIR = '/settings/earthRaid/icecache/'
 M.BUILD_R = 500      -- solo se hiela alrededor del coche (el resto, al acercarse)
 M.LEVEL_R = M.TILE * 1.5   -- losas vecinas (también en diagonal)
 M.LEVEL_MAX = 0.5         -- diferencia máxima que se iguala (más: son aguas distintas, p. ej. un río que baja)
+-- (14-dic, el usuario, SS4 de Suecia km 26,7, con captura: «¿qué es esta plancha de hielo encima del camino?… hay que
+-- arreglar esa losa, queda fatal ahí volando») BeamNG.Earth tiene ahí agua a 158,2 m sobre una ladera: por un lado el
+-- suelo queda metros por debajo y la losa se ve en el aire. Una losa del BORDE del hielo cuyo canto queda a más de
+-- FLOAT_M sobre un suelo que no es agua (ni dentro ni justo fuera) se quita, y las de detrás en las pasadas siguientes;
+-- nunca con el coche cerca ni donde el trazado va de verdad sobre el hielo. Sus mallas se van con ella. MARK:ice-no-floating
+M.FLOAT_M = 1.5
 M.UNLOADED_Z = -15.9   -- altura que devuelve el terreno de Earth donde aún no ha cargado
 
 local road = nil     -- { {x, y}, ... } en coordenadas del juego
@@ -258,6 +264,55 @@ local function build()
       if not water and not unknown then pcall(function() o:delete() end) slabs[key] = nil count = count - 1 removed = removed + 1 end
     end
   end
+  do   -- MARK:ice-no-floating
+    local function terr(x, y) local z = core_terrain.getTerrainHeight(vec3(x, y, 0)) if z and z > M.UNLOADED_Z then return z end end
+    local function routeUsesIce(pos)
+      if not road then return false end
+      local r2 = (T * 0.75) ^ 2
+      for k = 1, #road do
+        local p = road[k]
+        if (p[1] - pos.x) ^ 2 + (p[2] - pos.y) ^ 2 <= r2 then
+          local z = terr(p[1], p[2])
+          if not z or z < pos.z - 0.2 then return true end
+        end
+      end
+      return false
+    end
+    local floated = 0
+    for _ = 1, 3 do
+      local gone = {}
+      for key, o in pairs(slabs) do
+        local okP, pos = pcall(function() return o:getPosition() end)
+        local i, j = tostring(key):match('^(-?%d+)_(-?%d+)$')
+        i, j = tonumber(i), tonumber(j)
+        if okP and pos and i and not nearCar(pos) and not routeUsesIce(pos) then
+          for _, e in ipairs({ { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } }) do
+            if not slabs[(i + e[1]) .. '_' .. (j + e[2])] then
+              local low, n = 0, 0
+              for _, f in ipairs({ -0.35, 0, 0.35 }) do
+                local sx, sy = (e[1] == 0 and f * T or 0), (e[2] == 0 and f * T or 0)
+                local x1, y1 = pos.x + e[1] * T * 0.48 + sx, pos.y + e[2] * T * 0.48 + sy
+                local x2, y2 = pos.x + e[1] * T * 0.75 + sx, pos.y + e[2] * T * 0.75 + sy
+                local z1, z2 = terr(x1, y1), terr(x2, y2)
+                if z1 and z2 then
+                  n = n + 1
+                  if pos.z - z1 > M.FLOAT_M and pos.z - z2 > M.FLOAT_M and not surfaceAt(W, x2, y2, z2) then low = low + 1 end
+                end
+              end
+              if n == 3 and low >= 2 then gone[key] = o break end
+            end
+          end
+        end
+      end
+      local any = false
+      for key, o in pairs(gone) do
+        pcall(function() o:delete() end)
+        slabs[key] = nil count = count - 1 removed = removed + 1 floated = floated + 1 any = true
+      end
+      if not any then break end
+    end
+    if floated > 0 then log('I', TAG, ('frozen water: %d ice slabs hanging in the air removed'):format(floated)) end
+  end
   -- (27-nov, visto en Umeå: el río a 0,68 m y la bahía a 1,0 m dejaban escalones de 30 cm entre losas) todas las losas que
   -- se tocan (a menos de LEVEL_R m) quedan a la misma altura: la más alta del grupo
   if added > 0 or removed > 0 then
@@ -320,7 +375,7 @@ local function placeFlags()
   -- las que quedaron bajo un puente (puesto después que ellas), fuera
   for i = #flags, 1, -1 do
     local f = flags[i]
-    if underBridge(f.x, f.y) then pcall(function() f.o:delete() end) table.remove(flags, i) end
+    if underBridge(f.x, f.y) or (f.key and not slabs[f.key]) then pcall(function() f.o:delete() end) table.remove(flags, i) end   -- (14-dic) y las de una losa que ya no está
   end
   local total = 0
   for k = 2, math.min(#road, finIdx or #road) do total = total + math.sqrt((road[k][1] - road[k - 1][1]) ^ 2 + (road[k][2] - road[k - 1][2]) ^ 2) end
