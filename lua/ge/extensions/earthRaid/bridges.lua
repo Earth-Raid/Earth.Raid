@@ -293,8 +293,8 @@ local function corridor(b)
       if la then
         -- (13-dic) pathgen = true: el pasillo va por definición donde no hay carretera del juego; sin esto la guardia
         -- del tramo («nada que delimite a más de 12 m de toda carretera») rechazaba las diez mallas (0 en el registro)
-        local it = props.add('meshBarricade', la, lo, ux, uy, 0, { noCollision = true, pathgen = true })
-        if it then it.roadOk, it.edgeOk, it.bridgeCorridor = true, true, true n = n + 1 end
+        local it = props.add('meshBarricade', la, lo, ux, uy, 0, { noCollision = true, pathgen = true, escape = true })
+        if it then it.roadOk, it.edgeOk, it.bridgeCorridor, it.escape = true, true, true, true n = n + 1 end
       end
     end
   end
@@ -363,6 +363,27 @@ end
 M.deckLine = deckLine   -- (para el auditor y las pruebas)
 
 -- para el auditor de pistas: cómo han quedado los tableros
+-- (14-dic) por dónde del trazado entra y sale cada puente, y cuánto mide su pasillo: el perímetro de mallas de una
+-- transición se detiene donde empieza el pasillo. MARK:trans-perimeter
+function M.alongs(t)
+  local out = {}
+  local a = extensions.beamngEarth_api
+  local geo = require('earthRaid/geo')
+  if not (t and a and a.toGeo) then return out end
+  for _, b in ipairs(list) do
+    pcall(function()
+      local function al(p)
+        local la, lo = a.toGeo(p.x, p.y, 0)
+        local lx, ly = geo.toLocal(t, la, lo)
+        return (geo.project(t, lx, ly, 1, 0, #t.pts))
+      end
+      local h = b.dir * (M.LEN / 2)
+      local s1, s2 = al(b.c - h), al(b.c + h)
+      if s1 and s2 then out[#out + 1] = { entry = math.min(s1, s2), exit = math.max(s1, s2), corridor = (M.CORRIDOR.on and b.corridor) and M.CORRIDOR.max or 0 } end
+    end)
+  end
+  return out
+end
 function M.report()
   local out = {}
   for _, b in ipairs(list) do

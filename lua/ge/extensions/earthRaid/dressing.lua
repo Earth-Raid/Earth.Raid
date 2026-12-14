@@ -2752,7 +2752,7 @@ end
 -- (BeamNG.Earth carga el grafo de carreteras por zonas: stage.lua lo vuelve a llamar en marcha con la ventana por
 -- delante del coche; lo ya cortado se recuerda en `doneKeys` hasta el siguiente tramo)
 local doneKeys, tapeCount = {}, 0
-function M.resetClosures() doneKeys, tapeCount = {}, 0 M.transDone = {} M.transZones = {} M.lastFencedEnd = nil M.medicQueue = nil M.corridorDone = {} M.brakeDone = {} M.fenceGrid = {} M.escapeSpots = {} props.warmIdx = 1 if M.fenceMemoReset then M.fenceMemoReset() end end
+function M.resetClosures() doneKeys, tapeCount = {}, 0 M.transDone = {} M.transZones = {} M.perimDone = {} M.perimZones = {} M.lastFencedEnd = nil M.medicQueue = nil M.corridorDone = {} M.brakeDone = {} M.fenceGrid = {} M.escapeSpots = {} props.warmIdx = 1 if M.fenceMemoReset then M.fenceMemoReset() end end
 -- Calles que salen de un nodo contando como uno solo los nodos a menos de 3 m (cruces partidos): { nombre = true }, y el
 -- nombre canónico del grupo (el menor)
 local function farNb(name)
@@ -2861,6 +2861,84 @@ M.TRANS_CLEAR_M, M.TRANS_BACK_M, M.TRANS_FWD_M = 3.8, 25, 20
 -- TRANS_PERIM_BACK_M antes hasta TRANS_PERIM_FWD_M después, a TRANS_PERIM_SIDE_M del borde: siguen la curva y la del
 -- lado de la carretera que no se toma la deja cortada. MARK:trans-perimeter
 M.TRANS_PERIM_BACK_M, M.TRANS_PERIM_FWD_M, M.TRANS_PERIM_SIDE_M = 70, 90, 2.0
+-- (14-dic, el usuario, con dos capturas marcadas: «la entrada al puente perimetrada de esta manera», «una valla en mitad
+-- del camino y tres apiladas», «no puede haber vallas en paralelo, siempre en línea perimetrando la calzada e indicando
+-- los límites del tramo») UN solo constructor de perímetro para entrar y para salir de una carretera:
+--  · sobre una rejilla fija de posiciones (dos transiciones seguidas ya no ponen dos mallas en el mismo sitio);
+--  · centrado en el camino generado de verdad (pathgen.centerAt), no en el eje del KMZ;
+--  · ninguna malla con el centro o una punta a menos de la calzada + 1 m del trazado (la de dentro de un giro cerrado caía
+--    en mitad del camino): esa no se pone;
+--  · dentro del perímetro no queda ni entra ninguna otra malla naranja (las de curva, salto o cierre): PERIM_OWN_M;
+--  · se detiene donde empieza el pasillo de un puente, que sigue la línea hasta el tablero. MARK:trans-perimeter
+M.PERIM_OWN_M = 14
+M.perimDone, M.perimZones = {}, {}
+function M.inPerim(al)
+  for _, z in ipairs(M.perimZones) do if al >= z[1] and al <= z[2] then return true end end
+  return false
+end
+function M.perimeter(t, from, to)
+  local a = api()
+  if not (a and a.toGame) then return 0 end
+  local step = M.MESH_LEN_M + 0.5
+  from, to = math.max(8, from), math.min(t.total - 8, to)
+  local okB, spans = pcall(function() return require('earthRaid/bridges').alongs(t) end)
+  if okB and spans then
+    for _, sp in ipairs(spans) do
+      if sp.entry > from and sp.entry - sp.corridor < to then to = math.min(to, sp.entry - sp.corridor - 1) end
+      if sp.exit > from and sp.exit < to then from = sp.exit + 4 end
+    end
+  end
+  if to - from < step then return 0 end
+  M.perimZones[#M.perimZones + 1] = { from, to }
+  for _, it in ipairs(props.all()) do
+    if it.kind == 'meshBarricade' and it.lat and not it.dead and not it.hidden and not it.escape and not it.userFixed and not it.userLayout then
+      local lx, ly = geo.toLocal(t, it.lat, it.lon)
+      local okP, al2, lat2 = pcall(geo.project, t, lx, ly, 1, 0, #t.pts)
+      if okP and al2 and al2 >= from - 5 and al2 <= to + 5 and math.abs(lat2 or 99) < M.PERIM_OWN_M then pcall(props.hide, it) end
+    end
+  end
+  local pg = package.loaded['earthRaid/pathgen']
+  local n = 0
+  for k = math.ceil(from / step), math.floor(to / step) do
+    local al = k * step
+    local dx, dy = geo.dirAt(t, al)
+    local hw = math.max(2.5, math.min(hwAt(t, al), 3.5))
+    local la0, lo0 = at(t, al, 0, 0)
+    local kx, ky
+    if la0 then kx, ky = a.toGame(la0, lo0, 0) end
+    local ox, oy = 0, 0
+    local okC, c = pcall(function() return pg and pg.centerAt and pg.centerAt(t, al) end)
+    if okC and c and kx then ox, oy = c.x - kx, c.y - ky end
+    local off = math.sqrt(ox * ox + oy * oy)
+    if off > 6 then ox, oy, off = 0, 0, 0 end
+    for _, sg in ipairs({ 1, -1 }) do
+      local key = k .. ':' .. sg
+      if kx and dx and not M.perimDone[key] then
+        M.perimDone[key] = true
+        local la, lo = at(t, al, sg * (hw + M.TRANS_PERIM_SIDE_M), 0)
+        local px, py
+        if la then px, py = a.toGame(la, lo, 0) end
+        if px then
+          px, py = px + ox, py + oy
+          local clear = true
+          for _, f in ipairs({ 0, 4.7, -4.7 }) do
+            local la3, lo3 = a.toGeo(px + dx * f, py + dy * f, 0)
+            local lx, ly = geo.toLocal(t, la3, lo3)
+            local okP, al3, lat3 = pcall(geo.project, t, lx, ly, 1, 0, #t.pts)
+            if okP and lat3 and math.abs(lat3) < math.max(2.6, hw + 1.0 - off) then clear = false break end
+          end
+          if clear then
+            local la4, lo4 = a.toGeo(px, py, 0)
+            local it = la4 and props.add('meshBarricade', la4, lo4, dx, dy, 0, { noCollision = true, escape = true, pathgen = true })
+            if it then it.closure, it.roadOk, it.escape = true, true, true n = n + 1 end
+          end
+        end
+      end
+    end
+  end
+  log('I', TAG, ('perimeter %.0f-%.0f m: %d orange nets'):format(from, to, n))
+  return n
+end
 M.TRANS_WIDE = { meshBarricade = true, plasticBarrier = true, plasticBarrierW = true, hayBale = true, hayBale2 = true, barrel = true }
 M.transZones = {}
 function M.inTransZone(al)
@@ -3018,7 +3096,7 @@ function M.roadTransitions(t, from, to)
           end
         end
       end
-      made = made + meshAlong(t, p1.al + 4, p1.al + M.TRANS_MESH_M)
+      do local okP, nP = pcall(M.perimeter, t, p1.al - M.TRANS_PERIM_BACK_M, p1.al + M.TRANS_PERIM_FWD_M) if okP and nP then made = made + nP else log('W', TAG, 'perimeter: ' .. tostring(nP)) end end   -- MARK:trans-perimeter (antes: meshAlong, 30 m)
       local da = math.max(0, p1.al - 100)
       if place('danger', t, da, hwAt(t, da) + M.SIDE_PAD_M, 180) then made = made + 1 end
       log('I', TAG, ('road transition: leaves the road at %.0f m'):format(p1.al))
@@ -3039,20 +3117,7 @@ function M.roadTransitions(t, from, to)
       q = S[i + 1]
       pcall(M.addTransZone, t, q.al)   -- MARK:trans-clear
       -- el perímetro del cruce (MARK:trans-perimeter)
-      pcall(function()
-        local nP = 0
-        for al = math.max(8, q.al - M.TRANS_PERIM_BACK_M), math.min(t.total - 8, q.al + M.TRANS_PERIM_FWD_M), M.MESH_LEN_M + 0.5 do
-          local hw = math.max(2.5, math.min(hwAt(t, al), 3.5))
-          local dx, dy = geo.dirAt(t, al)
-          for _, sg in ipairs({ 1, -1 }) do
-            local la, lo = at(t, al, sg * (hw + M.TRANS_PERIM_SIDE_M), 0)
-            local it = la and props.add('meshBarricade', la, lo, dx, dy, 0, { noCollision = true, escape = true, pathgen = true })
-            if it then it.closure, it.roadOk, it.escape = true, true, true nP = nP + 1 end
-          end
-        end
-        made = made + nP
-        log('I', TAG, ('road transition at %.0f m: perimeter of %d orange nets'):format(q.al, nP))
-      end)
+      do local okP, nP = pcall(M.perimeter, t, q.al - M.TRANS_PERIM_BACK_M, q.al + M.TRANS_PERIM_FWD_M) if okP and nP then made = made + nP else log('W', TAG, 'perimeter: ' .. tostring(nP)) end end
       local da = math.max(0, q.al - 100)
       if place('danger', t, da, hwAt(t, da) + M.SIDE_PAD_M, 180) then made = made + 1 end
       pcall(M.brakeZone, t, q.al)
@@ -3143,6 +3208,7 @@ function M.installGuard(t)
       if la3 then
         local lx, ly = geo.toLocal(t, la3, lo3)
         local al, lat3 = M.fastProject(t, lx, ly)
+        if f == 0 and al and kind == 'meshBarricade' and not (opts and opts.escape) and M.inPerim(al) and math.abs(lat3 or 99) < M.PERIM_OWN_M then return true end   -- MARK:trans-perimeter
         local lim = math.min(hwAt(t, al or 0), 2.2) + 0.3
         if al and M.TRANS_WIDE[kind] and not (opts and opts.escape) and M.inTransZone(al) then lim = M.TRANS_CLEAR_M end   -- MARK:trans-clear
         if al and lat3 and al > 5 and al < t.total - 5 and math.abs(lat3) < lim then
