@@ -2009,6 +2009,12 @@ M.REPLAY_SWEEP_S = 1.5
 -- trazado sin carretera del juego debajo (de 40 m detrás a TRACK_CLEAR_AHEAD_M delante), y fuera lo que tenga el tronco a
 -- menos de CLEAR_M o la copa dentro del camino. Una búsqueda en el bosque cada TRACK_CLEAR_S. MARK:track-clear
 M.TRACK_CLEAR_S, M.TRACK_CLEAR_AHEAD_M = 3, 220
+-- (14-dic, el usuario: «han desaparecido todos los árboles de este camino justo al llegar yo. Esto no se puede permitir,
+-- el pasillo de árboles era clave. Solo debes quitar los que estén dentro de la calzada estorbando el paso. Si están a
+-- los lados no los toques») NORMA: solo se quita lo que tiene el TRONCO dentro de la calzada (TRACK_CLEAR_M del eje);
+-- la copa no cuenta. Y solo en camino generado (en el tramo) o, en la repetición, donde el grafo está cargado y no hay
+-- carretera: antes, con el grafo aún sin cargar, un camino de verdad se tomaba por «sin carretera» y se talaba entero.
+M.TRACK_CLEAR_M = 2.4
 local tcT, tcOff, tcFor = 1e9, {}, nil
 function M.trackClear(t, along, dt)
   if not t or not along then return 0 end
@@ -2025,9 +2031,13 @@ function M.trackClear(t, along, dt)
       local x, y = gpos(t, s)
       if x then
         local z = th(x, y) or 0
-        local okR, _, _, d = pcall(map.findClosestRoad, vec3(x, y, z))
-        e = (okR and d and d < 3.5) and false or { x, y, z }
-        tcOff[s] = e
+        if T == t and activeOn then
+          -- en el tramo: solo donde hay camino generado
+          e = M.gapAt(t, s) and { x, y, z } or false
+        else
+          local okR, _, _, d = pcall(map.findClosestRoad, vec3(x, y, z))
+          if okR and d and d < 80 then e = d >= 3.5 and { x, y, z } or false tcOff[s] = e end   -- sin grafo cerca: no se decide
+        end
       end
     end
     if e then pts[#pts + 1] = e end
@@ -2047,9 +2057,8 @@ function M.trackClear(t, along, dt)
           local can
           for _, p in ipairs(pts) do
             local d = math.sqrt((ip.x - p[1]) ^ 2 + (ip.y - p[2]) ^ 2)
-            if d < 12 then
-              can = can or canopy(it)
-              if d < M.CLEAR_M or d - can < M.HALF_M then
+            if d < M.TRACK_CLEAR_M then
+              do
                 local rec = { forest = name, data = it:getData(), tr = copyTr(it), sc = it:getScale() }
                 if sane(rec.tr) then fd:removeItem(it) removed[#removed + 1] = rec n = n + 1 end
                 return
