@@ -2398,42 +2398,79 @@ function M.sections() return sections end
 -- ¿hay celda del camino generado en esta casilla entera? (los bancos de nieve no la tocan)
 function M.hasCell(x, y) return cells[math.floor(x + 0.5) .. ':' .. math.floor(y + 0.5)] ~= nil end
 
--- al retirar el tramo: el terreno y el bosque, como estaban
-function M.clear()
-  pcall(M.clearTracks)
+-- MARK:deferred-restore (14-dic, dos cierres del juego: «A crash has happened in C++ code on secondary thread» 45 y 150 ms
+-- después de retirar un tramo). Al retirar se devolvían de golpe, en un solo fotograma, miles de celdas del terreno y
+-- miles de elementos del bosque, justo mientras el juego rehacía la colisión por los objetos que se borran. Ahora eso se
+-- encola: empieza RESTORE_WAIT_S después y va por tandas pequeñas, un fotograma cada una (M.idleTick, desde main).
+M.RESTORE_WAIT_S, M.RESTORE_CELLS, M.RESTORE_ITEMS = 1.5, 1200, 150
+local pendingQ = {}
+function M.restorePending() return #pendingQ end
+function M.idleTick()
+  local q = pendingQ[1]
+  if not q or os.clock() < q.at then return end
   local tb = terrain()
-  if tb then
-    local any = false
-    for _, rec in pairs(cells) do
-      local cur = th(rec.x, rec.y)
-      if cur and rec.h1 and inBlock(tb, rec.x, rec.y) and math.abs(cur - rec.h1) < 0.06 then
-        pcall(function() tb:setHeightWs(vec3(rec.x, rec.y, 0), rec.h0) end)
-        if rec.m0 ~= nil then pcall(function() tb:setMaterialIdxWs(vec3(rec.x, rec.y, 0), rec.m0) end) end
-        any = true
+  if q.ci <= #q.cells then
+    local last = math.min(#q.cells, q.ci + M.RESTORE_CELLS - 1)
+    if tb then
+      for k = q.ci, last do
+        local rec = q.cells[k]
+        local cur = th(rec.x, rec.y)
+        if cur and rec.h1 and inBlock(tb, rec.x, rec.y) and math.abs(cur - rec.h1) < 0.06 then
+          pcall(function() tb:setHeightWs(vec3(rec.x, rec.y, 0), rec.h0) end)
+          if rec.m0 ~= nil then pcall(function() tb:setMaterialIdxWs(vec3(rec.x, rec.y, 0), rec.m0) end) end
+          q.x0, q.y0 = math.min(q.x0 or rec.x, rec.x), math.min(q.y0 or rec.y, rec.y)
+          q.x1, q.y1 = math.max(q.x1 or rec.x, rec.x), math.max(q.y1 or rec.y, rec.y)
+        end
       end
     end
-    if any then
-      gridUpdate(tb)
+    q.ci = last + 1
+    if q.ci > #q.cells and tb and q.x0 then
+      gridUpdate(tb, q.x0, q.y0, q.x1, q.y1)
       M.regrass()
     end
+    return
+  end
+  if q.ai <= #q.added then
+    local last = math.min(#q.added, q.ai + M.RESTORE_ITEMS - 1)
+    for k = q.ai, last do
+      local r = q.added[k]
+      pcall(function()
+        local f = scenetree.findObject(r.forest)
+        if f then f:getData():removeItem(r.item) end
+      end)
+    end
+    q.ai = last + 1
+    return
+  end
+  if q.ri <= #q.removed then
+    local last = math.min(#q.removed, q.ri + M.RESTORE_ITEMS - 1)
+    for k = q.ri, last do
+      local r = q.removed[k]
+      pcall(function()
+        local f = scenetree.findObject(r.forest)
+        if f and type(r.tr) == 'table' and sane(r.tr) then newItem(f:getData(), r.data, matrixOf(r.tr), r.sc) end
+      end)
+    end
+    q.ri = last + 1
+    return
+  end
+  table.remove(pendingQ, 1)
+  -- por si acaso: ningún elemento corrupto en el bosque al acabar
+  pcall(M.purgeCorrupt)
+  log('I', TAG, ('pathgen: ground and forest put back (%d cells, %d + %d forest items)'):format(#q.cells, #q.added, #q.removed))
+end
+
+-- al retirar el tramo: el terreno y el bosque, como estaban (por tandas: MARK:deferred-restore)
+function M.clear()
+  pcall(M.clearTracks)
+  local list = {}
+  for _, rec in pairs(cells) do if rec.h1 then list[#list + 1] = rec end end
+  if #list > 0 or #added > 0 or #removed > 0 then
+    pendingQ[#pendingQ + 1] = { at = os.clock() + M.RESTORE_WAIT_S, cells = list, added = added, removed = removed, ci = 1, ai = 1, ri = 1 }
   end
   for _, sec in ipairs(sections) do
     for _, r in ipairs(sec.decals or {}) do pcall(function() r:delete() end) end
   end
-  for _, r in ipairs(added) do
-    pcall(function()
-      local f = scenetree.findObject(r.forest)
-      if f then f:getData():removeItem(r.item) end
-    end)
-  end
-  for _, r in ipairs(removed) do
-    pcall(function()
-      local f = scenetree.findObject(r.forest)
-      if f and type(r.tr) == 'table' and sane(r.tr) then newItem(f:getData(), r.data, matrixOf(r.tr), r.sc) end
-    end)
-  end
-  -- por si acaso: ningún elemento corrupto en el bosque al acabar
-  pcall(M.purgeCorrupt)
   T, status, scanK, run, sections, cells, removed, tick = nil, {}, 0, nil, {}, {}, {}, 0
   offs, added = {}, {}
   lastRad, lastNarrow = nil, -1e9

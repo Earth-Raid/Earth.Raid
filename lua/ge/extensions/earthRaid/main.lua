@@ -2776,6 +2776,7 @@ end
 
 function M.onUpdate(dtReal, dtSim)
   do local okPf, pf = pcall(require, 'earthRaid/perf') if okPf and pf.update then pf.update(dtReal) end end   -- MARK:perf-watch
+  do local pgI = package.loaded['earthRaid/pathgen'] if pgI and pgI.idleTick then pcall(pgI.idleTick) end end   -- MARK:deferred-restore
   pcall(minimapTick)
   -- (9-dic) menú abierto sin posición todavía: se vuelve a mandar el estado cada segundo hasta que Earth la tenga
   -- (antes los botones de inicio se quedaban grises aunque el mundo terminara de cargar). MARK:start-grey-fix
