@@ -27,6 +27,52 @@ M.OVERLAP_M = 6          -- se mete en la pista real (o hasta el tablero) estos 
 M.NODE_STEP_M = 3        -- un nodo cada esto (sigue la curva del eje)
 M.MIN_RUN_M = 12
 
+-- (14-dic, el usuario, hueco del final del SS4 de Suecia: «hemos de usar el mismo camino que viene para recorrer el
+-- tramo que generamos»; «el cruce no se ve realista ni se notan las pasadas; fíjate cómo está por donde viene el coche
+-- e intenta enlazarlo lo más realista posible») en los huecos de los tramos con allanado (lista `edit` de
+-- pathgen_stages.json) la calzada del camino generado es LA MISMA que la del camino del que viene: su material (el de
+-- las mallas de carretera de BeamNG.Earth de alrededor: aquí bne_rs_local_bne_dirt_variation_03, nieve pisada con
+-- rodadas) y su ancho (el del grafo). Probado en el juego: una sola capa, textura cada MATCH.texLen m, sin abrirse en
+-- cruce. Los huecos con puente siguen como estaban. MARK:roadmesh-match
+M.MATCH = { texLen = 8, layers = 1, extra = 0.3, minW = 3.2, maxW = 7, r = 260,
+  fallback = 'bne_rs_local_bne_dirt_variation_03' }
+local function matchRoad(x, y)
+  local cnt = {}
+  for _, nm in ipairs(scenetree.findClassObjects('TSStatic') or {}) do
+    local o = scenetree.findObject(nm)
+    if o and tostring(o.shapeName or ''):find('beamngEarth', 1, true) then
+      local okP, p = pcall(function() return o:getPosition() end)
+      if okP and p and (p.x - x) ^ 2 + (p.y - y) ^ 2 < M.MATCH.r ^ 2 then
+        local okM, mn = pcall(function() return o:getMaterialNames() end)
+        if okM and type(mn) == 'table' then
+          for _, m in ipairs(mn) do
+            local l = tostring(m):lower()
+            if (l:find('dirt', 1, true) or l:find('gravel', 1, true) or l:find('asphalt', 1, true) or l:find('deck', 1, true))
+              and not (l:find('bank', 1, true) or l:find('edge', 1, true) or l:find('walk', 1, true) or l:find('curb', 1, true)
+                or l:find('line', 1, true) or l:find('crossing', 1, true) or l:find('far', 1, true)) then
+              cnt[m] = (cnt[m] or 0) + 1
+            end
+          end
+        end
+      end
+    end
+  end
+  local mat, best = nil, 0
+  for m, c in pairs(cnt) do if c > best then mat, best = m, c end end
+  if not mat and scenetree.findObject(M.MATCH.fallback) then mat = M.MATCH.fallback end
+  local w
+  pcall(function()
+    local z = core_terrain.getTerrainHeight(vec3(x, y, 0)) or 0
+    local n1, n2, d = map.findClosestRoad(vec3(x, y, z))
+    local mp = map.getMap()
+    if n1 and d and d < 25 and mp.nodes[n1] and mp.nodes[n2] then
+      w = 2 * math.max(mp.nodes[n1].radius or 0, mp.nodes[n2].radius or 0) + M.MATCH.extra
+    end
+  end)
+  w = math.max(M.MATCH.minW, math.min(M.MATCH.maxW, w or 3.8))
+  return mat, w
+end
+
 local roads = {}         -- capas (DecalRoad) creadas
 local serial = 0
 
@@ -48,7 +94,7 @@ end
 -- escalones») El terreno ya lo remodela pathgen en estos huecos (explanada, rampas al puente, taludes anchos): aquí solo
 -- la capa de tierra, una cinta fina pegada a la explanada (pathgen p.H) con el material de las pistas de Earth
 -- (bne_dirt_gravel, con los bordes difuminados). Al final, si da a la pista real, se abre hacia la derecha como un cruce.
-local function buildRun(run, startOnDeck, endOnDeck)
+local function buildRun(run, startOnDeck, endOnDeck, style)
   local nodes = {}
   local lastS = -1e9
   for i, p in ipairs(run) do
@@ -60,14 +106,14 @@ local function buildRun(run, startOnDeck, endOnDeck)
   if #nodes < 3 then return 0 end
   local s1 = nodes[#nodes].s
   -- dos capas iguales: una sola queda más pálida que las pistas de Earth (sobre su terreno ya hay tierra; aquí, nieve)
-  for layer = 1, M.LAYERS do
+  for layer = 1, (style and style.layers or M.LAYERS) do
     -- (probado en el juego) el material de Earth como DecalRoad con la textura estirada (TEX_LEN m) se ve como sus pistas:
     -- continuo, marrón en el centro y difuminado a los lados; como malla o con 8-10 m salía a manchas
     local okR, r = pcall(function()
       local o = createObject('DecalRoad')
-      o:setField('material', 0, M.MATERIAL)
+      o:setField('material', 0, style and style.mat or M.MATERIAL)
       -- (la textura aclara cada TEX_LEN m: la segunda capa con otra longitud tapa esos claros)
-      o:setField('textureLength', 0, tostring(M.TEX_LEN * (1 - 0.18 * (layer - 1))))
+      o:setField('textureLength', 0, tostring((style and style.texLen or M.TEX_LEN) * (1 - 0.18 * (layer - 1))))
       o:setField('renderPriority', 0, '5')
       o:setField('breakAngle', 0, '3')
       o:setField('canSave', 0, '0')
@@ -75,9 +121,9 @@ local function buildRun(run, startOnDeck, endOnDeck)
       o:registerObject(('earthRaid_dirtroad_%d_%d'):format(serial, os.time()))
       if scenetree.MissionGroup then scenetree.MissionGroup:addObject(o) end
       for i, n in ipairs(nodes) do
-        local w, cx, cy, z = M.WIDTH, n.x, n.y, n.z
+        local w, cx, cy, z = (style and style.width or M.WIDTH), n.x, n.y, n.z
         -- cruce: los últimos FLARE_M m se abren hacia la derecha (el lado +n del eje) hasta FLARE_EXTRA_M más
-        if not endOnDeck and s1 - n.s < M.FLARE_M then
+        if not style and not endOnDeck and s1 - n.s < M.FLARE_M then
           local f = 1 - (s1 - n.s) / M.FLARE_M
           local extra = M.FLARE_EXTRA_M * f * f
           w = w + extra
@@ -113,16 +159,22 @@ local function buildGroup(group, out)
     end
   end
   table.sort(pts, function(a, b) return a.s < b.s end)
-  if M.ONLY_BRIDGES then
-    local has = false
-    for _, p in ipairs(pts) do if p.bridge then has = true break end end
-    if not has then return end
+  local hasBridge = false
+  for _, p in ipairs(pts) do if p.bridge then hasBridge = true break end end
+  local style
+  if not hasBridge then
+    local okP, pg = pcall(require, 'earthRaid/pathgen')
+    if okP and pg.editStage and #pts > 0 then
+      local okS, mat, w = pcall(matchRoad, pts[1].x, pts[1].y)
+      if okS and mat then style = { mat = mat, width = w, texLen = M.MATCH.texLen, layers = M.MATCH.layers } end
+    end
+    if M.ONLY_BRIDGES and not style then return end
   end
   local before = #roads
   local run, prevBridge = {}, false
   local function flush(nextIsBridge)
     if #run >= 2 and run[#run].s - run[1].s >= M.MIN_RUN_M then
-      local ok, err = pcall(buildRun, run, prevBridge, nextIsBridge)
+      local ok, err = pcall(buildRun, run, prevBridge, nextIsBridge, style)
       if not ok then log('W', TAG, 'run: ' .. tostring(err)) end
     end
     run = {}

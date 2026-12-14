@@ -3058,35 +3058,67 @@ M.gapClosed = {}
 function M.gapClosure(t, al, isJoin)
   local key = (isJoin and 'J' or 'L') .. math.floor(al / 20)
   if M.gapClosed[key] then return 0 end
+  local m = map and map.getMap and map.getMap()
+  if not (m and m.nodes) then return 0 end
   local sgn = isJoin and 1 or -1            -- la carretera queda detrás (salida) o delante (entrada) del punto
-  local bx, by = gpt(t, al + sgn * 6)
-  local dx, dy = geo.dirAt(t, al + sgn * 8)
-  if not (bx and dx) then return 0 end
-  local d, r, A, B = nearRoad(bx, by)
-  if not (d and A and B) then return 0 end          -- el mapa de carreteras aún no está: se reintenta en otra llamada
-  M.gapClosed[key] = true
-  if d > r + 2.5 then return 0 end
-  -- hacia dónde sigue la carretera que se deja: en el sentido de marcha al salir, en el contrario al entrar
-  local hx, hy = roadDir(A, B, -sgn * dx, -sgn * dy)
-  if not hx then return 0 end
-  local n = 0
-  for _, far in ipairs({ M.GAP_CLOSE_M, M.GAP_CLOSE_M + 8 }) do
-    local cx, cy = bx + hx * (far + 6), by + hy * (far + 6)
-    local d2, r2, A2, B2 = nearRoad(cx, cy)
-    if d2 and A2 and B2 and d2 < r2 + 1.5 then
-      local rx, ry = roadDir(A2, B2, hx, hy)
-      local la3, lo3 = api().toGeo(cx, cy, 0)
-      local lx, ly = geo.toLocal(t, la3, lo3)
-      local okJ, _, latT = pcall(geo.project, t, lx, ly, 1, 0, #t.pts)
-      if rx and okJ and latT and math.abs(latT) > (r2 or 2) + 3 then
-        local half = (r2 or 3) + 0.5
-        local kind = half * 2 <= 6 and 'tape6' or half * 2 <= 8 and 'tape' or 'tape10'
-        local px, py = -ry, rx
-        local la4, lo4 = api().toGeo(cx + px * half, cy + py * half, 0)
-        local it = la4 and props.add(kind, la4, lo4, px, py, 0, { noCollision = false })
-        if it then it.closure, it.roadOk = true, true n = n + 1 end
-        break
+  -- el último punto del tramo que va sobre la carretera
+  local base, sawRoad
+  for k = 2, 44, 3 do
+    local x, y = gpt(t, al + sgn * k)
+    if x then
+      local z = core_terrain.getTerrainHeight(vec3(x, y, 0)) or 0
+      local okR, n1, n2, d = pcall(map.findClosestRoad, vec3(x, y, z))
+      if okR and n1 and n2 and d and m.nodes[n1] and m.nodes[n2] then
+        sawRoad = true
+        if d <= math.max(m.nodes[n1].radius or 2, m.nodes[n2].radius or 2) + 1.5 then base = { n1 = n1, n2 = n2, al = al + sgn * k } break end
       end
+    end
+  end
+  if not sawRoad then return 0 end          -- el mapa de carreteras aún no está: se reintenta en otra llamada
+  M.gapClosed[key] = true
+  local n = 0
+  if base then
+    local dx, dy = geo.dirAt(t, base.al)
+    -- hacia dónde sigue la carretera que no se toma: en el sentido de marcha al salir, en el contrario al entrar.
+    -- Se recorre el grafo nodo a nodo (la carretera hace curva: en línea recta se perdía a los 8 m)
+    local dirx, diry = -sgn * dx, -sgn * dy
+    local A, B = m.nodes[base.n1], m.nodes[base.n2]
+    local cur, prev = base.n1, base.n2
+    if (B.pos.x - A.pos.x) * dirx + (B.pos.y - A.pos.y) * diry > 0 then cur, prev = base.n2, base.n1 end
+    local dist = 0
+    for _ = 1, 120 do
+      local c = m.nodes[cur]
+      if not c then break end
+      if dist >= M.GAP_CLOSE_M then
+        local la3, lo3 = api().toGeo(c.pos.x, c.pos.y, 0)
+        local lx, ly = geo.toLocal(t, la3, lo3)
+        local okJ, _, latT = pcall(geo.project, t, lx, ly, 1, 0, #t.pts)
+        local r2 = c.radius or 2
+        if okJ and latT and math.abs(latT) > r2 + 3 then
+          local half = r2 + 0.5
+          local kind = half * 2 <= 6 and 'tape6' or half * 2 <= 8 and 'tape' or 'tape10'
+          local px, py = -diry, dirx
+          local la4, lo4 = api().toGeo(c.pos.x + px * half, c.pos.y + py * half, 0)
+          local it = la4 and props.add(kind, la4, lo4, px, py, 0, { noCollision = false })
+          if it then it.closure, it.roadOk = true, true n = n + 1 end
+          break
+        end
+      end
+      local best, bc, bl, bvx, bvy
+      for nid in pairs(c.links or {}) do
+        local q = nid ~= prev and m.nodes[nid]
+        if q then
+          local vx, vy = q.pos.x - c.pos.x, q.pos.y - c.pos.y
+          local L = math.sqrt(vx * vx + vy * vy)
+          if L > 0.01 then
+            local cs = (vx * dirx + vy * diry) / L
+            if not bc or cs > bc then best, bc, bl, bvx, bvy = nid, cs, L, vx / L, vy / L end
+          end
+        end
+      end
+      if not best or bc < -0.2 then break end
+      dist, dirx, diry, prev, cur = dist + bl, bvx, bvy, cur, best
+      if dist > 80 then break end
     end
   end
   log('I', TAG, ('generated path %s the road at %.0f m: %d road(s) closed'):format(isJoin and 'joins' or 'leaves', al, n))
