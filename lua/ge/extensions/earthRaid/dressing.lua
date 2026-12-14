@@ -2876,7 +2876,30 @@ function M.inPerim(al)
   for _, z in ipairs(M.perimZones) do if al >= z[1] and al <= z[2] then return true end end
   return false
 end
-function M.perimeter(t, from, to)
+-- (14-dic, SS4 de Suecia, el usuario con captura: «muchas mallas naranjas en mitad de la calzada mal posicionadas…
+-- alinéalas bien a la calzada, en línea una tras otra, con sentido y bien ordenadas. No quiero ver nada en mitad de la
+-- calzada. Esto es para TODOS los rallies. Las mallas son para perimetrar la calzada, no para estar en mitad de ella»)
+-- Dos fallos: 1) esta función se llamaba M.perimeter, como la del perímetro de PÚBLICO de más arriba, y la pisaba: en
+-- cada zona de público salían dos filas de malla naranja y ninguna valla de público; ahora es M.transPerimeter.
+-- 2) se centraba en el eje del KMZ, que va hasta 5 m al lado de la carretera de verdad: una fila caía en la calzada.
+-- Ahora, donde hay carretera del juego, se centra en SU eje, con SU dirección y a su radio + PERIM_ROAD_SIDE_M; donde
+-- no la hay, en el camino generado. Y ninguna malla con el centro o una punta sobre una calzada. MARK:trans-perimeter
+M.PERIM_ROAD_SIDE_M = 2.2
+local function roadGeo(gx, gy)
+  local z = core_terrain.getTerrainHeight(vec3(gx, gy, 0)) or 0
+  local okR, n1, n2, d = pcall(map.findClosestRoad, vec3(gx, gy, z))
+  if not (okR and n1 and n2 and d) then return nil end
+  local m = map.getMap()
+  local A, B = m and m.nodes[n1], m and m.nodes[n2]
+  if not (A and B) then return nil end
+  local sx, sy = B.pos.x - A.pos.x, B.pos.y - A.pos.y
+  local L2 = sx * sx + sy * sy
+  local u = L2 > 0.01 and math.max(0, math.min(1, ((gx - A.pos.x) * sx + (gy - A.pos.y) * sy) / L2)) or 0
+  local Ln = math.sqrt(L2)
+  return { d = d, r = (A.radius or 2) + ((B.radius or 2) - (A.radius or 2)) * u, x = A.pos.x + sx * u, y = A.pos.y + sy * u,
+    dx = Ln > 0.5 and sx / Ln or nil, dy = Ln > 0.5 and sy / Ln or nil }
+end
+function M.transPerimeter(t, from, to)
   local a = api()
   if not (a and a.toGame) then return 0 end
   local step = M.MESH_LEN_M + 0.5
@@ -2901,31 +2924,45 @@ function M.perimeter(t, from, to)
   local n = 0
   for k = math.ceil(from / step), math.floor(to / step) do
     local al = k * step
-    local dx, dy = geo.dirAt(t, al)
-    local hw = math.max(2.5, math.min(hwAt(t, al), 3.5))
+    local tdx, tdy = geo.dirAt(t, al)
     local la0, lo0 = at(t, al, 0, 0)
     local kx, ky
     if la0 then kx, ky = a.toGame(la0, lo0, 0) end
-    local ox, oy = 0, 0
-    local okC, c = pcall(function() return pg and pg.centerAt and pg.centerAt(t, al) end)
-    if okC and c and kx then ox, oy = c.x - kx, c.y - ky end
-    local off = math.sqrt(ox * ox + oy * oy)
-    if off > 6 then ox, oy, off = 0, 0, 0 end
-    for _, sg in ipairs({ 1, -1 }) do
-      local key = k .. ':' .. sg
-      if kx and dx and not M.perimDone[key] then
-        M.perimDone[key] = true
-        local la, lo = at(t, al, sg * (hw + M.TRANS_PERIM_SIDE_M), 0)
-        local px, py
-        if la then px, py = a.toGame(la, lo, 0) end
-        if px then
-          px, py = px + ox, py + oy
+    if kx and tdx then
+      -- el centro, la dirección y la media anchura: la carretera del juego si el trazado va por ella; si no, el camino
+      local cx, cy, dx, dy, half, onRoad = kx, ky, tdx, tdy, nil, false
+      local rd = roadGeo(kx, ky)
+      if rd and rd.dx and rd.d <= math.max(7, rd.r + 4) then
+        local c = rd.dx * tdx + rd.dy * tdy
+        if math.abs(c) >= 0.8 then
+          cx, cy, onRoad = rd.x, rd.y, true
+          dx, dy = rd.dx * (c < 0 and -1 or 1), rd.dy * (c < 0 and -1 or 1)
+          half = rd.r + M.PERIM_ROAD_SIDE_M
+        else
+          cx = nil   -- una carretera que cruza: aquí no va malla
+        end
+      end
+      if cx and not onRoad then
+        local okC, c = pcall(function() return pg and pg.centerAt and pg.centerAt(t, al) end)
+        if okC and c and (c.x - kx) ^ 2 + (c.y - ky) ^ 2 < 36 then cx, cy = c.x, c.y end
+        half = math.max(2.5, math.min(hwAt(t, al), 3.5)) + M.TRANS_PERIM_SIDE_M
+      end
+      for _, sg in ipairs({ 1, -1 }) do
+        local key = k .. ':' .. sg
+        if cx and not M.perimDone[key] then
+          M.perimDone[key] = true
+          local px, py = cx - dy * half * sg, cy + dx * half * sg
           local clear = true
           for _, f in ipairs({ 0, 4.7, -4.7 }) do
-            local la3, lo3 = a.toGeo(px + dx * f, py + dy * f, 0)
+            local qx, qy = px + dx * f, py + dy * f
+            -- ni sobre una calzada del juego…
+            local r2 = roadGeo(qx, qy)
+            if r2 and r2.d < r2.r + 0.6 then clear = false break end
+            -- …ni sobre el camino del tramo
+            local la3, lo3 = a.toGeo(qx, qy, 0)
             local lx, ly = geo.toLocal(t, la3, lo3)
             local okP, al3, lat3 = pcall(geo.project, t, lx, ly, 1, 0, #t.pts)
-            if okP and lat3 and math.abs(lat3) < math.max(2.6, hw + 1.0 - off) then clear = false break end
+            if not onRoad and okP and lat3 and math.abs(lat3) < 2.6 then clear = false break end
           end
           if clear then
             local la4, lo4 = a.toGeo(px, py, 0)
@@ -3096,7 +3133,7 @@ function M.roadTransitions(t, from, to)
           end
         end
       end
-      do local okP, nP = pcall(M.perimeter, t, p1.al - M.TRANS_PERIM_BACK_M, p1.al + M.TRANS_PERIM_FWD_M) if okP and nP then made = made + nP else log('W', TAG, 'perimeter: ' .. tostring(nP)) end end   -- MARK:trans-perimeter (antes: meshAlong, 30 m)
+      do local okP, nP = pcall(M.transPerimeter, t, p1.al - M.TRANS_PERIM_BACK_M, p1.al + M.TRANS_PERIM_FWD_M) if okP and nP then made = made + nP else log('W', TAG, 'perimeter: ' .. tostring(nP)) end end   -- MARK:trans-perimeter (antes: meshAlong, 30 m)
       local da = math.max(0, p1.al - 100)
       if place('danger', t, da, hwAt(t, da) + M.SIDE_PAD_M, 180) then made = made + 1 end
       log('I', TAG, ('road transition: leaves the road at %.0f m'):format(p1.al))
@@ -3117,7 +3154,7 @@ function M.roadTransitions(t, from, to)
       q = S[i + 1]
       pcall(M.addTransZone, t, q.al)   -- MARK:trans-clear
       -- el perímetro del cruce (MARK:trans-perimeter)
-      do local okP, nP = pcall(M.perimeter, t, q.al - M.TRANS_PERIM_BACK_M, q.al + M.TRANS_PERIM_FWD_M) if okP and nP then made = made + nP else log('W', TAG, 'perimeter: ' .. tostring(nP)) end end
+      do local okP, nP = pcall(M.transPerimeter, t, q.al - M.TRANS_PERIM_BACK_M, q.al + M.TRANS_PERIM_FWD_M) if okP and nP then made = made + nP else log('W', TAG, 'perimeter: ' .. tostring(nP)) end end
       local da = math.max(0, q.al - 100)
       if place('danger', t, da, hwAt(t, da) + M.SIDE_PAD_M, 180) then made = made + 1 end
       pcall(M.brakeZone, t, q.al)
@@ -3218,6 +3255,14 @@ function M.installGuard(t)
       end
     end
     local isMesh = kind == 'meshBarricade'
+    -- (14-dic, norma para TODOS los rallies: «las mallas son para perimetrar la calzada, no para estar en mitad de
+    -- ella») ninguna malla naranja automática con el centro o una punta sobre una calzada del juego. MARK:mesh-off-road
+    if isMesh and not (opts and (opts.user or opts.userFixed)) then
+      for _, f in ipairs({ 0, 0.9, -0.9 }) do
+        local r2 = roadGeo(gx + ux * half * f, gy + uy * half * f)
+        if r2 and r2.d < r2.r + 0.3 then M.guardOnRoad = (M.guardOnRoad or 0) + 1 return true end
+      end
+    end
     -- 5) (12-dic, río del SS5: «se están generando objetos fuera de la calzada», barreras y mallas en mitad del campo
     --    porque el KMZ cruza el río y la carretera va por el puente a 30 m) nada que delimite a más de 12 m de toda
     --    carretera del juego, salvo en los caminos que genera el mod (pathgen). MARK:guard-far-from-road
