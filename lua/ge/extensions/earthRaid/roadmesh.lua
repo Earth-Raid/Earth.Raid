@@ -34,7 +34,11 @@ M.MIN_RUN_M = 12
 -- las mallas de carretera de BeamNG.Earth de alrededor: aquí bne_rs_local_bne_dirt_variation_03, nieve pisada con
 -- rodadas) y su ancho (el del grafo). Probado en el juego: una sola capa, textura cada MATCH.texLen m, sin abrirse en
 -- cruce. Los huecos con puente siguen como estaban. MARK:roadmesh-match
-M.MATCH = { texLen = 8, layers = 1, extra = 0.3, minW = 3.2, maxW = 7, r = 260,
+-- (14-dic, el usuario con captura cenital: «va por parches y no es continuado, tampoco se conecta con el de origen») con
+-- la textura cada 8 m se ve a manchas desde arriba (lo mismo que ya se vio el 27-nov con bne_dirt_gravel): estirada a
+-- TEX_LEN (40 m) y en dos capas sale continua. Más ancha (el camino real se ve de unos 5 m) y `lead` m metida en el
+-- camino real por cada extremo, siguiendo el trazado, para que empalme.
+M.MATCH = { texLen = 40, layers = 2, extra = 1.5, minW = 4.5, maxW = 7.5, r = 260, lead = 22.5,
   fallback = 'bne_rs_local_bne_dirt_variation_03' }
 local function matchRoad(x, y)
   local cnt = {}
@@ -169,6 +173,40 @@ local function buildGroup(group, out)
       if okS and mat then style = { mat = mat, width = w, texLen = M.MATCH.texLen, layers = M.MATCH.layers } end
     end
     if M.ONLY_BRIDGES and not style then return end
+    -- el empalme: `lead` m más por el trazado en cada extremo (dentro del camino real)
+    if style and #pts > 1 then
+      pcall(function()
+        local st = package.loaded['earthRaid/stage']
+        local S0 = st and st.state and st.state()
+        local t = S0 and S0.track
+        local geo = require('earthRaid/geo')
+        local a = rawget(_G, 'beamngEarth_api')
+        if not (t and a and a.toGame) then return end
+        local function at(al)
+          if al < 0 or al > t.total then return nil end
+          local x, y = geo.at(t, al)
+          local la, lo = geo.toGeo(t, x, y)
+          local gx, gy = a.toGame(la, lo, 0)
+          return gx, gy
+        end
+        local s0, s1 = pts[1].s, pts[#pts].s
+        local head, tail = {}, {}
+        for d = M.MATCH.lead, 2.5, -2.5 do
+          local x, y = at(s0 - d)
+          if x then head[#head + 1] = { s = s0 - d, x = x, y = y, nx = pts[1].nx, ny = pts[1].ny } end
+        end
+        for d = 2.5, M.MATCH.lead, 2.5 do
+          local x, y = at(s1 + d)
+          if x then tail[#tail + 1] = { s = s1 + d, x = x, y = y, nx = pts[#pts].nx, ny = pts[#pts].ny } end
+        end
+        -- se funde del trazado al eje del camino generado en los primeros puntos (sin quiebro)
+        local all = {}
+        for _, q in ipairs(head) do all[#all + 1] = q end
+        for _, q in ipairs(pts) do all[#all + 1] = q end
+        for _, q in ipairs(tail) do all[#all + 1] = q end
+        pts = all
+      end)
+    end
   end
   local before = #roads
   local run, prevBridge = {}, false
