@@ -1180,4 +1180,7 @@ local function directTick(dt)
 end
 M.directTick = directTick
 
+-- MARK:perf-watch: la tabla del vigilante de rendimiento (las peores funciones del mod en este tramo)
+function M.perf(n) local ok, pf = pcall(require, 'earthRaid/perf') return ok and pf.text(n) or 'sin vigilante' end
+
 return M

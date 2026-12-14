@@ -1795,6 +1795,7 @@ local function refuseIfBusy(force)
 end
 function M.uiPlay(eventId, stageId, reverse, force)
   if refuseIfBusy(force) then return end
+  pcall(function() local pf = require('earthRaid/perf') pf.reset() pf.install() end)   -- MARK:perf-watch
   local a, full = api(), M.event(eventId)
   if not (a and full) then return end
   local s = stageOf(full, stageId, reverse)
@@ -2774,6 +2775,7 @@ local function minimapTick()
 end
 
 function M.onUpdate(dtReal, dtSim)
+  do local okPf, pf = pcall(require, 'earthRaid/perf') if okPf and pf.update then pf.update(dtReal) end end   -- MARK:perf-watch
   pcall(minimapTick)
   -- (9-dic) menú abierto sin posición todavía: se vuelve a mandar el estado cada segundo hasta que Earth la tenga
   -- (antes los botones de inicio se quedaban grises aunque el mundo terminara de cargar). MARK:start-grey-fix
