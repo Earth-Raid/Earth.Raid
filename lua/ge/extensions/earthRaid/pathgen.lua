@@ -2479,6 +2479,7 @@ function M.hasCell(x, y) return cells[math.floor(x + 0.5) .. ':' .. math.floor(y
 -- miles de elementos del bosque, justo mientras el juego rehacía la colisión por los objetos que se borran. Ahora eso se
 -- encola: empieza RESTORE_WAIT_S después y va por tandas pequeñas, un fotograma cada una (M.idleTick, desde main).
 M.RESTORE_WAIT_S, M.RESTORE_CELLS, M.RESTORE_ITEMS = 1.5, 1200, 150
+M.RESTORE_ON_CLEAR = false
 local pendingQ = {}
 function M.restorePending() return #pendingQ end
 function M.idleTick()
@@ -2541,7 +2542,11 @@ function M.clear()
   pcall(M.clearTracks)
   local list = {}
   for _, rec in pairs(cells) do if rec.h1 then list[#list + 1] = rec end end
-  if #list > 0 or #added > 0 or #removed > 0 then
+  -- MARK:no-restore (14-dic, tercer cierre del juego del día, 9 s después de retirar el tramo y con la devolución del
+  -- bosque a medias: 7644 elementos volviendo a los Forest de BeamNG.Earth mientras Earth, tras recolocar al jugador,
+  -- recargaba esas mismas teselas). El terreno y el bosque son de Earth y él los vuelve a cargar solo (el terreno en cada
+  -- cambio de bloque, los árboles por teselas): al retirar el tramo ya NO se devuelve nada (RESTORE_ON_CLEAR = false).
+  if M.RESTORE_ON_CLEAR and (#list > 0 or #added > 0 or #removed > 0) then
     pendingQ[#pendingQ + 1] = { at = os.clock() + M.RESTORE_WAIT_S, cells = list, added = added, removed = removed, ci = 1, ai = 1, ri = 1 }
   end
   for _, sec in ipairs(sections) do
