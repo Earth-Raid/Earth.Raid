@@ -1088,7 +1088,7 @@ end
 -- quita del bosque cualquier elemento corrupto (radio infinito, posición imposible); devuelve cuántos
 function M.purgeCorrupt()
   local n = 0
-  for _, name in ipairs(scenetree.findClassObjects('Forest') or {}) do
+  for _, name in ipairs(require('earthRaid/props').forestsNear()) do
     local f = scenetree.findObject(name)
     local ok, items = pcall(function() return f:getData():getItems() end)
     if ok and items then
@@ -1130,6 +1130,8 @@ end
 -- Despeje del bosque: lo que está a menos de CLEAR_M del eje se quita (árboles, postes…). NORMA (22-nov, el usuario): los
 -- bancos no se pierden: se recolocan a BENCH_OUT_M del borde del camino, en el lado en el que estaban, mirando a la costa
 -- (o al camino si no hay costa cerca), con una papelera al lado. Devuelve lo que queda cerca: { i, side, d }
+M.REPLANT_MIN_M = 0.35     -- (antes 0,12) solo se replanta lo que de verdad queda en el aire o enterrado
+M.FOREST_OPS_MAX = 25
 -- MARK:forest-grid (14-dic, medido con el coche parado: barridos de 36–68 ms cada 2–3 s, un tirón de 100–230 ms cada 2,3 s
 -- en marcha) cerca del coche hay ~8000 elementos del bosque de Earth y por cada uno se recorría el eje entero del camino.
 -- Rejilla de 16 m con las casillas que toca el eje (y sus vecinas): lo que cae fuera se descarta con una consulta.
@@ -1153,7 +1155,7 @@ local function clearForest(S, sec, sweep)
   local src = sweep and sweep.src
   if not src then
     src = {}
-    for _, name in ipairs(scenetree.findClassObjects('Forest') or {}) do
+    for _, name in ipairs(require('earthRaid/props').forestsNear()) do
       local f = scenetree.findObject(name)
       local ok, items = pcall(function() return f:getData():getItemsCircle(vec3(mid.x, mid.y, mid.th), rad) end)
       if ok and items and #items > 0 then src[#src + 1] = { name = name, f = f, items = items } end
@@ -1161,6 +1163,7 @@ local function clearForest(S, sec, sweep)
     if sweep then sweep.src = src end
   end
   S.grid = S.grid or axisGrid(S, 'x', 'y')
+  local ops = 0   -- MARK:forest-ops (14-dic: 13 512 replantados en una pasada) como mucho FOREST_OPS_MAX por llamada
   for _, sr in ipairs(src) do
     local name, f, items = sr.name, sr.f, sr.items
     do
@@ -1181,7 +1184,8 @@ local function clearForest(S, sec, sweep)
               -- (también en el puente: 23-nov, un arbusto flotaba 0,74 m justo antes del tablero)
               local z = th(ip.x, ip.y)
               local cell = cells[math.floor(ip.x + 0.5) .. ':' .. math.floor(ip.y + 0.5)]
-              if z and cell and cell.h0 and cell.h1 and math.abs(ip.z - cell.h0) < 0.6 and math.abs(z - ip.z) > 0.12 then
+              if z and cell and cell.h0 and cell.h1 and math.abs(ip.z - cell.h0) < 0.6 and math.abs(z - ip.z) > M.REPLANT_MIN_M and ops < M.FOREST_OPS_MAX then
+                ops = ops + 1
                 pcall(function()
                   local dat = it:getData()
                   local rec = { forest = name, data = dat, tr = copyTr(it), sc = it:getScale() }
@@ -1215,7 +1219,8 @@ local function clearForest(S, sec, sweep)
               -- 7 m de altura como elemento aparte, y eso no se baja al suelo)
               local z = th(ip.x, ip.y)
               local cell = cells[math.floor(ip.x + 0.5) .. ':' .. math.floor(ip.y + 0.5)]
-              if z and cell and cell.h0 and math.abs(ip.z - cell.h0) < 0.6 and math.abs(z - ip.z) > 0.12 then
+              if z and cell and cell.h0 and math.abs(ip.z - cell.h0) < 0.6 and math.abs(z - ip.z) > M.REPLANT_MIN_M and ops < M.FOREST_OPS_MAX then
+                ops = ops + 1
                 pcall(function()
                   local dat = it:getData()
                   local rec = { forest = name, data = dat, tr = copyTr(it), sc = it:getScale() }
@@ -1891,8 +1896,7 @@ local swept, sweptFor, sweptN = {}, nil, 0
 local forestList, forestAt = nil, -1e9
 local function forestNames()
   local now = os.clock()
-  if not forestList or now - forestAt > 15 then forestList, forestAt = scenetree.findClassObjects('Forest') or {}, now end
-  return forestList
+  return props.forestsNear()   -- MARK:forests-near
 end
 -- quita (y apunta para devolverlos al limpiar el tramo) los elementos del bosque de BeamNG.Earth cuyo nombre contiene
 -- `pattern` en un círculo. Lo usa el montaje para los quitamiedos de Earth que quedan dentro de una explanada que

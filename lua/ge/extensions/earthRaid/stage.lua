@@ -1632,39 +1632,51 @@ end
 -- cantaban más abiertas de lo que son). Solo con la carretera ya cargada, entre REFINE_MIN_M y REFINE_MAX_M por delante.
 M.REFINE_MIN_M, M.REFINE_MAX_M, M.REFINE_STEP_M = 40, 420, 4
 M.refined = 0
+-- MARK:refine-budget (14-dic, vigilante de rendimiento: 67 llamadas por encima de 12 ms, hasta 115 ms, cada 0,7 s) antes
+-- medía tres curvas enteras por llamada y las que no salían se repetían sin fin. Ahora una curva a la vez, REFINE_PTS
+-- puntos por llamada (se sigue en la siguiente), y la que falla REFINE_TRIES veces se deja como está.
+M.REFINE_PTS, M.REFINE_TRIES = 6, 3
 function M.refineNotes()
   local t = S and S.track
   if not (t and S.notes) then return end
-  local done = 0
   for k = S.noteIdx, #S.notes do
     local nt = S.notes[k]
     local ahead = nt.at - S.along
     if ahead > M.REFINE_MAX_M then break end
     if nt.kind == 'corner' and not nt.refined and not nt.said and ahead > M.REFINE_MIN_M then
-      local pts, ok, tot = {}, 0, 0
       local a0, a1 = math.max(0, nt.at - 20), math.min(t.total, (nt.endAt or nt.at) + 20)
-      for d = a0, a1, M.REFINE_STEP_M do
-        tot = tot + 1
-        local x, y = geo.at(t, d)
-        local dx, dy = geo.dirAt(t, d)
+      local w = nt.refWork or { d = a0, pts = {}, ok = 0, tot = 0 }
+      nt.refWork = w
+      local n = 0
+      while w.d <= a1 and n < M.REFINE_PTS do
+        n = n + 1
+        w.tot = w.tot + 1
+        local x, y = geo.at(t, w.d)
+        local dx, dy = geo.dirAt(t, w.d)
         local la, lo = geo.toGeo(t, x, y)
         local cl, co = dressing.snap(la, lo, dx, dy)
         if cl then
           local px, py = geo.toLocal(t, cl, co)
-          local last = pts[#pts]
-          if not last or (px - last[1]) ^ 2 + (py - last[2]) ^ 2 > 1 then pts[#pts + 1] = { px, py } ok = ok + 1 end
+          local last = w.pts[#w.pts]
+          if not last or (px - last[1]) ^ 2 + (py - last[2]) ^ 2 > 1 then w.pts[#w.pts + 1] = { px, py } w.ok = w.ok + 1 end
+        end
+        w.d = w.d + M.REFINE_STEP_M
+      end
+      if w.d > a1 then
+        nt.refWork = nil
+        if w.tot > 0 and w.ok >= w.tot * 0.7 then
+          local before = nt.grade
+          if pacenotes.refine(nt, w.pts, M.REFINE_STEP_M) then
+            M.refined = M.refined + 1
+            log('I', TAG, ('note at %d m: %s -> %s (r %.0f m)'):format(nt.at, tostring(before), tostring(nt.grade), nt.radius))
+          end
+          nt.refined = true
+        else
+          nt.refTries = (nt.refTries or 0) + 1
+          if nt.refTries >= M.REFINE_TRIES then nt.refined = true end
         end
       end
-      if tot > 0 and ok >= tot * 0.7 then
-        local before = nt.grade
-        if pacenotes.refine(nt, pts, M.REFINE_STEP_M) then
-          M.refined = M.refined + 1
-          log('I', TAG, ('note at %d m: %s -> %s (r %.0f m)'):format(nt.at, tostring(before), tostring(nt.grade), nt.radius))
-        end
-        nt.refined = true
-      end
-      done = done + 1
-      if done >= 3 then break end
+      return
     end
   end
 end
@@ -2428,7 +2440,7 @@ function M.update(dtSim, dtReal)
     S.reliefTimer = S.reliefTimer + dtSim
     if S.reliefTimer > M.RELIEF_S then S.reliefTimer = 0 pcall(scanRelief) end
     S.refineT = (S.refineT or 0) + dtSim
-    if S.refineT > 0.7 then
+    if S.refineT > 0.25 then
       S.refineT = 0
       pcall(M.refineNotes)
       if S.opt.props ~= false then pcall(dressing.cheer, t, S.along) end

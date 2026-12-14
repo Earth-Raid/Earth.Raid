@@ -1095,4 +1095,28 @@ function M.neighbors(id)
   return adj.list[id] or {}
 end
 
+-- MARK:forests-near (14-dic, vigilante de rendimiento: dressing.railNear 6 ms por llamada, pathgen.roadSweep 13 ms)
+-- BeamNG.Earth tiene más de 2500 objetos Forest y casi todos están vacíos o lejos; preguntarles uno a uno en cada consulta
+-- era el coste. Aquí, la lista de los que tienen algo a menos de FOREST_NEAR_M del coche, rehecha como mucho cada
+-- FOREST_NEAR_S (o al moverse el coche FOREST_NEAR_MOVE_M). Todo el que busque en el bosque recorre solo esta lista.
+M.FOREST_NEAR_M, M.FOREST_NEAR_S, M.FOREST_NEAR_MOVE_M = 700, 4, 80
+local fnList, fnAt, fnX, fnY = nil, -1e9, 0, 0
+function M.forestsNear()
+  local v = be and be:getPlayerVehicle(0)
+  local p = v and v:getPosition()
+  if not p then return scenetree.findClassObjects('Forest') or {} end
+  local now = os.clock()
+  local moved = (p.x - fnX) ^ 2 + (p.y - fnY) ^ 2
+  if fnList and (now - fnAt < 1 or (now - fnAt < M.FOREST_NEAR_S and moved < M.FOREST_NEAR_MOVE_M ^ 2)) then return fnList end
+  local out = {}
+  local c, r = vec3(p.x, p.y, p.z), M.FOREST_NEAR_M
+  for _, name in ipairs(scenetree.findClassObjects('Forest') or {}) do
+    local f = scenetree.findObject(name)
+    local ok, items = pcall(function() return f:getData():getItemsCircle(c, r) end)
+    if ok and items and #items > 0 then out[#out + 1] = name end
+  end
+  fnList, fnAt, fnX, fnY = out, now, p.x, p.y
+  return out
+end
+
 return M

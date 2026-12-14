@@ -2059,7 +2059,7 @@ M.RAIL_NEAR_M = 2.5
 local railForests, railAt = nil, -1e9
 local function railNear(cx, cy, z, r)
   local now = os.clock()
-  if not railForests or now - railAt > 15 then railForests, railAt = scenetree.findClassObjects('Forest') or {}, now end
+  railForests = props.forestsNear()   -- MARK:forests-near
   local hit = false
   for _, name in ipairs(railForests) do
     pcall(function()
