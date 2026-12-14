@@ -3031,6 +3031,7 @@ function M.transPerimeter(t, from, to, retry)
   if n > 0 or not retry then log('I', TAG, ('perimeter %.0f-%.0f m: %d orange nets%s'):format(from, to, n, pend and ' (part pending: roads not loaded yet)' or '')) end
   return n
 end
+M.BALE_STEP_M, M.BALE_TOP_DZ, M.BALE_SIDE_GAP_M = 1.35, 1.10, 1.2   -- MARK:bales-touching
 M.TRANS_WIDE = { meshBarricade = true, plasticBarrier = true, plasticBarrierW = true, hayBale = true, hayBale2 = true, barrel = true }
 M.transZones = {}
 function M.inTransZone(al)
@@ -3739,12 +3740,18 @@ function M.closures(t, from, to)
                           if it3 then it3.roadOk = true it3.closure = true end
                         end
                       end
-                      local nb = tires and 0 or math.max(2, math.floor((2 * wb) / 2.6 + 0.5))
-                      local stepB = (2 * wb - 2.6) / math.max(1, nb - 1)
+                      -- MARK:bales-touching (14-dic, el usuario recolocó las tres del corte del shakedown de Umeå: «se veían
+                      -- volando; tómala de ejemplo para el resto») antes se repartían por todo el ancho de la boca (aquí a
+                      -- 1,88 m una de otra) y la de arriba quedaba sobre el hueco. Como las dejó él: las de abajo PEGADAS
+                      -- (BALE_STEP_M entre centros), la fila centrada en la boca, y cada paca de arriba centrada sobre la
+                      -- junta de dos, a BALE_TOP_DZ del suelo. Tantas como hagan falta para que a cada lado no quede más de
+                      -- BALE_SIDE_GAP_M (no cabe un coche).
+                      local nb = tires and 0 or math.max(2, math.ceil((2 * wb - 2 * M.BALE_SIDE_GAP_M) / M.BALE_STEP_M))
+                      local stepB = M.BALE_STEP_M
                       for i = 0, nb - 1 do
-                        local off = -wb + 1.3 + i * stepB
+                        local off = (i - (nb - 1) / 2) * stepB
                         kinds[#kinds + 1] = { 'hayBale2', off, 0, 0 }
-                        if i < nb - 1 then kinds[#kinds + 1] = { 'hayBale', off + stepB / 2, 0, 1.15 } end
+                        if i < nb - 1 then kinds[#kinds + 1] = { 'hayBale', off + stepB / 2, 0, M.BALE_TOP_DZ } end
                       end
                       for _, k in ipairs(kinds) do
                         local bx, by = nx + ux * (d0 + k[3]) + qx * k[2], ny + uy * (d0 + k[3]) + qy * k[2]
