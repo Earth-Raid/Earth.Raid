@@ -1922,15 +1922,26 @@ function M.removeNamed(cx, cy, cz, r, pattern)
   end
   return n
 end
+M.ROAD_SWEEP_MS = 4
+local rsAt = 1
 function M.roadSweep(cx, cy, cz)
   local n, seen = 0, 0
   local mp = map.getMap()
   if sweptFor ~= T or sweptN > 60000 then swept, sweptFor, sweptN = {}, T, 0 end
-  for _, name in ipairs(forestNames()) do
+  -- MARK:sweep-ms (14-dic, vigilante: 136 barridos por encima de 12 ms, hasta 89 ms) el barrido para a los ROAD_SWEEP_MS y
+  -- el siguiente sigue por el bosque en el que se quedó; con el cupo de objetos nuevos lleno, no sigue recorriendo
+  local names = forestNames()
+  local tm, nF = hptimer(), #names
+  if rsAt > nF then rsAt = 1 end
+  for step = 1, nF do
+    local name = names[rsAt]
+    rsAt = rsAt % nF + 1
+    if seen >= M.SWEEP_ITEMS_MAX or tm:stop() > M.ROAD_SWEEP_MS then break end
     local f = scenetree.findObject(name)
     local ok, items = pcall(function() return f:getData():getItemsCircle(vec3(cx, cy, cz or 0), M.ROAD_SWEEP_R) end)
     if ok and items then
-      for _, it in ipairs(items) do
+      for idx, it in ipairs(items) do
+        if seen >= M.SWEEP_ITEMS_MAX or (idx % 100 == 0 and tm:stop() > M.ROAD_SWEEP_MS) then break end
         local okP, ip = pcall(it.getPosition, it)
         local key = okP and ip and (math.floor(ip.x * 2) * 131072 + math.floor(ip.y * 2)) or nil
         -- (12-dic, rendimiento: 5 tirones en pathgen.update en el TSN SS5) como mucho SWEEP_ITEMS_MAX objetos nuevos por

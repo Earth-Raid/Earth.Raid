@@ -1099,24 +1099,52 @@ end
 -- BeamNG.Earth tiene más de 2500 objetos Forest y casi todos están vacíos o lejos; preguntarles uno a uno en cada consulta
 -- era el coste. Aquí, la lista de los que tienen algo a menos de FOREST_NEAR_M del coche, rehecha como mucho cada
 -- FOREST_NEAR_S (o al moverse el coche FOREST_NEAR_MOVE_M). Todo el que busque en el bosque recorre solo esta lista.
-M.FOREST_NEAR_M, M.FOREST_NEAR_S, M.FOREST_NEAR_MOVE_M = 700, 4, 80
+M.FOREST_NEAR_M, M.FOREST_NEAR_S, M.FOREST_NEAR_MOVE_M = 500, 3, 80
+-- (14-dic, vigilante: rehacer la lista de una vez eran hasta 79 ms, 146 veces en una pasada) la lista se rehace por
+-- partes: FOREST_NEAR_SLICE bosques o FOREST_NEAR_MS por llamada; mientras tanto vale la anterior
+M.FOREST_NEAR_SLICE, M.FOREST_NEAR_MS = 150, 2
 local fnList, fnAt, fnX, fnY = nil, -1e9, 0, 0
+local fnJob = nil
+local function fnStep(job, slice, ms)
+  local tm = hptimer()
+  local n = 0
+  while job.i <= #job.names do
+    local f = scenetree.findObject(job.names[job.i])
+    if f then
+      local ok, items = pcall(function() return f:getData():getItemsCircle(job.c, job.r) end)
+      if ok and items and #items > 0 then job.out[#job.out + 1] = job.names[job.i] end
+    end
+    job.i, n = job.i + 1, n + 1
+    if slice and (n >= slice or (n % 20 == 0 and tm:stop() > ms)) then return false end
+  end
+  return true
+end
 function M.forestsNear()
   local v = be and be:getPlayerVehicle(0)
   local p = v and v:getPosition()
-  if not p then return scenetree.findClassObjects('Forest') or {} end
+  if not p then return fnList or scenetree.findClassObjects('Forest') or {} end
   local now = os.clock()
-  local moved = (p.x - fnX) ^ 2 + (p.y - fnY) ^ 2
-  if fnList and (now - fnAt < 1 or (now - fnAt < M.FOREST_NEAR_S and moved < M.FOREST_NEAR_MOVE_M ^ 2)) then return fnList end
-  local out = {}
-  local c, r = vec3(p.x, p.y, p.z), M.FOREST_NEAR_M
-  for _, name in ipairs(scenetree.findClassObjects('Forest') or {}) do
-    local f = scenetree.findObject(name)
-    local ok, items = pcall(function() return f:getData():getItemsCircle(c, r) end)
-    if ok and items and #items > 0 then out[#out + 1] = name end
+  if not fnList then
+    -- la primera vez (en la carga del tramo), entera
+    local job = { names = scenetree.findClassObjects('Forest') or {}, i = 1, out = {}, c = vec3(p.x, p.y, p.z), r = M.FOREST_NEAR_M }
+    fnStep(job)
+    fnList, fnAt, fnX, fnY = job.out, now, p.x, p.y
+    return fnList
   end
-  fnList, fnAt, fnX, fnY = out, now, p.x, p.y
-  return out
+  if not fnJob then
+    local moved = (p.x - fnX) ^ 2 + (p.y - fnY) ^ 2
+    if now - fnAt > M.FOREST_NEAR_S or moved > M.FOREST_NEAR_MOVE_M ^ 2 then
+      fnJob = { names = scenetree.findClassObjects('Forest') or {}, i = 1, out = {}, c = vec3(p.x, p.y, p.z), r = M.FOREST_NEAR_M, x = p.x, y = p.y, step = -1 }
+    end
+  end
+  if fnJob and fnJob.step ~= now then
+    fnJob.step = now
+    if fnStep(fnJob, M.FOREST_NEAR_SLICE, M.FOREST_NEAR_MS) then
+      fnList, fnAt, fnX, fnY = fnJob.out, now, fnJob.x, fnJob.y
+      fnJob = nil
+    end
+  end
+  return fnList
 end
 
 return M

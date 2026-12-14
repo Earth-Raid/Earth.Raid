@@ -771,6 +771,11 @@ function M.runJobsNear(lat, lon, maxJobs, along)
   if editor and editor.isEditorActive and editor.isEditorActive() then return 0 end   -- MARK:editor-freeze
   local k = math.cos(math.rad(lat))
   local n = 0
+  -- MARK:perim-ms: los perímetros a medias siguen aquí, uno cada 0,15 s
+  if M._perimT and M.perimPending and next(M.perimPending) and os.clock() - (M._perimLast or 0) > 0.15 then
+    M._perimLast = os.clock()
+    pcall(M.perimRetry, M._perimT)
+  end
   -- fuera lo ya pasado (solo trabajos del tramo: 0..total)
   if along then
     local i = 1
@@ -2907,10 +2912,19 @@ end
 -- «sobre el trazado» (el eje del KMZ puede ir por fuera de la calzada, justo donde toca la malla): ya van medidas
 -- contra la calzada de verdad.
 M.perimPending = {}
+M.PERIM_MS = 5
+local perimTurn = 0
 function M.perimRetry(t)
   local list = {}
-  for key, z in pairs(M.perimPending) do list[#list + 1] = { key, z[1], z[2] } end
-  for _, e in ipairs(list) do pcall(M.transPerimeter, t, e[2], e[3], true) end
+  local nowP = os.clock()
+  for key, z in pairs(M.perimPending) do if (z[3] or 0) <= nowP then list[#list + 1] = { key, z[1], z[2] } end end
+  -- (uno por llamada, en rueda: MARK:perim-ms)
+  if #list > 0 then
+    table.sort(list, function(x, y) return x[2] < y[2] end)
+    perimTurn = (perimTurn or 0) % #list + 1
+    local e = list[perimTurn]
+    pcall(M.transPerimeter, t, e[2], e[3], true)
+  end
   local gl = {}
   for _, g in pairs(M.gapPending or {}) do gl[#gl + 1] = g end
   for _, g in ipairs(gl) do if M.gapClosure then pcall(M.gapClosure, t, g[1], g[2]) end end
@@ -2939,7 +2953,14 @@ function M.transPerimeter(t, from, to, retry)
   end
   local pg = package.loaded['earthRaid/pathgen']
   local n = 0
+  -- MARK:perim-ms (14-dic, vigilante: 59 perímetros por encima de 12 ms, hasta 353 ms: 30 mallas de una vez) como mucho
+  -- PERIM_MS por llamada; lo que falte queda pendiente y lo sigue perimRetry (un perímetro pendiente por llamada)
+  local tmP = hptimer()
+  M._perimT = t
   for k = math.ceil(from / step), math.floor(to / step) do
+    if M.perimDone[k .. ':1'] and M.perimDone[k .. ':-1'] then goto nextK end
+    if tmP:stop() > M.PERIM_MS then pend = true break end
+    do
     local al = k * step
     local tdx, tdy = geo.dirAt(t, al)
     local la0, lo0 = at(t, al, 0, 0)
@@ -3001,8 +3022,11 @@ function M.transPerimeter(t, from, to, retry)
         end
       end
     end
+    end
+    ::nextK::
   end
-  M.perimPending[pendKey] = pend and { from, to } or nil
+  -- (sin avance —la carretera aún no ha cargado— se vuelve a mirar a los 2 s, no a cada momento)
+  M.perimPending[pendKey] = pend and { from, to, os.clock() + (n > 0 and 0 or 2) } or nil
   if n > 0 or not retry then log('I', TAG, ('perimeter %.0f-%.0f m: %d orange nets%s'):format(from, to, n, pend and ' (part pending: roads not loaded yet)' or '')) end
   return n
 end
