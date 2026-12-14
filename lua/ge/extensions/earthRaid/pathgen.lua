@@ -854,6 +854,7 @@ local function profile(S, sec)
   for _, p in ipairs(S) do p.blend = math.max(p.blend, p.sbl, p.sbr) end
 end
 
+local postQ = {}           -- pasos pendientes tras hacer un trozo (MARK:build-steps)
 local function applyTerrain(tb, S, sec)
   local C = {}
   for _, p in ipairs(S) do
@@ -1525,6 +1526,11 @@ local function build(t, tb, sec)
   local g = package.loaded['earthRaid/guide']
   if g then g.rollAt = nil end
   sec.mid = S[math.floor(#S / 2)]
+  -- MARK:build-steps (14-dic, vigilante: hacer un trozo eran hasta 510 ms en un fotograma) el terreno se hace aquí; el
+  -- despeje del bosque y las marcas, el apoyo de los objetos y el perímetro van cada uno en un fotograma siguiente
+  local Tb = T
+  postQ[#postQ + 1] = function()
+  if T ~= Tb then return end
   -- (el despeje, en cada construcción: si Earth recarga la tesela, los árboles vuelven)
   local okF, near = pcall(clearForest, S, sec)
   if not okF then log('W', TAG, 'pathgen forest: ' .. tostring(near)) near = {} end
@@ -1537,6 +1543,9 @@ local function build(t, tb, sec)
     local okR, errR = pcall(ruts, S, sec)
     if not okR then log('W', TAG, 'pathgen ruts: ' .. tostring(errR)) end
   end
+  end
+  postQ[#postQ + 1] = function()
+  if T ~= Tb then return end
   -- NORMA (22-nov, el usuario: "algunos objetos están volando; no puede pasar nunca"): tras cambiar el terreno, TODO lo que
   -- el mod tiene puesto en la zona se vuelve a apoyar en el suelo (también lo que está a la vista)
   pcall(function()
@@ -1544,7 +1553,10 @@ local function build(t, tb, sec)
     local la, lo = a.toGeo(sec.mid.x, sec.mid.y, sec.mid.th)
     if la then props.reground(la, lo, (S[#S].s - S[1].s) / 2 + 60, true) end
   end)
+  end
   log('I', TAG, ('pathgen: camino %.0f-%.0f m hecho (%d celdas)'):format(sec.from, sec.to, n))
+  postQ[#postQ + 1] = function()
+  if T ~= Tb then return end
   -- (14-dic, el usuario: «hay que señalizar bien con mallas naranjas a ambos lados, para ayudar a visualizar la ruta»)
   -- el camino generado, perimetrado de punta a punta (no el puente ni el hielo: allí van el pasillo y las mallas del
   -- hielo; ni donde el usuario dejó las suyas). MARK:path-perimeter
@@ -1559,6 +1571,7 @@ local function build(t, tb, sec)
       if not M.gapAt(T, sec.to + 15) then dr.gapClosure(T, sec.to, true) end
     end
   end)
+  end
   return true
 end
 
@@ -2067,6 +2080,7 @@ function M.setMarked(ev, stg, on)
   activeFor = nil
 end
 function M.update(t, along, dt)
+  if postQ[1] then local f = table.remove(postQ, 1) local okQ, eQ = pcall(f) if not okQ then log('W', TAG, 'pathgen step: ' .. tostring(eQ)) end end
   if not M.enabled or not t then return end
   if activeFor ~= t then
     activeFor = t
@@ -2482,6 +2496,7 @@ function M.clear()
   for _, sec in ipairs(sections) do
     for _, r in ipairs(sec.decals or {}) do pcall(function() r:delete() end) end
   end
+  for k = #postQ, 1, -1 do postQ[k] = nil end
   T, status, scanK, run, sections, cells, removed, tick = nil, {}, 0, nil, {}, {}, {}, 0
   offs, added = {}, {}
   lastRad, lastNarrow = nil, -1e9

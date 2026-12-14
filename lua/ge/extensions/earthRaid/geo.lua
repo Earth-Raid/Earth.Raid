@@ -1,5 +1,6 @@
 -- Earth.Raid: geometría de un tramo en metros locales (este, norte) alrededor de su salida. Puro.
 local M = {}
+local floor = math.floor
 local rad, cos, sqrt, max, min = math.rad, math.cos, math.sqrt, math.max, math.min
 M.M_PER_DEG = 111195
 
@@ -58,8 +59,15 @@ function M.toGeo(t, x, y) return t.lat0 + y / M.M_PER_DEG, t.lon0 + x / (M.M_PER
 function M.at(t, along)
   local n = #t.pts
   along = max(0, min(t.total, along))
-  local i = 1
-  while i < n - 1 and t.cum[i + 1] < along do i = i + 1 end
+  -- MARK:geo-bsearch (14-dic, rendimiento) búsqueda binaria: antes se recorría el trazado desde el principio en cada
+  -- consulta (miles de puntos en un tramo de 27 km, y esto se llama miles de veces)
+  local cum = t.cum
+  local lo, hi = 1, n - 1
+  while lo < hi do
+    local mid = floor((lo + hi) / 2)
+    if cum[mid + 1] < along then lo = mid + 1 else hi = mid end
+  end
+  local i = lo
   local a, b = t.pts[i], t.pts[i + 1]
   local len = t.cum[i + 1] - t.cum[i]
   local f = len > 0 and (along - t.cum[i]) / len or 0
@@ -67,6 +75,17 @@ function M.at(t, along)
   local l = sqrt(dx * dx + dy * dy)
   if l < 1e-6 then dx, dy, l = 0, 1, 1 end
   return a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f, dx / l, dy / l
+end
+
+-- el índice del segmento del trazado en `along` (para dar pista a project)
+function M.idx(t, along)
+  local cum, n = t.cum, #t.pts
+  local lo, hi = 1, n - 1
+  while lo < hi do
+    local mid = floor((lo + hi) / 2)
+    if cum[mid + 1] < along then lo = mid + 1 else hi = mid end
+  end
+  return lo
 end
 
 -- La dirección de marcha suavizada en `along` (entre along-back y along+fwd)
@@ -99,6 +118,14 @@ function M.project(t, x, y, hint, back, fwd)
     if d2 < best then best, bAlong, bi = d2, t.cum[i] + sqrt(l2) * f, i end
   end
   return bAlong, sqrt(best), bi
+end
+
+-- MARK:geo-bsearch: proyección solo en el trozo del trazado entre along-span y along+span (project con todo el
+-- trazado recorre miles de puntos: 14-dic, vigilante de rendimiento, cada malla del perímetro lo hacía seis veces)
+function M.projectNear(t, x, y, along, span)
+  local i0 = M.idx(t, max(0, along - span))
+  local i1 = M.idx(t, min(t.total, along + span))
+  return M.project(t, x, y, i0, 0, i1 - i0 + 1)
 end
 
 -- El reloj del rally es la hora del mapa (scenetree.tod: 0 = mediodía, 0.5 = medianoche), no la del ordenador

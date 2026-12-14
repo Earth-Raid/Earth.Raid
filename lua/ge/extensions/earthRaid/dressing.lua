@@ -2947,7 +2947,7 @@ function M.transPerimeter(t, from, to, retry)
   for _, it in ipairs(retry and {} or props.all()) do
     if it.kind == 'meshBarricade' and it.lat and not it.dead and not it.hidden and not it.escape and not it.userFixed and not it.userLayout then
       local lx, ly = geo.toLocal(t, it.lat, it.lon)
-      local okP, al2, lat2 = pcall(geo.project, t, lx, ly, 1, 0, #t.pts)
+      local okP, al2, lat2 = pcall(geo.projectNear, t, lx, ly, (from + to) / 2, (to - from) / 2 + 80)
       if okP and al2 and al2 >= from - 5 and al2 <= to + 5 and math.abs(lat2 or 99) < M.PERIM_OWN_M then pcall(props.hide, it) end
     end
   end
@@ -3011,7 +3011,7 @@ function M.transPerimeter(t, from, to, retry)
             -- …ni sobre el camino del tramo
             local la3, lo3 = a.toGeo(qx, qy, 0)
             local lx, ly = geo.toLocal(t, la3, lo3)
-            local okP, al3, lat3 = pcall(geo.project, t, lx, ly, 1, 0, #t.pts)
+            local okP, al3, lat3 = pcall(geo.projectNear, t, lx, ly, al, 150)
             if not onRoad and okP and lat3 and math.abs(lat3) < 2.6 then clear = false break end
           end
           if clear then
@@ -3042,7 +3042,7 @@ function M.addTransZone(t, al)
   for _, it in ipairs(props.all()) do
     if M.TRANS_WIDE[it.kind] and it.lat and not it.dead and not it.hidden and not it.userFixed and not it.userLayout and not it.escape then
       local lx, ly = geo.toLocal(t, it.lat, it.lon)
-      local okP, al2, lat2 = pcall(geo.project, t, lx, ly, 1, 0, #t.pts)
+      local okP, al2, lat2 = pcall(geo.projectNear, t, lx, ly, al, 150)
       if okP and al2 and lat2 and al2 >= al - M.TRANS_BACK_M and al2 <= al + M.TRANS_FWD_M and math.abs(lat2) < M.TRANS_CLEAR_M + 1.5 then
         pcall(props.hide, it)
         n = n + 1
@@ -3121,7 +3121,7 @@ function M.gapClosure(t, al, isJoin)
       if dist >= M.GAP_CLOSE_M then
         local la3, lo3 = api().toGeo(c.pos.x, c.pos.y, 0)
         local lx, ly = geo.toLocal(t, la3, lo3)
-        local okJ, _, latT = pcall(geo.project, t, lx, ly, 1, 0, #t.pts)
+        local okJ, _, latT = pcall(geo.projectNear, t, lx, ly, al, 400)
         local r2 = c.radius or 2
         if okJ and latT and math.abs(latT) > r2 + 3 then
           local half = r2 + 0.5
