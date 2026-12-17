@@ -576,6 +576,36 @@ async function sendFile(key, file) {
   }
   return done
 }
+// (17-dic) MARK:logo-standard — el logo que sube el jugador se deja como los del mod: sin márgenes transparentes, lado
+// largo de 1600 px y en PNG (el juego no carga WebP y el motor de las pegatinas no dibuja JPG). Si algo falla, va tal cual.
+const LOGO_LONG = 1600
+async function normLogo(file) {
+  try {
+    const url = URL.createObjectURL(file)
+    const img = await new Promise((ok, ko) => { const i = new Image(); i.onload = () => ok(i); i.onerror = ko; i.src = url })
+    URL.revokeObjectURL(url)
+    const w0 = img.naturalWidth, h0 = img.naturalHeight
+    if (!w0 || !h0) return file
+    const c0 = document.createElement("canvas"); c0.width = w0; c0.height = h0
+    const g0 = c0.getContext("2d"); g0.drawImage(img, 0, 0)
+    const d = g0.getImageData(0, 0, w0, h0).data
+    let x0 = w0, y0 = h0, x1 = -1, y1 = -1
+    for (let y = 0; y < h0; y++) for (let x = 0; x < w0; x++) {
+      if (d[(y * w0 + x) * 4 + 3] > 8) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y }
+    }
+    if (x1 < 0) { x0 = 0; y0 = 0; x1 = w0 - 1; y1 = h0 - 1 }
+    const pad = Math.max(2, Math.round(Math.max(w0, h0) * 0.01))
+    x0 = Math.max(0, x0 - pad); y0 = Math.max(0, y0 - pad); x1 = Math.min(w0 - 1, x1 + pad); y1 = Math.min(h0 - 1, y1 + pad)
+    const cw = x1 - x0 + 1, ch = y1 - y0 + 1
+    const k = Math.min(6, LOGO_LONG / Math.max(cw, ch))
+    const c = document.createElement("canvas"); c.width = Math.round(cw * k); c.height = Math.round(ch * k)
+    const g = c.getContext("2d"); g.imageSmoothingEnabled = true; g.imageSmoothingQuality = "high"
+    g.drawImage(c0, x0, y0, cw, ch, 0, 0, c.width, c.height)
+    const blob = await new Promise(ok => c.toBlob(ok, "image/png"))
+    if (!blob) return file
+    return new File([blob], (file.name || "logo").replace(/\.[^.]+$/, "") + ".png", { type: "image/png" })
+  } catch (e) { return file }
+}
 async function startUpload() {
   const u = up.value
   if (u.busy || !u.name || !u.routes.length) return
@@ -586,7 +616,8 @@ async function startUpload() {
     const first = await k
     if (!first || first.phase !== "key") return
     const key = first.key
-    for (const f of [...u.routes, ...(u.logo ? [u.logo] : [])]) {
+    const logo = u.logo ? await normLogo(u.logo) : null
+    for (const f of [...u.routes, ...(logo ? [logo] : [])]) {
       const r = await sendFile(key, f)
       if (!u.busy || (r && r.phase === "error")) return
     }

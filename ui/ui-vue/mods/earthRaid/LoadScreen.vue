@@ -7,8 +7,11 @@
   <Transition name="erl-fade" @after-leave="appsBack">
     <div v-if="ld && ld.on" class="erl-screen">
       <div class="erl-bg"></div>
+      <!-- MARK:load-bg — fondo con una foto de nuestros coches, como los fondos de la carga del juego -->
+      <div class="erl-photo" :style="{ backgroundImage: `url('${bg}')` }"></div>
+      <div class="erl-shade"></div>
       <div class="erl-right" v-if="ld.logo">
-        <img :src="ld.logo" class="erl-img" alt="" />
+        <img :src="ld.logo" class="erl-img" :style="logoStyle" @load="onLogo" alt="" />
       </div>
       <div class="erl-box">
         <div class="erl-event" v-if="ld.event">{{ ld.event }}</div>
@@ -49,7 +52,30 @@ if (!document.getElementById(STYLE_ID)) {
   document.head.appendChild(st)
 }
 function appsBack() { document.body.classList.remove(BODY_CLASS) }
+// (17-dic) MARK:load-bg — una foto distinta en cada carga (no cambia mientras dura la misma pantalla)
+const BGS = [
+  "bg-01-asfalto-estepona-derrape", "bg-02-asfalto-estepona-lateral", "bg-03-asfalto-estepona-horquilla",
+  "bg-04-asfalto-estepona-salida", "bg-05-asfalto-estepona-curva", "bg-06-tierra-lateral", "bg-07-tierra-frontal",
+  "bg-08-tierra-trasera", "bg-09-nieve-suecia-lateral", "bg-10-nieve-suecia-derrape", "bg-11-nieve-suecia-trasera",
+].map(n => `/earthRaid/loading/${n}.jpg`)
+const bg = ref(BGS[0])
+let lastBg = -1
+function pickBg() {
+  let i = Math.floor(Math.random() * BGS.length)
+  if (i === lastBg) i = (i + 1) % BGS.length
+  lastBg = i; bg.value = BGS[i]
+}
+// (17-dic) MARK:logo-area — todos los logos ocupan la misma superficie en pantalla (el de Suecia es la referencia), sea
+// cual sea su forma o resolución: ancho = 52·√(ancho/alto) vh, con tope de 44 vw de ancho y 56 vh de alto. Antes la imagen
+// no se agrandaba por encima de su tamaño real y el de Montecarlo (320×180) salía diminuto.
+const ratio = ref(2.2)
+function onLogo(e) { const im = e.target; if (im && im.naturalWidth && im.naturalHeight) ratio.value = im.naturalWidth / im.naturalHeight }
+const logoStyle = computed(() => {
+  const r = ratio.value
+  return { width: `min(44vw, ${(52 * Math.sqrt(r)).toFixed(2)}vh, ${(56 * r).toFixed(2)}vh)`, height: "auto" }
+})
 useEvents().on("EarthRaidLoading", d => {
+  if (d && d.on && !(ld.value && ld.value.on)) pickBg()
   if (d && d.on) document.body.classList.add(BODY_CLASS)
   else if (!ld.value || !ld.value.on) appsBack()
   ld.value = d
@@ -101,8 +127,19 @@ const status = computed(() => (ld.value && (ld.value.status || TEXT[es.value ? "
   position: absolute; right: 6%; top: 12%; width: 46%; height: 58%;
   display: flex; align-items: center; justify-content: center;
 }
+.erl-photo {
+  position: absolute; inset: -2%; background-size: cover; background-position: center;
+  animation: erl-kb 24s ease-out both;
+}
+@keyframes erl-kb { from { transform: scale(1.0); } to { transform: scale(1.06); } }
+.erl-shade {
+  position: absolute; inset: 0;
+  background:
+    linear-gradient(90deg, rgba(0, 0, 0, 0.82) 0%, rgba(0, 0, 0, 0.55) 34%, rgba(0, 0, 0, 0.15) 60%, rgba(0, 0, 0, 0.30) 100%),
+    linear-gradient(0deg, rgba(0, 0, 0, 0.55) 0%, rgba(0, 0, 0, 0) 35%);
+}
 .erl-img {
-  max-width: 100%; max-height: 100%; object-fit: contain;
+  max-width: none; max-height: none; object-fit: contain;
   filter: drop-shadow(0 18px 40px rgba(0, 0, 0, 0.8)) drop-shadow(0 0 30px rgba(255, 255, 255, 0.08));
 }
 .erl-box { position: absolute; top: 33%; left: 0; width: 32em; padding: 2em 5em 3em 5em; z-index: 2; }
