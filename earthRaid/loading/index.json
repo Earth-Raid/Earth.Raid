@@ -1,0 +1,19 @@
+{
+  "_doc": "Fondos de la pantalla de carga (MARK:load-bg). 'rally': fotos tomadas en ese rally (id del paquete). 'surface': fotos del coche Earth.Raid para los rallies que aún no tienen las suyas, según la superficie del evento. Rutas relativas a esta carpeta.",
+  "rally": {
+    "imp-rally-sweden-2027": ["rally/imp-rally-sweden-2027/01.jpg", "rally/imp-rally-sweden-2027/02.jpg", "rally/imp-rally-sweden-2027/03.jpg"],
+    "imp-subida-estepona-penas-blancas": ["rally/imp-subida-estepona-penas-blancas/01.jpg", "rally/imp-subida-estepona-penas-blancas/02.jpg", "rally/imp-subida-estepona-penas-blancas/03.jpg", "rally/imp-subida-estepona-penas-blancas/04.jpg", "rally/imp-subida-estepona-penas-blancas/05.jpg"],
+    "sierra-morena-2026": ["rally/sierra-morena-2026/01.jpg", "rally/sierra-morena-2026/02.jpg", "rally/sierra-morena-2026/03.jpg"]
+  },
+  "surface": {
+    "asphalt": ["rally/imp-subida-estepona-penas-blancas/02.jpg", "rally/sierra-morena-2026/02.jpg"],
+    "gravel": ["generic/gravel/01.jpg", "generic/gravel/02.jpg", "generic/gravel/03.jpg"],
+    "snow": ["rally/imp-rally-sweden-2027/01.jpg", "rally/imp-rally-sweden-2027/02.jpg", "rally/imp-rally-sweden-2027/03.jpg"],
+    "ice": "snow",
+    "winter": "snow",
+    "mixed": "asphalt",
+    "tarmac": "asphalt",
+    "dirt": "gravel"
+  },
+  "default": "asphalt"
+}

@@ -8,7 +8,7 @@
     <div v-if="ld && ld.on" class="erl-screen">
       <div class="erl-bg"></div>
       <!-- MARK:load-bg — fondo con una foto de nuestros coches, como los fondos de la carga del juego -->
-      <div class="erl-photo" :style="{ backgroundImage: `url('${bg}')` }"></div>
+      <div class="erl-photo" :class="{ on: !!bg }" :style="bg ? { backgroundImage: `url('${bg}')` } : {}"></div>
       <div class="erl-shade"></div>
       <div class="erl-right" v-if="ld.logo">
         <img :src="ld.logo" class="erl-img" :style="logoStyle" @load="onLogo" alt="" />
@@ -52,18 +52,48 @@ if (!document.getElementById(STYLE_ID)) {
   document.head.appendChild(st)
 }
 function appsBack() { document.body.classList.remove(BODY_CLASS) }
-// (17-dic) MARK:load-bg — una foto distinta en cada carga (no cambia mientras dura la misma pantalla)
-const BGS = [
-  "bg-01-asfalto-estepona-derrape", "bg-02-asfalto-estepona-lateral", "bg-03-asfalto-estepona-horquilla",
-  "bg-04-asfalto-estepona-salida", "bg-05-asfalto-estepona-curva", "bg-06-tierra-lateral", "bg-07-tierra-frontal",
-  "bg-08-tierra-trasera", "bg-09-nieve-suecia-lateral", "bg-10-nieve-suecia-derrape", "bg-11-nieve-suecia-trasera",
-].map(n => `/earthRaid/loading/${n}.jpg`)
-const bg = ref(BGS[0])
-let lastBg = -1
-function pickBg() {
-  let i = Math.floor(Math.random() * BGS.length)
-  if (i === lastBg) i = (i + 1) % BGS.length
-  lastBg = i; bg.value = BGS[i]
+// (17-dic) MARK:load-bg — fondo con sentido (el usuario: «si es Suecia, fotos de Suecia nevada; si es Málaga, de ese sitio; si
+// aún no hay fotos, nuestro coche, como las fotos de la carga del juego»). El rally se saca de la ruta de su logo
+// (.../packs/[imported/]<id>/logo.png) y su superficie, de su evento. Primero fotos de ese rally; si no tiene, fotos del
+// coche Earth.Raid en esa superficie. Lista en /earthRaid/loading/index.json. Sin logo ni datos: las de asfalto.
+const BG_ROOT = "/earthRaid/loading/"
+let manifestP = null
+function manifest() {
+  if (!manifestP) manifestP = fetch(BG_ROOT + "index.json").then(r => r.json()).catch(() => null)
+  return manifestP
+}
+manifest()
+const surfaceCache = {}
+async function surfaceOf(logo) {
+  const m = /^(.*\/packs\/(?:imported\/)?([^/]+))\//.exec(logo || "")
+  if (!m) return { id: null, surface: null }
+  const id = m[2]
+  if (!(id in surfaceCache)) {
+    surfaceCache[id] = await fetch(`${m[1]}/events/${id}.json`).then(r => r.json()).then(e => e && e.surface).catch(() => null)
+  }
+  return { id, surface: surfaceCache[id] }
+}
+function surfaceList(mf, sf) {
+  let v = mf.surface && mf.surface[sf]
+  for (let i = 0; i < 3 && typeof v === "string"; i++) v = mf.surface[v]
+  return Array.isArray(v) ? v : null
+}
+const bg = ref("")
+let lastBg = ""
+let bgSerial = 0
+async function pickBg(logo) {
+  const serial = ++bgSerial
+  bg.value = ""
+  const mf = await manifest()
+  if (!mf || serial !== bgSerial) return
+  const { id, surface } = await surfaceOf(logo)
+  if (serial !== bgSerial) return
+  const list = (id && mf.rally && mf.rally[id]) || surfaceList(mf, surface) || surfaceList(mf, mf.default) || []
+  if (!list.length) return
+  let f = list[Math.floor(Math.random() * list.length)]
+  if (list.length > 1 && BG_ROOT + f === lastBg) f = list[(list.indexOf(f) + 1) % list.length]
+  lastBg = BG_ROOT + f
+  bg.value = lastBg
 }
 // (17-dic) MARK:logo-area — todos los logos ocupan la misma superficie en pantalla (el de Suecia es la referencia), sea
 // cual sea su forma o resolución: ancho = 52·√(ancho/alto) vh, con tope de 44 vw de ancho y 56 vh de alto. Antes la imagen
@@ -75,7 +105,7 @@ const logoStyle = computed(() => {
   return { width: `min(44vw, ${(52 * Math.sqrt(r)).toFixed(2)}vh, ${(56 * r).toFixed(2)}vh)`, height: "auto" }
 })
 useEvents().on("EarthRaidLoading", d => {
-  if (d && d.on && !(ld.value && ld.value.on)) pickBg()
+  if (d && d.on && !(ld.value && ld.value.on)) pickBg(d.logo)
   if (d && d.on) document.body.classList.add(BODY_CLASS)
   else if (!ld.value || !ld.value.on) appsBack()
   ld.value = d
@@ -129,8 +159,9 @@ const status = computed(() => (ld.value && (ld.value.status || TEXT[es.value ? "
 }
 .erl-photo {
   position: absolute; inset: -2%; background-size: cover; background-position: center;
-  animation: erl-kb 24s ease-out both;
+  animation: erl-kb 24s ease-out both; opacity: 0; transition: opacity 0.5s ease;
 }
+.erl-photo.on { opacity: 1; }
 @keyframes erl-kb { from { transform: scale(1.0); } to { transform: scale(1.06); } }
 .erl-shade {
   position: absolute; inset: 0;
