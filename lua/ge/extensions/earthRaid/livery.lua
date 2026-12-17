@@ -318,11 +318,29 @@ local function stickerNodes(s, list, hl)
   return out
 end
 
+-- (17-dic) el motor de las pegatinas (Skia) no dibuja JPG: el escudo del rally de Asturias (importado, logo.jpg) salía
+-- en blanco en la puerta y en las placas. Se pasa a PNG una vez por sesión. MARK:livery-jpg-logo
+local pngCache = {}
+local function pngOf(src)
+  if pngCache[src] and FS:fileExists(pngCache[src]) then return pngCache[src] end
+  local out
+  pcall(function()
+    local b = GBitmap()
+    if not b:loadFile(src) then return end
+    local dst = M.DIR .. 'logo_' .. hashStringSHA256(src):sub(1, 12) .. '.png'
+    if b:saveFile(dst) and FS:fileExists(dst) then out = dst end
+  end)
+  pngCache[src] = out
+  return out
+end
+
 local function logoOf(ev)
   local l = ev and ev.logo
   if type(l) ~= 'string' or l == '' then return nil end
   if l:sub(1, 1) ~= '/' then l = (ev._base or '/earthRaid/') .. l end
-  return FS:fileExists(l) and l or nil
+  if not FS:fileExists(l) then return nil end
+  if not l:lower():match('%.png$') then return pngOf(l) end
+  return l
 end
 
 local function nickOf()

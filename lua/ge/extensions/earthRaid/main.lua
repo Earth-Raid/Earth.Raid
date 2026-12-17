@@ -2139,10 +2139,15 @@ end
 -- (6-dic) coche Earth.Raid: pegatinas, nombres y panel de las puertas también al subir al coche o al recargarlo (Ctrl+R),
 -- no solo al empezar un tramo. Medio segundo después: los datos del vehículo aún no están listos al aparecer.
 function M.onVehicleSpawned(vid)
+  -- (17-dic, el usuario: «al iniciar un rally y cambiar de coche, se mantenga la pegatina del rally y los nombres») al
+  -- cambiar de coche con el selector el juego avisa de que ha aparecido ANTES de meter al jugador dentro: aún no hay coche
+  -- del jugador y no se repintaba. Solo se descarta un coche que no es el del jugador. MARK:livery-on-replace
   local v = be:getPlayerVehicle(0)
-  if not (v and v:getID() == vid) then return end
+  if v and v:getID() ~= vid then return end
   M.liveryRetry()
 end
+function M.onVehicleReplaced(vid) M.liveryRetry() end
+function M.onVehicleSwitched(old, new) if new and new >= 0 then M.liveryRetry() end end
 
 -- (7-dic, el usuario: «veo la skin del coche naranja sin las pegatinas») al arrancar el juego el coche aparece mientras
 -- carga el mapa y un solo intento a los 0,5 s podía quedarse sin efecto (el material se recarga después). Se repite a los
