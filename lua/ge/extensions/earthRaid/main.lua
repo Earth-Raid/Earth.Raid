@@ -1881,7 +1881,18 @@ function M.uiPlay(eventId, stageId, reverse, force)
         -- antes, mirando al control
         local bl, bo = dressing.lineAt(tt, 0, -(dressing.tcAt(tt) + 12))
         if not (bl and M.placeOnRoad(cur.tcLat, cur.tcLon, bl, bo)) then
-          M.placeAt(cur.tcLat, cur.tcLon, cur.line and cur.line.lat or cur.tcLat, cur.line and cur.line.lon or cur.tcLon)
+          -- (17-dic, Estepona: sin red de carreteras el coche acababa ENCIMA del TC, fichado solo y en un callejón) sin
+          -- carretera del juego, por el acceso del tramo (memorizado o el propio trazado), 25 m antes del TC mirando a él;
+          -- nunca encima del control (norma 7). MARK:no-graph-safe
+          local back = dressing.tcAt(tt) + 25
+          local sl, so = nil, nil
+          if tt.before and tt.before.total and tt.before.total >= back then sl, so = dressing.lineAt(tt, 0, -back) end
+          if sl then
+            M.placeAt(sl, so, cur.tcLat, cur.tcLon)
+            log('W', TAG, 'place: no road graph, car put on the stage access 25 m before the TC')
+          else
+            M.placeAt(cur.tcLat, cur.tcLon, cur.line and cur.line.lat or cur.tcLat, cur.line and cur.line.lon or cur.tcLon)
+          end
         end
       end
     end,

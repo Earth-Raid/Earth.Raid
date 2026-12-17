@@ -95,6 +95,24 @@ M.TRAFFIC_WINDOW_M = 2500      -- a cada lado del coche
 M.TRAFFIC_REBUILD_M = 900      -- se rehacen al alejarse tanto del centro de la ventana
 local wantExcl, exclT, exclAt, exclOn = false, nil, nil, false
 
+-- (17-dic, Subida a Estepona, shakedown de Ojén: el coche apareció dentro de un pueblo, en callejones, encima del TC) BeamNG.Earth
+-- mete su red de carreteras en el mapa del juego con map.reset(nodos) y, si otro llama a map.reset() sin nodos, la vuelve a
+-- poner al fotograma siguiente... solo si aún la tiene. Tras su «resync» se queda sin red hasta que el servidor manda otra, y
+-- nuestro map.reset() dejaba el mapa VACÍO: sin carreteras no se valida la salida, el TC va 150 m en línea recta hacia atrás
+-- y el coche cae donde sea. Solo se rehace el mapa si BeamNG.Earth puede reponer su red; si no, las zonas sin tráfico quedan
+-- puestas y entran con su próximo map.reset. MARK:safe-map-reset
+local function earthGraphLive()
+  local ok, nv = pcall(require, 'beamngEarth/navgraph')
+  if not (ok and type(nv) == 'table' and type(nv.graph) == 'function') then return true end   -- sin BeamNG.Earth: como siempre
+  local okG, g = pcall(nv.graph)
+  return okG and g ~= nil
+end
+local function mapReset()
+  if earthGraphLive() then map.reset() return end
+  log('W', TAG, 'traffic: map.reset skipped (BeamNG.Earth has no road graph to put back right now)')
+end
+M.earthGraphLive = earthGraphLive
+
 local function exclusionSupported()
   return type(map) == 'table' and type(map.setTrafficExclusionZones) == 'function' and type(map.clearTrafficExclusionZones) == 'function'
 end
@@ -128,7 +146,7 @@ local function applyExclusion(t, center)
       end
     end
   end
-  local ok = pcall(function() map.setTrafficExclusionZones(zones) map.reset() end)
+  local ok = pcall(function() map.setTrafficExclusionZones(zones) mapReset() end)
   if ok then exclT, exclAt, exclOn = t, center, true log('I', TAG, ('traffic exclusion: %d zones'):format(#zones)) end
   return ok
 end
@@ -169,7 +187,7 @@ function M.serviceTraffic(x, y)
     for _, d in ipairs({ { 0, 0 }, { 80, 0 }, { -80, 0 }, { 0, 80 }, { 0, -80 } }) do
       zones[#zones + 1] = { pos = vec3(x + d[1], y + d[2], z or 0), radius = M.SERVICE_NO_TRAFFIC_M * 0.8 }
     end
-    if pcall(function() map.setTrafficExclusionZones(zones) map.reset() end) then exclOn = true end
+    if pcall(function() map.setTrafficExclusionZones(zones) mapReset() end) then exclOn = true end
   end
   log('I', TAG, ('service park: traffic off around the box (%s vehicles were around)'):format(tostring(svcN)))
 end
@@ -223,7 +241,7 @@ function M.trafficBack(withLoad)
   M.trafficShow()
   if exclOn then
     exclOn, exclT, exclAt = false, nil, nil
-    pcall(function() map.clearTrafficExclusionZones() map.reset() end)
+    pcall(function() map.clearTrafficExclusionZones() mapReset() end)
   end
   local n = trafficWas or svcN
   trafficWas, svcN = nil, nil
@@ -596,6 +614,32 @@ local function memo()
   end
   return startMemo
 end
+-- El acceso a la salida (t.before) que se vio con las carreteras cargadas se apunta por tramo: si otro día el grafo no llega,
+-- se usa ese en vez de inventarlo. MARK:before-memo
+M.BEFORE_MEMO_FILE = '/settings/earthRaid/before_ok.json'
+local beforeMemo
+local function beforeMemoAll()
+  if not beforeMemo then
+    beforeMemo = jsonReadFile(M.BEFORE_MEMO_FILE)
+    if type(beforeMemo) ~= 'table' then beforeMemo = {} end
+  end
+  return beforeMemo
+end
+local function beforeMemoSave(key, cut, bp)
+  if not (key and bp and #bp >= 2) then return end
+  local pts = {}
+  for i, p in ipairs(bp) do pts[i] = { math.floor(p[1] * 1e7 + 0.5) / 1e7, math.floor(p[2] * 1e7 + 0.5) / 1e7 } end
+  beforeMemoAll()[key] = { cut = cut or 0, bp = pts }
+  pcall(jsonWriteFile, M.BEFORE_MEMO_FILE, beforeMemo, true)
+end
+local function beforeMemoGet(key)
+  local m = key and beforeMemoAll()[key]
+  if type(m) == 'table' and type(m.bp) == 'table' and #m.bp >= 2 then return m end
+end
+-- Sin red de carreteras ni acceso apuntado, la salida se adelanta por el propio trazado (que es carretera) lo justo para que
+-- el TC y el coche queden SOBRE el trazado, nunca 150 m en línea recta hacia atrás (casas, callejones). MARK:no-graph-safe
+M.SAFE_CUT_M = 40   -- más allá del TC: el sitio del coche, mirando al TC
+
 local function memoOk(key)
   if not key or memo()[key] then return end
   startMemo[key] = true
@@ -1023,6 +1067,35 @@ function M.start(ev, st, info)
       for i, p in ipairs(t.pts) do np[i] = { geo.toGeo(t, p[1], p[2]) } end
       bp, bhow = beforePath(ev, np)
     end
+  end
+  -- MARK:before-memo / MARK:no-graph-safe
+  local bmKey = tostring(ev and ev.id) .. '/' .. tostring(st and st.id) .. (st and st.reverse and 'R' or '')
+  local graphOk = info and info.graphReady
+  if bp and graphOk and not userCut and not t.startDir then
+    beforeMemoSave(bmKey, cutM, bp)
+  elseif not bp and not graphOk and not userCut and not t.startDir then
+    local mb = beforeMemoGet(bmKey)
+    if mb and (mb.cut or 0) == cutM then
+      bp, bhow = mb.bp, 'remembered (no road graph yet)'
+    elseif mb and cutM == 0 and mb.cut > 0 and mb.cut < t.total - 500 then
+      geo.cutStart(t, mb.cut)
+      t.cutStart, cutM = mb.cut, mb.cut
+      bp, bhow = mb.bp, 'remembered with its cut (no road graph yet)'
+    elseif cutM == 0 then
+      local safe = dressing.TC_BEFORE_M + M.SAFE_CUT_M
+      if t.total > safe + 600 then
+        local rem = geo.cutStart(t, safe)
+        if rem and #rem >= 2 then
+          local rev = {}
+          for k = #rem, 1, -1 do rev[#rev + 1] = rem[k] end
+          bp, bhow = rev, 'safe mode: start moved along the stage (no road graph)'
+          t.cutStart, cutM = safe, safe
+          t.safeStart = true
+          log('W', TAG, ('start: no road graph and no remembered access: start moved %d m along the stage so the TC and the car stay on it'):format(safe))
+        end
+      end
+    end
+    if t.startInfo then t.startInfo.noGraph = true end
   end
   if bp then
     t.before = geo.track(bp)
