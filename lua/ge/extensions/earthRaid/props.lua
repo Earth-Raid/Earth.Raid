@@ -424,27 +424,64 @@ function M.isSolid(kind) return M.SOLID[kind] == true end
 
 -- Las dos paredes de neumáticos con flechas (MARK:tirewall-static): del modelo del juego se quitan las otras cuatro lonas
 -- (nodos de la escena COLLADA) y se cargan sus materiales, que solo existen como vehículo
+-- (15-dic, BeamNG 0.41) los materiales de vehículo (materialTag1 'vehicle', translúcidos) ya no se pintan en un objeto
+-- estático: las paredes de neumáticos salían naranjas con «NO MATERIAL». Se hace una copia estática de cada material (la
+-- misma definición, leída de la instalación del jugador, con prefijo er_) en /temp, y el .dae generado apunta a ella.
+-- MARK:static-vehicle-mats
+local function patEsc(s) return (s:gsub('[%^%$%(%)%%%.%[%]%*%+%-%?]', '%%%0')) end
+local function staticMats(srcJson, outJson, dae)
+  local j = jsonReadFile(srcJson)
+  if type(j) ~= 'table' then return dae end
+  local out, names = {}, {}
+  for name, m in pairs(j) do
+    if type(m) == 'table' and m.Stages then
+      local c = { class = 'Material', version = m.version or 1.5, name = 'er_' .. name, mapTo = 'er_' .. name,
+        materialTag0 = 'beamng', materialTag1 = 'object', Stages = { m.Stages[1] or {}, {}, {}, {} } }
+      if m.alphaTest then c.alphaTest, c.alphaRef = m.alphaTest, m.alphaRef end
+      if m.doubleSided then c.doubleSided = true end
+      out['er_' .. name] = c
+      names[#names + 1] = name
+    end
+  end
+  jsonWriteFile(outJson, out, true)
+  pcall(loadJsonMaterialsFile, outJson)
+  if dae then
+    for _, name in ipairs(names) do
+      local function rep(a, b) dae = dae:gsub(patEsc(a), (b:gsub('%%', '%%%%'))) end
+      rep('"' .. name .. '-material" name="' .. name .. '"', '"er_' .. name .. '-material" name="er_' .. name .. '"')
+      rep('"' .. name .. '-material"', '"er_' .. name .. '-material"')
+      rep('"#' .. name .. '-material"', '"#er_' .. name .. '-material"')
+    end
+  end
+  return dae
+end
+
 local twReady = false
 function M.tirewallShapes()
   if twReady then return true end
   twReady = true
-  pcall(loadJsonMaterialsFile, '/vehicles/tirewall/main.materials.json')
-  local src
+  local mj = '/temp/earthRaid/tirewall_static.materials.json'
   for _, side in ipairs({ 'L', 'R' }) do
-    local out = M.SHAPES['tireArrows' .. side]
-    if not FS:fileExists(out) then
-      src = src or readFile('/vehicles/tirewall/tirewall.dae')
-      if not src then return false end
-      local s = src
-      for _, id in ipairs({ 'tirewall_banner_arrows_R', 'tirewall_banner_arrows_L', 'tirewall_banner_etk', 'tirewall_banner_gripall', 'tirewall_banner_hirochi' }) do
-        if id ~= 'tirewall_banner_arrows_' .. side then
-          local a = s:find('<node id="' .. id .. '"', 1, true)
-          local b = a and s:find('</node>', a, true)
-          if a and b then s = s:sub(1, a - 1) .. s:sub(b + 7) end
-        end
+    local k = 'tireArrows' .. side
+    if not M.SHAPES[k]:find('_v2%.dae$') then M.SHAPES[k] = M.SHAPES[k]:gsub('%.dae$', '_v2.dae') end
+  end
+  if FS:fileExists(mj) and FS:fileExists(M.SHAPES.tireArrowsL) and FS:fileExists(M.SHAPES.tireArrowsR) then
+    pcall(loadJsonMaterialsFile, mj)
+    return true
+  end
+  local src = readFile('/vehicles/tirewall/tirewall.dae')
+  if not src then return false end
+  src = staticMats('/vehicles/tirewall/main.materials.json', mj, src)
+  for _, side in ipairs({ 'L', 'R' }) do
+    local s = src
+    for _, id in ipairs({ 'tirewall_banner_arrows_R', 'tirewall_banner_arrows_L', 'tirewall_banner_etk', 'tirewall_banner_gripall', 'tirewall_banner_hirochi' }) do
+      if id ~= 'tirewall_banner_arrows_' .. side then
+        local a = s:find('<node id="' .. id .. '"', 1, true)
+        local b = a and s:find('</node>', a, true)
+        if a and b then s = s:sub(1, a - 1) .. s:sub(b + 7) end
       end
-      writeFile(out, s)
     end
+    writeFile(M.SHAPES['tireArrows' .. side], s)
   end
   return true
 end
@@ -490,7 +527,7 @@ end
 local baleMats = false
 local function create(kind, opts)
   local shape, prefab, snd = M.SHAPES[kind], M.PREFABS[kind], M.SOUNDS[kind]
-  if kind == 'tireArrowsL' or kind == 'tireArrowsR' then M.tirewallShapes() end
+  if kind == 'tireArrowsL' or kind == 'tireArrowsR' then M.tirewallShapes() shape = M.SHAPES[kind] end   -- (16-dic) la 1.ª pared salía con el .dae viejo sin textura. MARK:tirewall-first
   if kind == 'tireStack' then M.tirestackShape() end
   if kind == 'potPlant' then M.potShape() end
   if kind == 'potTree' and not M._oliveMats then M._oliveMats = true pcall(loadJsonMaterialsFile, '/levels/italy/art/shapes/trees/trees_italy/main.materials.json') end

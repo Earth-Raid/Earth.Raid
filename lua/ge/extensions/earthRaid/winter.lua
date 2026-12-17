@@ -20,7 +20,7 @@ M.MATERIALS = { 'bngEarthGroundGrass', 'bngEarthGroundLawn', 'bngEarthGroundLoos
 M.TEXTURE = '/art/earthRaid/winter/t_snow_1024_b.png'
 -- (13-dic, el usuario) fuera de la calzada, la nieve de BeamNG.Earth («Icy packed snow», SLOTS.packed_icy): ER_SNOW en
 -- earthraid.json. La calzada sigue con ER_SNOWMUD (barro). Sin ER_SNOW cargado, SNOW del juego. MARK:er-snow-offroad
-M.GROUNDMODEL = 'ER_SNOW'
+M.GROUNDMODEL = 'ER_SNOW'   -- (15-dic) nombre propio, con los valores de un suelo del juego 0.41 según la zona (snowroad.setOpenNames): SNOW de serie. MARK:open-gm-game
 M.GROUNDMODEL_FALLBACK = 'SNOW'
 -- (23-nov, 2.ª) el suelo conducible vuelve a SNOW (con MUD el coche se enterraba hasta media rueda). El MUD, que frena,
 -- se guarda para los bancos de nieve: se pintan con el material de barro de Earth (índice 3, bngEarthGroundMud).
@@ -33,7 +33,7 @@ M.GROUNDMODEL_FALLBACK = 'SNOW'
 -- caminos pasan a ER_SNOWMUD, un suelo propio del mod (levels/beamng_earth/groundModels/earthraid.json): sonido de barro
 -- (collisiontype MUD), agarre de barro húmedo (0,60/0,56) y casi sin hundirse (2 cm, el MUD del juego hunde 15). Si no está
 -- cargado, se cae al GRAVEL_WET de antes. MARK:snow-mud-ground
-M.ROAD_GM = 'ER_SNOWMUD'
+M.ROAD_GM = 'ER_SNOWMUD'   -- (15-dic) nombre propio, con los valores del SLUSH (aguanieve) del juego 0.41 de serie. MARK:open-gm-game
 M.GROUNDMODELS = { bngEarthGroundMud = alpha.TERRAIN_EDIT and 'MUD' or 'ER_SNOWMUD', bngEarthGroundLoose = 'ER_SNOWMUD',
   beamngEarthDirt = 'ER_SNOWMUD', bngEarthGroundRock = alpha.TERRAIN_EDIT and 'ICE' or 'ER_SNOWMUD' }
 local function roadGroundReady()
@@ -140,11 +140,36 @@ end
 function M.active() return saved ~= nil end
 
 -- ---- vegetación ------------------------------------------------------------------------------------------------
+-- (15-dic, el usuario en Montecarlo: «los árboles se van pintando de blanco conforme avanzo y queda fatal; deberían estar
+-- blancos los de arriba, donde hay nieve, y abajo no») en los rallies con nieve por altitud (snowroad.vegSnow) cada material
+-- de hojas se nieva a partir de su propia cota (repartidas entre VEG_FROM y VEG_TO de nieve) y vuelve a su color al bajar.
+-- En los tramos nevados enteros (vegSnow nil) todo sigue como antes. MARK:veg-by-altitude
+M.VEG_FROM, M.VEG_TO, M.VEG_HYST = 0.25, 0.60, 0.06
+-- (15-dic, 2.ª pasada: «los árboles siguen parpadeando; que se queden blancos los que tienen que estar nevados y los que
+-- no, no») el blanco se pone cambiando el material de cada especie: cambia a la vez en TODOS los árboles de esa especie
+-- del mapa, y los lejanos (imágenes ya horneadas) solo al acercarse. No se puede decidir árbol a árbol, así que con nieve
+-- por altitud los árboles no se tocan (VEG_ZONED = false): ni blancos abajo ni cambios a la vista.
+M.VEG_ZONED = false
+-- el blanco del suelo, con nieve por altitud: nada por debajo de GROUND_FROM de nieve y completo desde GROUND_TO
+M.GROUND_FROM, M.GROUND_TO = 0.20, 0.70
 local function snowVeg()
   if not saved then return end
   saved.veg = saved.veg or {}
-  for _, n in ipairs(M.VEG) do
-    if not saved.veg[n] then
+  local f = nil
+  pcall(function() f = require('earthRaid/snowroad').vegSnow() end)
+  for i, n in ipairs(M.VEG) do
+    local want = true
+    if f ~= nil then
+      local thr = M.VEG_FROM + (M.VEG_TO - M.VEG_FROM) * (((i * 7) % #M.VEG) / #M.VEG)
+      if saved.veg[n] then thr = thr - M.VEG_HYST end
+      want = M.VEG_ZONED == true and f >= thr
+    end
+    if not want and saved.veg[n] then
+      local o, m = saved.veg[n], scenetree.findObject(n)
+      if m then pcall(function() m:setField('baseColorMap', 0, o.bcm) m:setField('baseColorFactor', 0, o.bcf) m:flush() m:reload() end) end
+      saved.veg[n] = nil
+    end
+    if want and not saved.veg[n] then
       local m = scenetree.findObject(n)
       if m and m:getField('version', 0) ~= '1' and (m:getField('opacityMap', 0) or '') ~= '' then
         saved.veg[n] = { bcm = m:getField('baseColorMap', 0), bcf = m:getField('baseColorFactor', 0) }
@@ -257,7 +282,7 @@ end
 function M.setRoad(pts, hw, finI)
   restoreBanks()
   waterList = nil
-  pcall(ice.setRoad, pts, finI)
+  if not (saved and saved.zoned) then pcall(ice.setRoad, pts, finI) end
   if not alpha.TERRAIN_EDIT or not M.BANK.enabled or not pts or #pts < 2 then road = nil return end   -- (23-nov, ALPHA) sin bancos
   local cum = { 0 }
   for i = 2, #pts do
@@ -535,11 +560,56 @@ end
 -- (force(nil)). Con el ajuste weather='real' fuera de online, no se toca. MARK:rally-grip
 M.GRIP_COND, M.GRIP_EVERY_S = 'dry', 5
 local gripT, gripOn, gripEw = 0, false, nil
+-- Blanco del suelo según la nieve k (0..1) donde va el coche, en los rallies con nieve por altitud: abajo el suelo de
+-- Earth tal cual y, subiendo, cada vez más blanco (en 8 pasos). Los materiales se suben al terreno de uno en uno, uno por
+-- fotograma (~4 ms cada uno; todos a la vez eran 30 ms de tirón). MARK:ground-by-altitude
+local gq = nil
+function M.groundSnow(k)
+  if not (saved and saved.mats) then return end
+  k = math.floor(math.max(0, math.min(1, k)) * 8 + 0.5) / 8
+  if saved.groundK == k then return end
+  saved.groundK = k
+  for n, s in pairs(saved.mats) do
+    local m = scenetree.findObject(n)
+    if m then
+      if k <= 0 or not FS:fileExists(M.TEXTURE) then
+        m.baseColorDetailTex = s.tex
+        m.baseColorDetailStrength = Point2F(s.sx, s.sy)
+      else
+        local ds = (n == 'bngEarthGroundMud') and M.BANK_DETAIL or M.DETAIL_STRENGTH
+        m.baseColorDetailTex = M.TEXTURE
+        m.baseColorDetailStrength = Point2F(ds[1] * k, ds[2] * k)
+      end
+    end
+  end
+  saved.ownWhite = k > 0
+  local tb = terrain()
+  if tb then
+    local okC, count = pcall(function() return tb:getMaterialCount() end)
+    gq = okC and count and { tb = tb, i = 0, n = count } or nil
+  end
+end
+local function groundPump()
+  if not gq then return end
+  local tb = gq.tb
+  if gq.i < gq.n then
+    local i = gq.i
+    gq.i = i + 1
+    pcall(function() local nm = tb:getMaterialName(i) if nm and nm ~= '' then tb:updateMaterial(i, nm) end end)
+  else
+    gq = nil
+    pcall(function() tb:updateGridMaterials(vec3(-1e6, -1e6, 0), vec3(1e6, 1e6, 0)) end)
+  end
+end
+
 function M.gripTick(dt)
   local stg = package.loaded['earthRaid/stage']
   local st = stg and stg.state and stg.state()
   local real = st and st.opt and st.opt.weather == 'real' and not st.session
-  local want = st ~= nil and st.phase ~= nil and tostring(st.surface or ''):lower() ~= 'snow' and not real
+  -- (15-dic) con la nieve por zonas (snowroad) la calzada la lleva el mod: BeamNG.Earth se queda en 'dry'. MARK:snowroad
+  local zoned = false
+  pcall(function() zoned = require('earthRaid/snowroad').wanted(st) == true end)
+  local want = st ~= nil and st.phase ~= nil and (tostring(st.surface or ''):lower() ~= 'snow' or zoned) and not real
   -- (13-dic) en un rally con el tiempo del rally, también en la asistencia y los enlaces. MARK:rally-grip
   if not want and M.wxHeld and not saved then want = true end
   if not want and not gripOn then return end
@@ -567,9 +637,20 @@ function M.update(dt)
   -- (13-dic) cediendo la nieve a Snow Anywhere el hielo de los ríos sigue siendo el nuestro (la losa con colisión y sus
   -- mallas): sin esto no había ni hielo ni vallas naranjas en el río helado. MARK:snow-anywhere-yield
   if not saved then if M.yieldOn then pcall(ice.update, dt) end return end
-  pcall(ice.update, dt)
+  if not saved.zoned then pcall(ice.update, dt) end   -- (15-dic) con nieve por altitud no hay ríos helados que mantener (daba tirones de 20 ms cada pocos segundos)
+  groundPump()
   vegT = vegT + (dt or 0)
-  if vegT >= M.VEG_CHECK_S then vegT = 0 snowVeg() end
+if vegT >= M.VEG_CHECK_S then
+    vegT = 0
+    snowVeg()
+    local f = nil
+    pcall(function() f = require('earthRaid/snowroad').vegSnow() end)
+    if f ~= nil then   -- MARK:ground-by-altitude
+      saved.zoned, saved.earthSnow = true, false
+      if not saved.iceOff then saved.iceOff = true pcall(ice.clear) end
+      M.groundSnow(smooth((f - M.GROUND_FROM) / math.max(0.01, M.GROUND_TO - M.GROUND_FROM)))
+    end
+  end
   -- (8-dic, pasada de rendimiento: 0,5 ms y 40 MB/min de basura de media) los bancos recorrían todo el trazado en cada
   -- fotograma para ver si había trozo cerca: 4 veces por segundo basta (a 100 km/h, 7 m). MARK:banks-throttle
   bankT = bankT + (dt or 0)
@@ -657,7 +738,12 @@ function M.enable()
   if not useTex then log('W', TAG, 'missing ' .. M.TEXTURE .. ': snow grip and weather only') end
   -- (9-dic) con el invierno de BeamNG.Earth su suelo ya va nevado según el relieve (sin nieve en roca ni en solanas): el
   -- blanco uniforme del mod lo tapaba todo. Se deja el suyo; el agarre y los árboles nevados siguen siendo del mod.
-  saved.earthSnow = earthSnowOn()   -- MARK:earth-snow-look
+-- (15-dic) con nieve por zonas no se pide el aspecto de nieve a BeamNG.Earth (su servidor volvía a 'real' y el mod lo
+  -- pedía otra vez cada 20 s): el blanco del suelo lo pone el mod según la altitud (M.groundSnow). MARK:ground-by-altitude
+  local zoned = false
+  pcall(function() zoned = require('earthRaid/snowroad').vegSnow() ~= nil end)
+  saved.zoned = zoned
+  saved.earthSnow = (not zoned) and earthSnowOn() or false   -- MARK:earth-snow-look
   -- (10-dic, el usuario en el Shakedown de Umeå: «no veo nieve en el suelo, ¿Suecia no era todo nevado?»: el servidor de
   -- Earth se quedaba en 'real' toda la pasada —«earth snow look: again (real)» cada 20 s— y el blanco del mod estaba
   -- apagado esperándolo) el suelo blanco del mod se pone siempre y solo se quita cuando Earth confirma su nieve.
@@ -681,6 +767,8 @@ function M.enable()
     end
   end
   refresh(tb)
+  pcall(function() require('earthRaid/snowroad').setOpenNames('SNOW', 'SLUSH') end)   -- MARK:open-gm-game
+  if saved.zoned then pcall(M.groundSnow, 0) end   -- MARK:ground-by-altitude
   pcall(M.snowDust, true)
   local w = extensions.beamngEarth_weather
   if w and w.setPreset then

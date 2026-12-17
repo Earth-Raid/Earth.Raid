@@ -483,6 +483,12 @@ function M.capture()
     log('W', TAG, ('user edits NOT saved: %d of %d objects look moved (comparison fault)'):format(#moved, checked))
     return 0
   end
+  -- (15-dic, Montecarlo SS15: 534 objetos «quitados» de una vez —el tramo entero— y al reiniciar no había ni salida) lo
+  -- mismo con lo quitado: si faltan muchos de golpe es que la escena ya estaba desmontada, no que el usuario los borrara
+  if #removed - #moved > 25 then
+    log('W', TAG, ('user edits NOT saved: %d of %d objects look removed (scene torn down)'):format(#removed - #moved, checked))
+    return 0
+  end
   local f = capFile(L.eventId, L.stageId)
   local old = jsonReadFile(f) or {}
   local out = { props = old.props or {}, removed = old.removed or {} }

@@ -2891,6 +2891,8 @@ end
 -- no la hay, en el camino generado. Y ninguna malla con el centro o una punta sobre una calzada. MARK:trans-perimeter
 M.PERIM_ROAD_SIDE_M = 2.2
 M.HAIRPIN_DEG, M.HAIRPIN_PERIM_M, M.HAIRPIN_CLOSE_M = 60, 60, 12
+M.ARM_USED_M = 300   -- (15-dic) ver MARK:hairpin-arm-used
+M.ARM_PATH_M = 160   -- (16-dic) ver MARK:hairpin-arm-path
 local function roadGeo(gx, gy)
   local z = core_terrain.getTerrainHeight(vec3(gx, gy, 0)) or 0
   local okR, n1, n2, d = pcall(map.findClosestRoad, vec3(gx, gy, z))
@@ -3219,10 +3221,49 @@ function M.roadTransitions(t, from, to)
         -- carreteras que no se toman: la que sigue de frente según se llega y la que viene de cara a la salida. Cinta
         -- roja y blanca cruzándolas, a HAIRPIN_CLOSE_M del giro, si de verdad hay carretera y no es la del tramo.
         local nC = 0
+        -- (15-dic, el usuario en Montecarlo SS15: «cintas de corte de carril en mitad de la carretera», dos, km 10-11)
+        -- la rama «que no se toma» era la del propio tramo (el KML va apartado de la calzada y la medida lateral no lo
+        -- ve). Ahora no se corta ninguna carretera cuyo tramo del grafo use el trazado a ±ARM_USED_M. MARK:hairpin-arm-used
+        local used = {}
+        local function ek(A, B)
+          local a = math.floor(A.pos.x) .. ',' .. math.floor(A.pos.y)
+          local b = math.floor(B.pos.x) .. ',' .. math.floor(B.pos.y)
+          return a < b and (a .. '|' .. b) or (b .. '|' .. a)
+        end
+        for al2 = math.max(0, c.al - M.ARM_USED_M), math.min(t.total, c.al + M.ARM_USED_M), 6 do
+          local x2, y2 = gpt(t, al2)
+          if x2 then
+            local d3, r3, A3, B3 = nearRoad(x2, y2)
+            if d3 and A3 and B3 and d3 <= r3 + 4 then used[ek(A3, B3)] = true end
+          end
+        end
+        -- (16-dic, el usuario, SS15 km 10,5 y 10,6, otra vez con capturas: «sigue habiendo cintas de cortes en las
+        -- curvas») el KML va hasta 12 m por dentro de la horquilla y la medida desde el KML no veía la carretera del
+        -- tramo. Ahora también se marca como usada toda carretera del camino del grafo (map.getPath) entre el trazado
+        -- ARM_PATH_M antes y ARM_PATH_M después del giro: es la que el coche recorre de verdad. MARK:hairpin-arm-path
+        pcall(function()
+          local function nodeAt(al3)
+            local x3, y3 = gpt(t, al3)
+            if not x3 then return nil end
+            local z3 = core_terrain.getTerrainHeight(vec3(x3, y3, 0)) or 0
+            return (map.findClosestRoad(vec3(x3, y3, z3)))
+          end
+          local na = nodeAt(math.max(0, c.al - M.ARM_PATH_M))
+          local nb = nodeAt(math.min(t.total, c.al + M.ARM_PATH_M))
+          local path = na and nb and na ~= nb and map.getPath(na, nb)
+          if path then
+            local m = map.getMap()
+            for k = 1, #path - 1 do
+              local A4, B4 = m.nodes[path[k] ], m.nodes[path[k + 1] ]
+              if A4 and B4 then used[ek(A4, B4)] = true end
+            end
+          end
+        end)
         local function closeArm(hx, hy)
           local cx, cy = c.x + hx * M.HAIRPIN_CLOSE_M, c.y + hy * M.HAIRPIN_CLOSE_M
           local d2, r2, A2, B2 = nearRoad(cx, cy)
           if not (d2 and A2 and B2 and d2 < r2 + 1) then return end
+          if used[ek(A2, B2)] then return end   -- MARK:hairpin-arm-used
           local rx, ry = roadDir(A2, B2, hx, hy)
           if not rx or rx * hx + ry * hy < 0.6 then return end   -- esa carretera no va en esa dirección
           local la3, lo3 = api().toGeo(cx, cy, 0)
@@ -3243,6 +3284,16 @@ function M.roadTransitions(t, from, to)
     end
   end
   local made = 0
+  -- (15-dic, el usuario en Montecarlo SS15, km 1,1: «¿qué hacen estas pacas en mitad de la curva?») en un tramo sin camino
+  -- generado (no marcado en pathgen) el coche va siempre por carretera: si el trazado se aparta de toda carretera es un
+  -- desajuste del KML con el grafo de Earth, no una salida a un camino. Ni pacas, ni perímetro de mallas, ni cartel.
+  -- MARK:trans-only-pathgen
+  local genPath = true
+  pcall(function()
+    local stg, pg = package.loaded['earthRaid/stage'], package.loaded['earthRaid/pathgen']
+    local st = stg and ((stg.state and stg.state()) or stg.last)
+    if st and st.eventId and pg and pg.marked then genPath = pg.FORCE == true or pg.marked(st.eventId, st.stageId) == true end
+  end)
   for i = 3, #S - 7 do
     -- (medido en el km 5,0: en el punto de salida la carretera más cercana ya es el camino de tierra, radio 1,8; la de
     -- referencia es la de los dos puntos anteriores, y "fuera" es a más de 6 m de toda carretera)
@@ -3252,6 +3303,7 @@ function M.roadTransitions(t, from, to)
     local offPrev = (S[i - 6] or S[1]).d > 6 and (S[i - 4] or S[1]).d > 6
     local onNext = S[i + 1].d <= S[i + 1].r + 1.5 and S[i + 2].d <= S[i + 2].r + 1.5 and math.min(S[i + 1].r, S[i + 2].r) >= 2.2
     local key = math.floor(p1.al / 30)
+    if not genPath then M.transDone['L' .. key], M.transDone['J' .. key] = true, true end   -- MARK:trans-only-pathgen
     -- (12-dic, río del SS5: el KMZ se sale de la carretera y cruza el río en línea recta mientras la carretera da la
     -- vuelta por el puente a 30 m; se cortaba con pacas la carretera buena) si el trazado vuelve a una carretera de
     -- asfalto en los 200 m siguientes, no es una salida a un camino: es un atajo del KMZ, y no se toca. MARK:trans-shortcut

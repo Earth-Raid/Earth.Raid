@@ -13,7 +13,7 @@ M.MATERIALS = '/art/earthRaid/ice/main.materials.json'
 M.TILE = 40          -- lado de la losa (m): la malla mide 20 m y se escala (27-nov: el río entero con menos objetos)
 M.ICE_R = 45         -- distancia al tramo hasta la que se hiela el agua (m)
 M.STEP = 8           -- cada cuántos metros del tramo se mira
-M.GROUND = 'SNOW'    -- modelo de suelo del hielo
+M.GROUND = 'SNOW_PACKED'    -- modelo de suelo del hielo (15-dic, 0.41: SNOW pasó a 0,38/0,31; SNOW_PACKED 0,57/0,36 = el tacto de antes)
 M.TOP = 0.06         -- la cara de arriba, sobre la superficie del agua (m)
 M.MAX = 1600         -- tope de losas
 -- (27-nov, el usuario: «el río no está congelado del todo; me gustaría que estuviese el río completo») el río que cruza o

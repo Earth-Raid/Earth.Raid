@@ -129,11 +129,12 @@ The game starts. Go to **Freeroam** and pick the **BeamNG.Earth** level.
 | 🔁 **Single stage or full rally** | Full rally with timed liaisons, time controls, service park and results. |
 | 🗣️ **Co-driver** | Voice and on-screen notes, measured on the real road. Spanish voices (one recorded by a real person) and the game's English ones. |
 | 🚧 **Full stage dressing** | Signs, barriers, cones, crowds, ambulance, closed side roads and sound. Objects fall over when you hit them. |
-| ❄️ **Snow and ice** | Rally Sweden with snowfall, snow grip, a frozen river and studded tires. |
+| ❄️ **Snow and ice** | Rally Sweden with snowfall, altitude-based snow grip, a frozen river and studded tires. |
+| 🖼️ **Own loading screen** | Every rally poster at a standard size, with backgrounds from that rally or of the car on its surface. |
 | 👻 **Ghost car** | Race your best run or the online leader's. |
 | 🌐 **Online** *(optional)* | World leaderboard with flag and race number, weekly challenge and more rallies to download. |
 | 🔥 **Hardcore mode** | No repairs, no blue line, no on-screen notes: just the co-driver's voice. |
-| ⤓ **Your own rallies** | Import KMZ, KML, GPX, GeoJSON or OSM, or draw your route in Google My Maps. |
+| ⤓ **Your own rallies** | Import KMZ, KML, GPX, GeoJSON or OSM, or draw your route in Google My Maps. If the start falls in alleys or BeamNG.Earth roads have not loaded yet, the car starts on a safe access road before the TC. |
 | 🚫 **No cheating** | Changing car in the middle of a stage voids it. |
 
 ---

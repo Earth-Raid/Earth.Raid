@@ -129,11 +129,12 @@ Se abre el juego. Entra en **Conducción libre** y elige el mapa **BeamNG.Earth*
 | 🔁 **Tramo suelto o rally completo** | Rally completo con enlaces cronometrados, controles horarios, parque de asistencia y resultados. |
 | 🗣️ **Copiloto** | Notas de voz y en pantalla, medidas sobre la carretera real. Voces en español (una de ellas grabada por una persona) y las del juego en inglés. |
 | 🚧 **Montaje completo** | Carteles, vallas, conos, público, ambulancia, cortes de calles y sonido. Los objetos se caen si los tocas. |
-| ❄️ **Nieve y hielo** | Rally Sweden con nevada, agarre de nieve, río helado y neumáticos de clavos. |
+| ❄️ **Nieve y hielo** | Rally Sweden con nevada, agarre de nieve según la altitud, río helado y neumáticos de clavos. |
+| 🖼️ **Pantalla de carga propia** | El cartel de cada rally a tamaño estándar y fondos con fotos del propio rally o del coche en su superficie. |
 | 👻 **Coche fantasma** | Corre contra tu mejor pasada o la del líder online. |
 | 🌐 **Online** *(opcional)* | Clasificación mundial con bandera y dorsal, reto de la semana y más rallies para descargar. |
 | 🔥 **Modo hardcore** | Sin reparar el coche, sin línea azul ni notas en pantalla: solo la voz del copiloto. |
-| ⤓ **Tus propios rallies** | Importa KMZ, KML, GPX, GeoJSON u OSM, o dibuja tu ruta en Google My Maps. |
+| ⤓ **Tus propios rallies** | Importa KMZ, KML, GPX, GeoJSON u OSM, o dibuja tu ruta en Google My Maps. Si la salida cae en callejones o las carreteras de BeamNG.Earth aún no han cargado, el coche sale en un tramo de acceso seguro antes del TC. |
 | 🚫 **Sin trampas** | Cambiar de coche en mitad del tramo lo anula. |
 
 ---

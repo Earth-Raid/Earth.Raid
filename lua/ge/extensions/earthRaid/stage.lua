@@ -2235,6 +2235,7 @@ function M.update(dtSim, dtReal)
   if S and S.track and (S.phase == 'running' or S.phase == 'staging' or S.phase == 'countdown') then
     pcall(function() require('earthRaid/steps').update(math.max(0, S.along or 0)) end)
   end
+  pcall(function() require('earthRaid/snowroad').tick(S, dtReal or dtSim or 0) end)   -- (15-dic) nieve en el asfalto, estilo Sawmill West. MARK:snowroad
   pcall(function() require('earthRaid/userlayout').update(dtReal or dtSim or 0) end)
   pcall(roadmesh.update, dtReal or dtSim or 0)
   pcall(preloadAhead, dtReal or dtSim or 0)
@@ -2653,6 +2654,6 @@ end
 
 function M.sendHud() if S then hud() else guihooks.trigger('EarthRaidHud', { phase = 'idle' }) end end
 function M.setLang(l) if S then S.lang = l end end
-function M.onRebased() props.replace() M.refreshLine() end
+function M.onRebased() props.replace() M.refreshLine() pcall(function() require('earthRaid/snowroad').onRebased() end) end   -- MARK:snowroad
 
 return M
